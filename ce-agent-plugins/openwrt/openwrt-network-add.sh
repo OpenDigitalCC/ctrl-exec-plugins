@@ -209,13 +209,16 @@ awk -F "$TAB" -v name="$name" -v zone="$zone" -v dev="$device" -v base="$base" -
     -v ours="$ours" '
 function ip2n(s,    a) { split(s, a, "."); return ((a[1] * 256 + a[2]) * 256 + a[3]) * 256 + a[4] }
 function n2ip(n,    a, i) { for (i = 4; i >= 1; i--) { a[i] = n % 256; n = (n - a[i]) / 256 }; return a[1] "." a[2] "." a[3] "." a[4] }
-function m2p(m,    n, p, b) { n = ip2n(m); p = 0; for (b = 31; b >= 0; b--) { if (n >= 2 ^ b) { n -= 2 ^ b; p++ } else break }; return p }
+# 2 to the power E by multiplying: a busybox awk built without its math
+# library has no "^"
+function p2(e,    r) { r = 1; while (e-- > 0) r *= 2; return r }
+function m2p(m,    n, p, b) { n = ip2n(m); p = 0; for (b = 31; b >= 0; b--) { if (n >= p2(b)) { n -= p2(b); p++ } else break }; return p }
 # note SUBNET (a.b.c.d/p) seen at WHERE
 function subnet(s, where,    a, p, n) {
     if (split(s, a, "/") == 2) p = a[2]; else p = 32
     if (a[1] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || p !~ /^[0-9]+$/) return
     n = ip2n(a[1]); ns++
-    sz[ns] = 2 ^ (32 - p); sb[ns] = n - n % sz[ns]; sw[ns] = where " (" s ")"
+    sz[ns] = p2(32 - p); sb[ns] = n - n % sz[ns]; sw[ns] = where " (" s ")"
 }
 $1 == "live" { subnet($2, "live address"); next }
 $1 == "network" && $2 == "S" { ntype[$3] = $4; nsec[$3] = 1; next }
@@ -250,7 +253,7 @@ END {
     if (vid != "") for (s in dtype) if (dtype[s] ~ /8021/ && difn[s] == base && dvid[s] == vid) why[++nw] = "VLAN " vid " on " base " is defined as network." s
     k = split(fwds, f, " ")
     for (i = 1; i <= k; i++) if (!(f[i] in zones)) why[++nw] = "--forward " f[i] ": no such firewall zone"
-    split(addr, a, "/"); p = a[2]; r = ip2n(a[1]); size = 2 ^ (32 - p); b = r - r % size
+    split(addr, a, "/"); p = a[2]; r = ip2n(a[1]); size = p2(32 - p); b = r - r % size
     if (r == b || r == b + size - 1) why[++nw] = addr ": the router address is the network or broadcast address"
     for (i = 1; i <= ns; i++) if (b < sb[i] + sz[i] && sb[i] < b + size) why[++nw] = addr " overlaps " sw[i]
     if (nodhcp != 1) {
@@ -259,7 +262,11 @@ END {
         else if (r >= lo && r <= hi) why[++nw] = "DHCP range " n2ip(lo) "-" n2ip(hi) " holds the router address " a[1]
     }
     for (i = 1; i <= nw; i++) print why[i]
-}' "$T/rows" >> "$T/why"
+}' "$T/rows" >> "$T/why" || {
+    # a check that cannot run is no check: stop, never apply unchecked
+    echo "failed: the checks could not run (awk exited $?); nothing changed" >&2
+    exit 1
+}
 
 if [ -s "$T/why" ]; then
     echo "refused, nothing changed:" >&2

@@ -119,7 +119,11 @@ END {
     if (zs in mine) printf "del\tfirewall\t%s\n", zs
     if (dh) printf "del\tdhcp\t%s\n", name
     printf "del\tnetwork\t%s\n", name
-}' "$T/rows" > "$T/plan"
+}' "$T/rows" > "$T/plan" || {
+    # a plan made by a failing awk may be part of one: never apply it
+    echo "failed: the checks could not run (awk exited $?); nothing changed" >&2
+    exit 1
+}
 
 if [ -s "$T/why" ]; then
     echo "refused, nothing changed:" >&2

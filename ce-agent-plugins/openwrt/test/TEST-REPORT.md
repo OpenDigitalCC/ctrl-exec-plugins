@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T11:49:05Z
+Generated: 2026-12-01T12:26:40Z
 
 ## Static checks
 
@@ -723,6 +723,15 @@ Generated: 2026-12-01T11:49:05Z
   PASS  the look-alike ce_vlan2_fwd_wan is not touched
   PASS  state: op remove
 
+## openwrt-network-add and -remove: checks that cannot run
+
+  PASS  add: failing checks exit 1
+  PASS  add: says so
+  PASS  add: nothing staged or applied
+  PASS  remove: failing checks exit 1
+  PASS  remove: says so
+  PASS  remove: nothing staged or applied
+
 ## Schema sidecars
 
   PASS  openwrt-firewall-reload schema: argv covers exactly the properties
@@ -803,5 +812,5 @@ Generated: 2026-12-01T11:49:05Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 727 passed, 0 failed, 0 skipped
+Results: 733 passed, 0 failed, 0 skipped
 VERDICT: PASS

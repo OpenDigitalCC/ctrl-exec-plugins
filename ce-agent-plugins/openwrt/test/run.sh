@@ -4,7 +4,8 @@
 # Host-side: the four agent scripts run under the host's POSIX sh (dash where
 # /bin/sh is dash, and busybox ash too when busybox is installed) against STUB
 # ubus, uci, ip, logread and fw4 on PATH and stub init scripts under the
-# test-only OWRT_ROOT prefix. Covers each script's output, missing sources,
+# test-only OWRT_ROOT prefix (and under busybox ash, busybox awk too).
+# Covers each script's output, missing sources,
 # argument refusal (service names, actions, --lines bounds, --grep with
 # regular-expression characters taken literally), the schema sidecars against
 # the scripts' argv, and install.sh in a temp root. The openwrt-network-*
@@ -145,13 +146,23 @@ export PATH="$B:$PATH" OWRT_ROOT="$R"
 # The shells to run the scripts under: sh, plus busybox ash when present.
 SHELLS=(sh)
 command -v busybox > /dev/null 2>&1 && busybox ash -c : 2> /dev/null && SHELLS+=("busybox ash")
+# under busybox ash the scripts get busybox awk as well, the router's awk
+BBAWK=''
+if command -v busybox > /dev/null 2>&1 && busybox awk 'BEGIN { exit 0 }' 2> /dev/null; then
+    BBAWK="$T/bbawk"
+    mkdir -p "$BBAWK"
+    ln -s "$(command -v busybox)" "$BBAWK/awk"
+fi
+
 
 # run SHELL SCRIPT ARGS...: OUT stdout, ERR stderr, RC exit
 run() {
     local sh="$1" s="$2"
     shift 2
+    local p="$PATH"
+    [ "$sh" = "busybox ash" ] && [ -n "$BBAWK" ] && p="$BBAWK:$PATH"
     # shellcheck disable=SC2086  # "busybox ash" is two words on purpose
-    OUT="$($sh "$DIR/$s.sh" "$@" 2> "$T/err" < /dev/null)"
+    OUT="$(PATH="$p" $sh "$DIR/$s.sh" "$@" 2> "$T/err" < /dev/null)"
     RC=$?
     ERR="$(cat "$T/err")"
 }
@@ -826,6 +837,36 @@ expect_eq "five deletes staged" 5 "$(grep -c '^delete' "$D/staged")"
 expect_lacks "the look-alike ce_vlan2_fwd_wan is not touched" "$(cat "$D/staged")" "ce_vlan2_"
 expect_eq "state: op remove" "op=remove" "$(head -n 1 "$R/var/run/openwrt-network.pending")"
 done
+
+# --- the network changes fail closed ---------------------------------------------
+# An awk that fails (here: one that exits 2 at once) must stop the add and the
+# remove before anything is staged: a check that cannot run is no check.
+heading "openwrt-network-add and -remove: checks that cannot run"
+net_router
+mkdir -p "$T/badawk"
+printf '#!/bin/sh\nexit 2\n' > "$T/badawk/awk"
+chmod 755 "$T/badawk/awk"
+: > "$STUB_LOG"
+# shellcheck disable=SC2086  # NADD split into words on purpose
+OUT="$(PATH="$T/badawk:$PATH" sh "$DIR/openwrt-network-add.sh" add $NADD 2> "$T/err" < /dev/null)"
+RC=$?
+expect_eq "add: failing checks exit 1" 1 "$RC"
+expect_has "add: says so" "$(cat "$T/err")" "failed: the checks could not run"
+expect_eq "add: nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
+cat >> "$D/uci.export.network" <<'EOF2'
+
+config interface 'vlan201'
+	option device 'eth0.201'
+	option proto 'static'
+	option ipaddr '203.0.113.1/25'
+	option ce_managed 'openwrt-network'
+EOF2
+: > "$STUB_LOG"
+OUT="$(PATH="$T/badawk:$PATH" sh "$DIR/openwrt-network-remove.sh" remove --name vlan201 2> "$T/err" < /dev/null)"
+RC=$?
+expect_eq "remove: failing checks exit 1" 1 "$RC"
+expect_has "remove: says so" "$(cat "$T/err")" "failed: the checks could not run"
+expect_eq "remove: nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
 
 # --- schema sidecars ---------------------------------------------------------
 heading "Schema sidecars"
