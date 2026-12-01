@@ -11,7 +11,10 @@
 # every section in order, anonymous ones named @type[n] as uci counts them.
 # Live state: each network device with its state, MTU, MAC, addresses, the
 # bridge it is a port of or the ports it has, and VLAN id and parent; the
-# default routes (IPv4 and IPv6).
+# default routes (IPv4 and IPv6); and, with fw4, the firewall chains its
+# reload left behind for zones no longer configured ("stale chains": empty,
+# unreferenced; fw4 restart, or openwrt-network-confirm after one of our
+# changes, deletes them).
 #
 # Secrets are left out and named: any option whose name contains key,
 # password, passwd, psk or secret (a WireGuard private_key or preshared_key,
@@ -22,10 +25,13 @@
 #        "dhcp":[..],"firewall":[..]},"left_out":[..],
 #        "live":{"devices":[{"name","state","mtu","mac","addresses":[..],
 #        "bridge_ports":[..],"port_of","vlan_id","vlan_parent"}],
-#        "default_routes":[{"family","via","dev"}]},"sources":{"uci":..,"ip":..}}
+#        "default_routes":[{"family","via","dev"}],"stale_chains":[..]},
+#        "sources":{"uci":..,"ip":..,"nft":..}}
 # A list option is an array, any other option a string; fields nobody knows
 # are left out. Text: uci-show-like lines, then "device ..." and "route ..."
-# lines, then the names left out.
+# lines, a "stale chains:" line when there are any, then the names left out.
+# nft is ok, absent (no fw4 or nft: fw3), notloaded (no fw4 table) or failed
+# (it needs CAP_NET_ADMIN in the profile).
 #
 # Root: uci configs are readable by any user under OpenWrt's defaults; a
 # config that cannot be read is reported "failed" in sources.
@@ -55,7 +61,7 @@ for a in "$@"; do
 done
 
 REC="${TMPDIR:-/tmp}/openwrt-network-show.$$"
-trap 'rm -f "$REC"' EXIT
+trap 'rm -f "$REC" "$REC.nft" "$REC.err"' EXIT
 trap 'exit 130' INT TERM
 : > "$REC" || exit 1
 
@@ -117,8 +123,21 @@ if [ -r "$ROOT/proc/net/vlan/config" ]; then
         if (v ~ /^[0-9]+$/) printf "live\tV\t%s\t%s\t%s\n", d, v, p
     }' "$ROOT/proc/net/vlan/config" >> "$REC"
 fi
+# chains fw4 left behind (needs nft, which needs CAP_NET_ADMIN)
+st_nft=absent
+if command -v fw4 > /dev/null 2>&1 && command -v nft > /dev/null 2>&1; then
+    if nft list table inet fw4 > "$REC.nft" 2> "$REC.err"; then
+        st_nft=ok
+        fw_stale_chains "$REC.nft" "$(fw_zone_names)" | sed "s/^/live${TAB}F${TAB}/" >> "$REC"
+    elif grep -q 'No such file or directory' "$REC.err"; then
+        st_nft=notloaded
+    else
+        st_nft=failed
+    fi
+    rm -f "$REC.nft" "$REC.err"
+fi
 
-awk -F "$TAB" -v text="$text" -v su="$st_uci" -v si="$st_ip" '
+awk -F "$TAB" -v text="$text" -v su="$st_uci" -v si="$st_ip" -v sn="$st_nft" '
 function esc(s,    out, i, c, n) {
     out = ""; n = length(s)
     for (i = 1; i <= n; i++) {
@@ -155,6 +174,7 @@ $2 == "A" { addto(daddr, $3, $4); next }
 $2 == "P" { dport[$3] = $4; addto(dports, $4, $3); next }
 $2 == "V" { dvid[$3] = $4; dpar[$3] = $5; next }
 $2 == "R" { nr++; rfam[nr] = $3; rvia[nr] = $4; rdev[nr] = $5; next }
+$2 == "F" { stale[++nst] = $3; next }
 function jarr(s,    a, n, i, o) {
     n = split(s, a, SUBSEP); o = ""
     for (i = 1; i <= n; i++) o = o (i > 1 ? "," : "") "\"" esc(a[i]) "\""
@@ -188,8 +208,9 @@ END {
             print line
         }
         for (i = 1; i <= nr; i++) printf "route default %s via=%s dev=%s\n", rfam[i], (rvia[i] == "" ? "-" : rvia[i]), (rdev[i] == "" ? "-" : rdev[i])
+        if (nst > 0) { t = stale[1]; for (i = 2; i <= nst; i++) t = t "," stale[i]; print "stale chains: " t " (zones no longer configured: empty, left by fw4 reload until a firewall restart)" }
         for (i = 1; i <= nleft; i++) printf "left out (secret): %s\n", left[i]
-        printf "sources: uci=%s ip=%s\n", su, si
+        printf "sources: uci=%s ip=%s nft=%s\n", su, si, sn
         exit
     }
     printf "{\"config\":{"
@@ -220,5 +241,7 @@ END {
     }
     printf "],\"default_routes\":["
     for (i = 1; i <= nr; i++) printf "%s{\"family\":\"%s\"%s%s}", (i > 1 ? "," : ""), rfam[i], field("via", rvia[i]), field("dev", rdev[i])
-    printf "]},\"sources\":{\"uci\":\"%s\",\"ip\":\"%s\"}}\n", su, si
+    printf "],\"stale_chains\":["
+    for (i = 1; i <= nst; i++) printf "%s\"%s\"", (i > 1 ? "," : ""), esc(stale[i])
+    printf "]},\"sources\":{\"uci\":\"%s\",\"ip\":\"%s\",\"nft\":\"%s\"}}\n", su, si, sn
 }' "$REC"

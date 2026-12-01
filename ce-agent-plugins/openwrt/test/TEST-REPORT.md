@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T13:16:32Z
+Generated: 2026-12-01T13:31:34Z
 
 ## Static checks
 
@@ -638,7 +638,7 @@ Generated: 2026-12-01T13:16:32Z
   PASS  confirm for another name: exit 3
   PASS    and the pending apply is untouched
   PASS  confirm: exit 0
-  PASS  confirm: says so
+  PASS  confirm: says so, then the firewall
   PASS  confirm cleared rpcd and our state
   PASS  rollback: exit 0
   PASS  rollback: says so
@@ -672,6 +672,34 @@ Generated: 2026-12-01T13:16:32Z
   PASS  five deletes staged
   PASS  the look-alike ce_vlan2_fwd_wan is not touched
   PASS  state: op remove
+
+## fw4 chains left behind: confirm deletes them, the shows report them (sh)
+
+  PASS  network-show names the stale chains
+  PASS    nft ok in sources
+  PASS  network-show --json: stale_chains
+  PASS  network-show: nft refused (no CAP_NET_ADMIN): failed, the rest shown
+  PASS  network-show: no fw4 table: notloaded
+  PASS  firewall-show names the stale chains
+  PASS    and counts them
+  PASS  firewall-show --json: stale_chains
+  PASS  confirm: exit 0
+  PASS  confirm: the result line, then the firewall line
+  PASS    fw4 reloaded once, after the confirm
+  PASS    exactly the stale chains deleted
+  PASS    nothing else deleted
+  PASS    helper_lan kept
+  PASS    logged
+  PASS  rollback: exit 0
+  PASS  rollback: a chain nft would not delete is named
+  PASS  late confirm: exit 1, rolled back, firewall tidied
+  PASS  fw4 reload fails: still confirmed, exit 0
+  PASS    says the chains were not checked
+  PASS    no chain deleted
+  PASS  fw3: the one result line only
+  PASS  nothing pending: no fw4 reload
+  PASS  confirm for another name (refused): no fw4 reload
+  PASS  status: no fw4 reload
 
 ## openwrt-network-show (busybox ash)
 
@@ -845,7 +873,7 @@ Generated: 2026-12-01T13:16:32Z
   PASS  confirm for another name: exit 3
   PASS    and the pending apply is untouched
   PASS  confirm: exit 0
-  PASS  confirm: says so
+  PASS  confirm: says so, then the firewall
   PASS  confirm cleared rpcd and our state
   PASS  rollback: exit 0
   PASS  rollback: says so
@@ -879,6 +907,34 @@ Generated: 2026-12-01T13:16:32Z
   PASS  five deletes staged
   PASS  the look-alike ce_vlan2_fwd_wan is not touched
   PASS  state: op remove
+
+## fw4 chains left behind: confirm deletes them, the shows report them (busybox ash)
+
+  PASS  network-show names the stale chains
+  PASS    nft ok in sources
+  PASS  network-show --json: stale_chains
+  PASS  network-show: nft refused (no CAP_NET_ADMIN): failed, the rest shown
+  PASS  network-show: no fw4 table: notloaded
+  PASS  firewall-show names the stale chains
+  PASS    and counts them
+  PASS  firewall-show --json: stale_chains
+  PASS  confirm: exit 0
+  PASS  confirm: the result line, then the firewall line
+  PASS    fw4 reloaded once, after the confirm
+  PASS    exactly the stale chains deleted
+  PASS    nothing else deleted
+  PASS    helper_lan kept
+  PASS    logged
+  PASS  rollback: exit 0
+  PASS  rollback: a chain nft would not delete is named
+  PASS  late confirm: exit 1, rolled back, firewall tidied
+  PASS  fw4 reload fails: still confirmed, exit 0
+  PASS    says the chains were not checked
+  PASS    no chain deleted
+  PASS  fw3: the one result line only
+  PASS  nothing pending: no fw4 reload
+  PASS  confirm for another name (refused): no fw4 reload
+  PASS  status: no fw4 reload
 
 ## openwrt-network-add and -remove: checks that cannot run
 
@@ -1650,5 +1706,5 @@ Generated: 2026-12-01T13:16:32Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 1487 passed, 0 failed, 0 skipped
+Results: 1537 passed, 0 failed, 0 skipped
 VERDICT: PASS

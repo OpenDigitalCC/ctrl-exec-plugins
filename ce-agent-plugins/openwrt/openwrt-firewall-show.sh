@@ -14,15 +14,20 @@
 # masquerades; every rule that has a counter with its fw4 comment (the rule,
 # redirect or zone it came from), packets and bytes. At most 20000 ruleset
 # lines are read and at most 1000 counters listed; more are counted
-# ("truncated").
+# ("truncated"). Stale chains: the chains fw4 reload leaves behind when a
+# zone is removed (empty, unreferenced, <prefix>_<zone> for a zone that is
+# no longer configured; fw4 restart, or openwrt-network-confirm after one
+# of our changes, deletes them).
 # On fw3 (iptables, before OpenWrt 22.03) the applied part is not read.
 #
 # Text (default): "defaults", "zone", "forwarding", "redirect", "rule",
-# "nat" (and other) lines, "counter" lines, "ok: ..." last. --json:
+# "nat" (and other) lines, "counter" lines, a "stale chains:" line when
+# there are any, "ok: ..." last. --json:
 #   {"engine":"fw4|fw3","config":[{"name","type","anonymous","options":{..}}],
 #    "applied":{"loaded","zones":[{"name","loaded","devices":[..],
 #    "subnets":[..],"input","output","forward","masq"}],
-#    "counters":[{"chain","rule","packets","bytes"}],"truncated":N},
+#    "counters":[{"chain","rule","packets","bytes"}],"truncated":N,
+#    "stale_chains":[..]},
 #    "sources":{"uci","nft"}}
 # A source is ok, absent (nft: package nftables-json or nftables-nojson) or
 # failed. --text is accepted and changes nothing.
@@ -78,6 +83,7 @@ if [ "$engine" = fw4 ] && command -v nft > /dev/null 2>&1; then
         st_nft=ok
         nlines="$(wc -l < "$TMPD/nft" | tr -d ' ')"
         head -n 20000 "$TMPD/nft" | sed "s/^/N$TAB/" >> "$REC"
+        fw_stale_chains "$TMPD/nft" "$(fw_zone_names)" | sed "s/^/X$TAB/" >> "$REC"
     elif grep -q 'No such file or directory' "$TMPD/nft.err"; then
         st_nft=ok
         echo "L${TAB}notloaded" >> "$REC"
@@ -108,6 +114,7 @@ $1 == "U" {
     next
 }
 $1 == "L" { loaded = 0; next }
+$1 == "X" { stale[++nst] = $2; next }
 $1 == "N" {
     l = substr($0, 3)
     if (l ~ /^[ \t]*chain [^ ]+ \{/) { ch = l; sub(/^[ \t]*chain /, "", ch); sub(/ .*/, "", ch); chains[ch] = 1; next }
@@ -167,12 +174,13 @@ END {
         }
         for (i = 1; i <= nc; i++) printf "counter %s \"%s\" packets=%s bytes=%s\n", cch[i], ccm[i], cpk[i], cby[i]
         if (trunc > 0) printf "truncated: %d left out (at most %d counters, %d ruleset lines)\n", trunc, MAXC, 20000
+        if (nst > 0) { s = stale[1]; for (i = 2; i <= nst; i++) s = s "," stale[i]; print "stale chains: " s " (zones no longer configured: empty, left by fw4 reload until a firewall restart)" }
         if (su != "ok") print "uci: " su
         if (eng == "fw3") printf "ok: fw3 (iptables): configuration only, the applied rules are not read; %d zones\n", nzc
         else if (sn == "absent") printf "ok: configuration only: nft absent (package nftables-json); %d zones\n", nzc
         else if (sn == "failed") printf "ok: configuration only: nft could not read the ruleset (root?); %d zones\n", nzc
         else if (!loaded) printf "ok: fw4 table NOT LOADED; %d zones configured\n", nzc
-        else printf "ok: fw4 loaded, %d zones configured, %d loaded, %d counters\n", nzc, zl, nc
+        else printf "ok: fw4 loaded, %d zones configured, %d loaded, %d counters%s\n", nzc, zl, nc, (nst > 0 ? ", " nst " stale chains" : "")
         exit
     }
     printf "{\"engine\":%s,\"config\":[", js(eng)
@@ -192,5 +200,7 @@ END {
     }
     printf "],\"counters\":["
     for (i = 1; i <= nc; i++) printf "%s{\"chain\":%s,\"rule\":%s,\"packets\":%s,\"bytes\":%s}", (i > 1 ? "," : ""), js(cch[i]), js(ccm[i]), jn(cpk[i]), jn(cby[i])
-    printf "],\"truncated\":%d},\"sources\":{\"uci\":%s,\"nft\":%s}}\n", trunc, js(su), js(sn)
+    printf "],\"truncated\":%d,\"stale_chains\":[", trunc
+    for (i = 1; i <= nst; i++) printf "%s%s", (i > 1 ? "," : ""), js(stale[i])
+    printf "]},\"sources\":{\"uci\":%s,\"nft\":%s}}\n", js(su), js(sn)
 }' "$REC"

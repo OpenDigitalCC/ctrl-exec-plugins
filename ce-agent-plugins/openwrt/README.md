@@ -338,12 +338,15 @@ arguments in `/openapi-live.json` and the MCP bridge.
   (every section in order, anonymous ones named `@type[n]` as uci counts them,
   a list option as an array) and the live state: each device with state, MTU,
   MAC, addresses, `bridge_ports` (a bridge) or `port_of` (a port), VLAN id and
-  parent (`/proc/net/vlan/config`); the IPv4 and IPv6 default routes. Any
+  parent (`/proc/net/vlan/config`); the IPv4 and IPv6 default routes; with
+  fw4, the stale chains (see "Firewall chains after a change" below; `nft`
+  needs `CAP_NET_ADMIN`, else `nft` is `failed` in `sources`). Any
   option whose name contains `key`, `password`, `passwd`, `psk` or `secret`
   (except `public_key`) is left out and its `config.section.option` listed in
   `left_out`. Text (the default): uci-show-like lines, then `device`,
-  `route`, `left out (secret):` and `sources:` lines. `--json`:
-  `{"config":{..},"left_out":[..],"live":{..},"sources":{..}}`. `--text` is
+  `route`, `stale chains:` (when there are any), `left out (secret):` and
+  `sources:` lines. `--json`:
+  `{"config":{..},"left_out":[..],"live":{..,"stale_chains":[..]},"sources":{"uci","ip","nft"}}`. `--text` is
   accepted and changes nothing. Changes nothing. Exit 0, 2 usage.
 
 `openwrt-network-add.sh add --name NAME --device DEV --address A.B.C.D/P ( --dhcp-start N --dhcp-limit N [--dhcp-leasetime T] | --no-dhcp ) [--zone ZONE] [--input reject|drop|accept] [--forward ZONE[,ZONE..]] [--window SECONDS] [--preview]`
@@ -383,7 +386,9 @@ arguments in `/openapi-live.json` and the MCP bridge.
   nothing pending any more, `confirm` reads the config: `ROLLED BACK ... too
   late` (exit 1) or `KEPT` (the change is in place although rpcd had no
   rollback pending, for example after an rpcd restart; exit 0, logged). One
-  line starting `CONFIRMED`, `KEPT`, `ROLLED BACK`, `PENDING` or `NONE`. Exit 0
+  line starting `CONFIRMED`, `KEPT`, `ROLLED BACK`, `PENDING` or `NONE`; once
+  a change is kept or undone, with fw4, a second line `firewall: reloaded, N
+  stale chains deleted` (see "Firewall chains after a change"). Exit 0
   done, 1 too late or nothing pending, 2 usage, 3 the pending change is not
   for NAME or not ours.
 
@@ -434,11 +439,13 @@ arguments in `/openapi-live.json` and the MCP bridge.
   configured zone whether fw4 loaded it (its chain `input_<zone>`), the
   devices and subnets it matches, its input, output and forward policy as
   loaded, and whether it masquerades; every counter with its fw4 comment (the
-  rule, port forward or zone it belongs to), packets and bytes. At most
+  rule, port forward or zone it belongs to), packets and bytes; the stale
+  chains (see "Firewall chains after a change"), on a `stale chains:` line
+  and counted in the result line. At most
   20000 ruleset lines read and 1000 counters listed. Without `nft` (or not
   root) and on fw3 the configuration only, said so in the result line.
-  `--json`: `{"engine","config","applied":{"loaded","zones","counters"},
-  "sources"}`. Exit 0, 2 usage.
+  `--json`: `{"engine","config","applied":{"loaded","zones","counters",
+  "truncated","stale_chains"},"sources"}`. Exit 0, 2 usage.
 
 `openwrt-dhcp-leases.sh list [--json] [--network NAME]`
 : Each DHCP pool: interface, subnet, the address range its `start` and
@@ -573,6 +580,32 @@ one LuCI uses (rpcd's `uci` object), from a root script:
 Only one apply with rollback can be pending on a router (rpcd's rule); a
 second add or remove, or one while LuCI waits for its own confirm, is refused
 (exit 3), and `confirm` and `rollback` never touch an apply that is not ours.
+
+### Firewall chains after a change
+
+rpcd's apply and its rollback send `config.change`, and procd reloads the
+firewall a moment later (`/etc/init.d/firewall reload`, which is `fw4
+reload`). fw4 reload loads `table inet fw4`, `flush table inet fw4` and the
+chains of the zones configured now in one nft run: the flush empties every
+chain but deletes none, so the chains of a zone that is gone (the zone of a
+removed network, or of an add that was rolled back: `input_vlan201`,
+`forward_vlan201`, `reject_to_vlan201`, ...) stay in the table, empty and
+jumped to by nothing, until `fw4 restart` (which deletes the table first).
+They carry no traffic, but read like a loaded zone.
+
+So `openwrt-network-confirm`, once our change is kept or undone (confirm,
+rollback, or a late confirm after rpcd's own rollback), runs `fw4 reload`
+itself (procd's may not have run yet) and then, holding fw4's lock, deletes
+each **stale chain**: a chain named `<prefix>_<zone>` as fw4 names zone
+chains (`input`, `output`, `forward`, `helper`, `notrack`, `dstnat`,
+`srcnat`, `accept|reject|drop_from|to`) whose zone is not configured, that
+holds no rule, has no hook and that no rule jumps or goes to. nft itself
+refuses to delete a chain that holds a rule or is jumped to; such a chain is
+named in the `firewall:` line and left. This needs `CAP_NET_ADMIN` in the
+profile; without it the line says the reload failed and the change stands.
+No firewall restart is done: the table is never empty, not even for a moment.
+`openwrt-network-show` and `openwrt-firewall-show` list stale chains, for
+example ones left by a change made with LuCI or by hand.
 
 The add for the first example below stages, and the preview prints:
 

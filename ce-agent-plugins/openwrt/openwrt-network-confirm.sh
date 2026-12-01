@@ -20,8 +20,16 @@
 # "KEPT" (the change is in place although rpcd had no rollback pending, for
 # example after an rpcd restart; exit 0, and logged).
 #
-# Output: one line, starting CONFIRMED, KEPT, ROLLED BACK, PENDING or NONE.
-# Needs root (ubus uci confirm/rollback).
+# Firewall: the add and the remove always change firewall sections, and fw4
+# reload (procd runs it on rpcd's config.change) leaves the chains of a zone
+# that is no longer configured in place, empty. So once the change is kept
+# or undone (CONFIRMED, KEPT, ROLLED BACK), fw4 is reloaded and those chains
+# are deleted (see fw_settle in openwrt-network.lib); a second line says so.
+#
+# Output: one line, starting CONFIRMED, KEPT, ROLLED BACK, PENDING or NONE;
+# after confirm or rollback, where fw4 runs, a second line starting
+# "firewall:".
+# Needs root (ubus uci confirm/rollback) and CAP_NET_ADMIN (fw4, nft).
 # Exit: 0 done (status: always 0 when rpcd answers; rollback: also when the
 #       window had rolled it back already), 1 too late / nothing pending /
 #       rpcd cannot be asked, 2 usage, 3 the pending change is not for NAME
@@ -92,6 +100,13 @@ fi
 
 out="$(ubus call uci "$action" "{\"ubus_rpc_session\":\"$SID\"}" 2>&1)"
 rc=$?
+# settled (kept or undone, by us or by rpcd's timer): tidy the firewall and
+# print what that did after the result line
+case "$rc" in
+    0|"$UBUS_NODATA"|"$UBUS_DENIED")
+        fw_settle
+        [ -z "$FW_NOTE" ] || trap 'echo "$FW_NOTE"' EXIT ;;
+esac
 case "$rc" in
     0)
         rm -f "$STATE"

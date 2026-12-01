@@ -133,13 +133,22 @@ echo "logread $*" >> "$STUB_LOG"
 [ -f "$STUB_DATA/logread.fail" ] && { echo "Failed to connect to ubus" >&2; exit 1; }
 cat "$STUB_DATA/logread.out"
 EOF
-printf '#!/bin/sh\nexit 0\n' > "$B/fw4"
+# fw4: logs; data/fw4.fail makes it fail
+printf '#!/bin/sh\necho "fw4 $*" >> "$STUB_LOG"\n[ -f "$STUB_DATA/fw4.fail" ] && exit 1\nexit 0\n' > "$B/fw4"
 # the read scripts' tools: each logs its argv, answers from data/<tool>.*
 cat > "$B/nft" <<'EOF'
 #!/bin/sh
 echo "nft $*" >> "$STUB_LOG"
 [ -f "$STUB_DATA/nft.fail" ] && { echo "Operation not permitted (you must be root)" >&2; exit 1; }
 [ -f "$STUB_DATA/nft.missing" ] && { echo "Error: No such file or directory; did you mean table 'fw4' in family inet?" >&2; exit 1; }
+# delete chain inet fw4 NAME: data/nft.busy.NAME makes it fail like a chain
+# in use; else the chain and its closing line go from data/nft.out
+if [ "$1 $2" = "delete chain" ]; then
+    [ -f "$STUB_DATA/nft.busy.$5" ] && { echo "Error: Could not process rule: Device or resource busy" >&2; exit 1; }
+    awk -v c="$5" '$0 == "\tchain " c " {" { skip = 1; next } skip && $0 == "\t}" { skip = 0; next } !skip' "$STUB_DATA/nft.out" > "$STUB_DATA/nft.out.new"
+    mv "$STUB_DATA/nft.out.new" "$STUB_DATA/nft.out"
+    exit 0
+fi
 cat "$STUB_DATA/nft.out" 2> /dev/null
 EOF
 for t in nslookup ping traceroute; do
@@ -472,7 +481,8 @@ done
 # a WireGuard and a PPPoE interface with secrets; rpcd idle; nothing staged.
 net_router() {
     rm -rf "$R/sys" "$R/proc" "$R/var"
-    rm -f "$D"/uci.export.* "$D"/rpcd.* "$D"/fail.* "$D"/stage.n "$D"/staged "$D"/rolledback "$D"/ip.*
+    rm -f "$D"/uci.export.* "$D"/rpcd.* "$D"/fail.* "$D"/stage.n "$D"/staged "$D"/rolledback "$D"/ip.* "$D"/nft.* "$D"/fw4.*
+    printf 'table inet fw4 {\n}\n' > "$D/nft.out"
     for d in lo eth0 eth1 eth2 br-lan eth2.300; do mkdir -p "$R/sys/class/net/$d"; done
     ln -s ../../devices/virtual/net/br-lan "$R/sys/class/net/eth0/master"
     mkdir -p "$R/proc/net/vlan" "$R/var/run"
@@ -619,7 +629,7 @@ print(d["sources"])
     expect_eq "bridge ports, addresses, port_of" "['eth0'] ['192.0.2.1/24', 'fe80::a8bb:ccff:fe00:100/64'] br-lan []" "$(sed -n 7p <<< "$got")"
     expect_eq "VLAN device (from /proc/net/vlan/config), mac, mtu, state" "300 eth2 aa:bb:cc:00:01:01 1500 UP" "$(sed -n 8p <<< "$got")"
     expect_eq "default routes, both families" "[{'family': 'ipv4', 'via': '203.0.113.254', 'dev': 'pppoe-wan'}, {'family': 'ipv6', 'via': 'fe80::1', 'dev': 'pppoe-wan'}]" "$(sed -n 9p <<< "$got")"
-    expect_eq "sources ok" "{'uci': 'ok', 'ip': 'ok'}" "$(sed -n 10p <<< "$got")"
+    expect_eq "sources ok" "{'uci': 'ok', 'ip': 'ok', 'nft': 'ok'}" "$(sed -n 10p <<< "$got")"
 else
     skip "show JSON checks (python3 not installed)"
 fi
@@ -635,12 +645,12 @@ SHOW_TEXT="$OUT"
 run "$SH" openwrt-network-show show
 expect_eq "default output is text (0.3.15): the same as --text" "$SHOW_TEXT" "$OUT"
 run "$SH" openwrt-network-show show --text --json
-expect_has "--json wins over the no-op --text" "$OUT" '"sources":{"uci":"ok","ip":"ok"}}'
+expect_has "--json wins over the no-op --text" "$OUT" '"sources":{"uci":"ok","ip":"ok","nft":"ok"}}'
 run "$SH" openwrt-network-show show --bogus
 expect_eq "unknown option refused" 2 "$RC"
 rm -f "$D/uci.export.firewall"
 run "$SH" openwrt-network-show show --json
-expect_has "a config uci cannot export: uci failed, the rest still shown" "$OUT" '"sources":{"uci":"failed","ip":"ok"}'
+expect_has "a config uci cannot export: uci failed, the rest still shown" "$OUT" '"sources":{"uci":"failed","ip":"ok","nft":"ok"}'
 expect_has "  and network still read" "$OUT" '"name":"lan"'
 
 heading "openwrt-network-add: arguments ($SH)"
@@ -811,7 +821,7 @@ expect_eq "confirm for another name: exit 3" 3 "$RC"
 [ -f "$D/rpcd.pending" ] && pass "  and the pending apply is untouched" || fail "  and the pending apply is untouched"
 run "$SH" openwrt-network-confirm confirm vlan201
 expect_eq "confirm: exit 0" 0 "$RC"
-expect_eq "confirm: says so" "CONFIRMED add vlan201: kept" "$OUT"
+expect_eq "confirm: says so, then the firewall" "CONFIRMED add vlan201: kept|firewall: reloaded, 0 stale chains deleted" "$(paste -sd '|' <<< "$OUT")"
 [ ! -f "$D/rpcd.pending" ] && [ ! -f "$R/var/run/openwrt-network.pending" ] && pass "confirm cleared rpcd and our state" || fail "confirm cleared rpcd and our state"
 # shellcheck disable=SC2086
 run "$SH" openwrt-network-add add $NADD
@@ -913,6 +923,121 @@ expect_eq "remove heading" "APPLIED - rollback in 30 s unless confirmed: openwrt
 expect_eq "five deletes staged" 5 "$(grep -c '^delete' "$D/staged")"
 expect_lacks "the look-alike ce_vlan2_fwd_wan is not touched" "$(cat "$D/staged")" "ce_vlan2_"
 expect_eq "state: op remove" "op=remove" "$(head -n 1 "$R/var/run/openwrt-network.pending")"
+
+heading "fw4 chains left behind: confirm deletes them, the shows report them ($SH)"
+# the ruleset fw4 reload leaves after network vlan201's zone went: its
+# chains are still there, empty and unreferenced. helper_lan is empty and
+# unreferenced too but lan is configured; user_x is no zone chain; input_old
+# holds a rule; accept_to_gone is jumped to: none of those is stale.
+stale_ruleset() {
+    cat > "$D/nft.out" <<'EOF'
+table inet fw4 {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+	}
+	chain input_lan {
+		jump accept_from_lan
+	}
+	chain helper_lan {
+	}
+	chain user_x {
+	}
+	chain input_old {
+		jump accept_to_gone
+	}
+	chain accept_to_gone {
+	}
+	chain input_vlan201 {
+	}
+	chain forward_vlan201 {
+	}
+	chain reject_to_vlan201 {
+	}
+	set ce_x {
+		type ipv4_addr
+	}
+}
+EOF
+}
+net_router
+stale_ruleset
+run "$SH" openwrt-network-show show
+expect_has "network-show names the stale chains" "$OUT" "stale chains: input_vlan201,forward_vlan201,reject_to_vlan201 (zones no longer configured"
+expect_has "  nft ok in sources" "$OUT" "sources: uci=ok ip=ok nft=ok"
+run "$SH" openwrt-network-show show --json
+expect_has "network-show --json: stale_chains" "$OUT" '"stale_chains":["input_vlan201","forward_vlan201","reject_to_vlan201"]},"sources":{"uci":"ok","ip":"ok","nft":"ok"}}'
+touch "$D/nft.fail"
+run "$SH" openwrt-network-show show --json
+expect_has "network-show: nft refused (no CAP_NET_ADMIN): failed, the rest shown" "$OUT" '"stale_chains":[]},"sources":{"uci":"ok","ip":"ok","nft":"failed"}}'
+rm -f "$D/nft.fail"
+touch "$D/nft.missing"
+run "$SH" openwrt-network-show show
+expect_has "network-show: no fw4 table: notloaded" "$OUT" "nft=notloaded"
+rm -f "$D/nft.missing"
+run "$SH" openwrt-firewall-show show
+expect_has "firewall-show names the stale chains" "$OUT" "stale chains: input_vlan201,forward_vlan201,reject_to_vlan201 ("
+expect_has "  and counts them" "$(tail -n 1 <<< "$OUT")" ", 3 stale chains"
+run "$SH" openwrt-firewall-show show --json
+expect_has "firewall-show --json: stale_chains" "$OUT" '"stale_chains":["input_vlan201","forward_vlan201","reject_to_vlan201"]},"sources"'
+# an add of vlan201, then confirm: fw4 reloaded, the three chains deleted
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+: > "$STUB_LOG"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "confirm: exit 0" 0 "$RC"
+expect_eq "confirm: the result line, then the firewall line" "CONFIRMED add vlan201: kept|firewall: reloaded, 3 stale chains deleted" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  fw4 reloaded once, after the confirm" "ubus call uci confirm|fw4 -q reload" "$(grep -E '^(ubus call uci confirm|fw4)' "$STUB_LOG" | sed 's/ {.*//' | paste -sd '|')"
+expect_eq "  exactly the stale chains deleted" "nft delete chain inet fw4 input_vlan201|nft delete chain inet fw4 forward_vlan201|nft delete chain inet fw4 reject_to_vlan201" "$(grep '^nft delete' "$STUB_LOG" | paste -sd '|')"
+expect_lacks "  nothing else deleted" "$(cat "$D/nft.out")" "vlan201"
+expect_has "  helper_lan kept" "$(cat "$D/nft.out")" "chain helper_lan {"
+expect_has "  logged" "$(grep '^logger' "$STUB_LOG")" "deleted 3 firewall chains of zones no longer configured"
+# rollback: also settled; a chain nft refuses (in use) is named, not fatal
+stale_ruleset
+touch "$D/nft.busy.forward_vlan201"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+run "$SH" openwrt-network-confirm rollback vlan201
+expect_eq "rollback: exit 0" 0 "$RC"
+expect_eq "rollback: a chain nft would not delete is named" "firewall: reloaded, 2 stale chains deleted; not deleted: forward_vlan201" "$(sed -n 2p <<< "$OUT")"
+rm -f "$D/nft.busy.forward_vlan201"
+# the window closed (rpcd rolled back by itself): a late confirm still tidies
+stale_ruleset
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "late confirm: exit 1, rolled back, firewall tidied" "1|ROLLED BACK add vlan201: too late, rpcd restored the configs when the window closed|firewall: reloaded, 3 stale chains deleted" "$RC|$(paste -sd '|' <<< "$OUT")"
+# fw4 not loaded (reload fails): said, not fatal
+stale_ruleset
+touch "$D/fw4.fail"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+: > "$STUB_LOG"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "fw4 reload fails: still confirmed, exit 0" 0 "$RC"
+expect_has "  says the chains were not checked" "$OUT" "firewall: fw4 reload failed"
+expect_eq "  no chain deleted" 0 "$(calls 'nft delete')"
+rm -f "$D/fw4.fail"
+# no fw4 (fw3): one line, as before
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+mv "$B/fw4" "$T/fw4.save"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "fw3: the one result line only" "CONFIRMED add vlan201: kept" "$OUT"
+mv "$T/fw4.save" "$B/fw4"
+# refused or nothing pending: no firewall work
+net_router
+: > "$STUB_LOG"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "nothing pending: no fw4 reload" 0 "$(calls fw4)"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+: > "$STUB_LOG"
+run "$SH" openwrt-network-confirm confirm vlan202
+expect_eq "confirm for another name (refused): no fw4 reload" "3|0" "$RC|$(calls fw4)"
+run "$SH" openwrt-network-confirm status
+expect_eq "status: no fw4 reload" 0 "$(calls fw4)"
 done
 
 # --- the network changes fail closed ---------------------------------------------

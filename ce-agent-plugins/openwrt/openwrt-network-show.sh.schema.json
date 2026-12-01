@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "The router's network configuration and live state, changing nothing: network, dhcp and firewall as uci holds them (every section in order, list options as arrays), and the live devices (state, MTU, MAC, addresses, bridge ports, VLAN id and parent) and default routes. Secret options (any name containing key, password, passwd, psk or secret, such as a WireGuard private_key or a PPPoE password) are left out and named. Text by default (since plugins 0.3.15): uci-show-like lines, then device, route and 'left out (secret):' lines. With json: one object {config, left_out, live, sources}. Exit 0 ok, 2 usage.",
+  "description": "The router's network configuration and live state, changing nothing: network, dhcp and firewall as uci holds them (every section in order, list options as arrays), and the live devices (state, MTU, MAC, addresses, bridge ports, VLAN id and parent) and default routes, and (with fw4, nft needing CAP_NET_ADMIN) the stale chains: firewall chains fw4 reload left behind for zones no longer configured. Secret options (any name containing key, password, passwd, psk or secret, such as a WireGuard private_key or a PPPoE password) are left out and named. Text by default (since plugins 0.3.15): uci-show-like lines, then device, route, 'stale chains:' and 'left out (secret):' lines. With json: one object {config, left_out, live, sources}. Exit 0 ok, 2 usage.",
   "read_only": true,
   "idempotent": true,
   "arguments": {

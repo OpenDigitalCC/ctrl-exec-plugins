@@ -217,6 +217,108 @@ refuse_if_pending() {
     esac
 }
 
+# --- fw4: chains left behind ---------------------------------------------------
+# fw4 reload (what procd runs on config.change, after rpcd's apply and after
+# its rollback) loads "table inet fw4 / flush table inet fw4 / table inet fw4
+# { the chains of the zones configured now }" in one nft run: the flush
+# empties every chain but deletes none, so the chains of a zone that is no
+# longer configured (input_<zone>, forward_<zone>, reject_to_<zone>, ...) stay
+# in the table, empty and unreferenced, until fw4 restart (which deletes the
+# table). They carry no traffic, but read like a loaded zone.
+
+# the prefixes fw4 names a zone's chains with: <prefix>_<zone>
+FW_ZONE_PREFIXES="input output forward helper notrack dstnat srcnat accept_from accept_to reject_from reject_to drop_from drop_to"
+
+# fw_zone_names: the configured firewall zone names on one line, space-separated
+fw_zone_names() {
+    uci_rows firewall | awk -F "$TAB" '
+    $1 == "S" { z = ($3 == "zone") ? $2 : ""; next }
+    $1 == "O" && z != "" && $2 == z && $3 == "name" { printf "%s ", $4 }'
+}
+
+# fw_stale_chains NFT ZONES: the chains fw4 left behind, one per line, from
+# NFT (the output of `nft list table inet fw4`): a zone chain
+# (<prefix>_<zone>) whose zone is not among ZONES (space-separated names),
+# that holds no rule, is no base chain (no hook) and that no rule jumps or
+# goes to. A chain of a configured zone, or any other chain, never is.
+fw_stale_chains() {
+    awk -v zl="$2" -v pl="$FW_ZONE_PREFIXES" '
+    BEGIN { nz = split(zl, za, " "); for (i = 1; i <= nz; i++) zone[za[i]] = 1; np = split(pl, pre, " ") }
+    /^\tchain [^ ]+ \{$/ { ch = $2; chain[++n] = ch; rules[ch] = 0; next }
+    /^\t\}$/ { ch = ""; next }
+    ch != "" && /^\t\ttype .* hook / { base[ch] = 1; next }
+    ch != "" && /^\t\tcomment "/ { next }
+    ch != "" && NF { rules[ch]++ }
+    {
+        l = $0
+        while (match(l, /(jump|goto) [^ ,;}]+/)) {
+            t = substr(l, RSTART, RLENGTH); sub(/^[a-z]+ /, "", t); ref[t] = 1
+            l = substr(l, RSTART + RLENGTH)
+        }
+    }
+    END {
+        for (i = 1; i <= n; i++) {
+            c = chain[i]
+            if ((c in base) || rules[c] > 0 || (c in ref)) continue
+            ofzone = 0; owned = 0
+            for (j = 1; j <= np; j++) {
+                if (index(c, pre[j] "_") != 1) continue
+                ofzone = 1
+                if (substr(c, length(pre[j]) + 2) in zone) owned = 1
+            }
+            if (ofzone && !owned) print c
+        }
+    }' "$1"
+}
+
+# fw_settle: after our change is kept or undone. Reload fw4 now from the
+# configuration (procd's own reload, which rpcd's config.change asks for,
+# runs a moment later and may not have run yet), then delete the chains it
+# left behind (fw_stale_chains), holding fw4's lock so no reload runs in
+# between; nft refuses to delete a chain that holds a rule or is jumped to.
+# Sets FW_NOTE to one line for the caller to print, '' without fw4. Never
+# fails: the change itself is settled already.
+fw_settle() {
+    FW_NOTE=''
+    command -v fw4 > /dev/null 2>&1 || return 0
+    command -v nft > /dev/null 2>&1 || return 0
+    if ! fw4 -q reload > /dev/null 2>&1; then
+        FW_NOTE="firewall: fw4 reload failed (not loaded, or no CAP_NET_ADMIN?); stale chains not checked"
+        return 0
+    fi
+    fw_f="${TMPDIR:-/tmp}/openwrt-network-fw.$$"
+    fw_zl="$(fw_zone_names)"
+    fw_lock="$ROOT/var/run/fw4.lock"
+    if command -v flock > /dev/null 2>&1 && [ -d "${fw_lock%/*}" ]; then
+        { flock -x 9 && fw_prune "$fw_f" "$fw_zl"; } 9> "$fw_lock"
+    else
+        fw_prune "$fw_f" "$fw_zl"
+    fi
+    rm -f "$fw_f" "$fw_f.stale"
+    return 0
+}
+
+# fw_prune FILE ZONES: list the fw4 table into FILE, delete its stale chains
+fw_prune() {
+    if ! nft list table inet fw4 > "$1" 2> /dev/null; then
+        FW_NOTE="firewall: reloaded; the ruleset could not be read, stale chains not checked"
+        return 0
+    fi
+    fw_stale_chains "$1" "$2" > "$1.stale"
+    fw_del=0 fw_left=''
+    while read -r fw_c; do
+        if nft delete chain inet fw4 "$fw_c" > /dev/null 2>&1; then
+            fw_del=$((fw_del + 1))
+        else
+            fw_left="$fw_left $fw_c"
+        fi
+    done < "$1.stale"
+    FW_NOTE="firewall: reloaded, $fw_del stale chains deleted"
+    [ -n "$fw_left" ] && FW_NOTE="$FW_NOTE; not deleted:$fw_left"
+    [ "$fw_del" -gt 0 ] && log "deleted $fw_del firewall chains of zones no longer configured"
+    return 0
+}
+
 # window_ok VALUE: a whole number of seconds 10-600
 window_ok() {
     case "$1" in
