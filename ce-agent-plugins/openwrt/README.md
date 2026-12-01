@@ -200,7 +200,9 @@ sh /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt/install.sh
   `/etc/ctrl-exec-agent/scripts.conf` for each script that has no entry; an
   existing entry for one of our names is never changed, only reported;
 - **never edits `agent.conf`**: a missing `[profile openwrt]` is reported with
-  the snippet to add, and so is a missing `executor_socket`;
+  the snippet to add, and so is a missing `executor_socket`; a profile whose
+  `caps` line lacks any of `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_SYSLOG` is
+  warned about, naming the missing ones;
 - checks each installed script and the library with `sh -n`.
 
 `--dry-run` changes nothing and prints what it would do. The agent picks up
@@ -233,8 +235,24 @@ The profile `install.sh` prints, to add to `/etc/ctrl-exec-agent/agent.conf`:
 # no run_as: the scripts run as root (firewall reload, init scripts, the
 # ubus calls of logread, hostapd and rpcd, nft, dmesg, ping, tcpdump, wg
 # and the conntrack table need it under OpenWrt's defaults)
+# caps: the executor drops every capability of a profile that has none,
+# root's too: nft (firewall-show, the network confirm), ping, traceroute
+# and tcpdump (reach, capture) and dmesg (kernel-log) then fail with
+# "Operation not permitted". CAP_NET_ADMIN reads and loads the nftables
+# ruleset, CAP_NET_RAW opens raw sockets, CAP_SYSLOG reads the kernel log
+caps = CAP_NET_ADMIN, CAP_NET_RAW, CAP_SYSLOG
 no_new_privileges = yes
 ```
+
+**A router set up before the caps line was printed must add it.** Without
+`caps` the executor runs the scripts as root with no capabilities:
+`openwrt-firewall-show` reports "nft could not read the ruleset",
+`openwrt-kernel-log` "klogctl: Operation not permitted", `openwrt-reach ping`
+"permission denied" and `openwrt-capture` "no permission" (the testbench
+router, OpenWrt 24.10.4). Add
+`caps = CAP_NET_ADMIN, CAP_NET_RAW, CAP_SYSLOG` under `[profile openwrt]` in
+`/etc/ctrl-exec-agent/agent.conf`; `install.sh` warns and names the missing
+ones while any of the three is absent.
 
 Profiles are applied only by the ctrl-exec executor (`executor_socket` in
 `agent.conf`). Without it every script runs as the `ctrl-exec-agent` user:

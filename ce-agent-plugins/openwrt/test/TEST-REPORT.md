@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T13:10:20Z
+Generated: 2026-12-01T13:16:32Z
 
 ## Static checks
 
@@ -1559,6 +1559,8 @@ Generated: 2026-12-01T13:10:20Z
   PASS  dry-run reports the release
   PASS  dry-run would add the entries
   PASS  dry-run prints the profile snippet
+  PASS  the snippet has the caps line
+  PASS  the snippet keeps no_new_privileges
   PASS  dry-run created no script dir
   PASS  dry-run left scripts.conf alone
   PASS  install exits 0
@@ -1631,6 +1633,11 @@ Generated: 2026-12-01T13:10:20Z
   PASS    with the plugin's
   PASS  a missing sidecar is installed (a host installed without them)
   PASS  profile found
+  PASS  a profile without caps: warned, all three named
+  PASS    with the line to set
+  PASS  a profile with two of the caps (the bench's first fix): the third named
+  PASS  all three caps, any order and spacing: ok
+  PASS    no caps warning
   PASS  run_as in the profile warned
   PASS  script dir outside script_dirs refused
   PASS  script_dirs refusal explained
@@ -1643,5 +1650,5 @@ Generated: 2026-12-01T13:10:20Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 1480 passed, 0 failed, 0 skipped
+Results: 1487 passed, 0 failed, 0 skipped
 VERDICT: PASS

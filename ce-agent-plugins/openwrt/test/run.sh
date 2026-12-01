@@ -1704,6 +1704,8 @@ expect_eq "dry-run exits 0" 0 "$RC"
 expect_has "dry-run reports the release" "$OUT" "ok OpenWrt: OpenWrt 24.10.4"
 expect_has "dry-run would add the entries" "$OUT" "added openwrt-log = /opt/ctrl-exec-scripts/openwrt-log.sh profile=openwrt to scripts.conf (dry-run: not done)"
 expect_has "dry-run prints the profile snippet" "$OUT" "[profile openwrt]"
+expect_has "the snippet has the caps line" "$OUT" "  caps = CAP_NET_ADMIN, CAP_NET_RAW, CAP_SYSLOG"
+expect_has "the snippet keeps no_new_privileges" "$OUT" "  no_new_privileges = yes"
 [ ! -e "$I/opt" ] && pass "dry-run created no script dir" || fail "dry-run created no script dir"
 cmp -s "$T/sc.before" "$I/etc/ctrl-exec-agent/scripts.conf" && pass "dry-run left scripts.conf alone" || fail "dry-run left scripts.conf alone"
 inst
@@ -1747,6 +1749,17 @@ expect_has "a changed sidecar is replaced" "$OUT" "replaced /opt/ctrl-exec-scrip
 cmp -s "$DIR/openwrt-dns.sh.schema.json" "$I/opt/ctrl-exec-scripts/openwrt-dns.sh.schema.json" && pass "  with the plugin's" || fail "  with the plugin's"
 expect_has "a missing sidecar is installed (a host installed without them)" "$OUT" "installed /opt/ctrl-exec-scripts/openwrt-log.sh.schema.json"
 expect_has "profile found" "$OUT" "ok [profile openwrt] defined"
+expect_has "a profile without caps: warned, all three named" "$OUT" "warn [profile openwrt] lacks CAP_NET_ADMIN CAP_NET_RAW CAP_SYSLOG"
+expect_has "  with the line to set" "$OUT" "set the line to: caps = CAP_NET_ADMIN, CAP_NET_RAW, CAP_SYSLOG"
+sed -i 's/^\[profile openwrt\]$/[profile openwrt]\ncaps = CAP_NET_ADMIN, CAP_NET_RAW/' "$I/etc/ctrl-exec-agent/agent.conf"
+inst
+expect_has "a profile with two of the caps (the bench's first fix): the third named" "$OUT" "warn [profile openwrt] lacks CAP_SYSLOG:"
+sed -i 's/^caps = .*/caps = CAP_SYSLOG,CAP_NET_RAW,\tCAP_NET_ADMIN/' "$I/etc/ctrl-exec-agent/agent.conf"
+printf '\n[profile other]\ncaps = CAP_SYS_ADMIN\n' >> "$I/etc/ctrl-exec-agent/agent.conf"
+inst
+expect_has "all three caps, any order and spacing: ok" "$OUT" "ok [profile openwrt] has caps = CAP_NET_ADMIN, CAP_NET_RAW, CAP_SYSLOG"
+expect_lacks "  no caps warning" "$OUT" "lacks CAP"
+sed -i '/^\[profile other\]$/,$d' "$I/etc/ctrl-exec-agent/agent.conf"
 printf 'run_as = nobody\n' >> "$I/etc/ctrl-exec-agent/agent.conf"
 inst
 expect_has "run_as in the profile warned" "$OUT" "sets run_as"

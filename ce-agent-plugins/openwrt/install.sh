@@ -42,6 +42,7 @@ SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt
 # reads, openwrt-read.lib by the reads
 LIBS="openwrt-network.lib openwrt-read.lib"
 PROFILE=openwrt
+CAPS="CAP_NET_ADMIN, CAP_NET_RAW, CAP_SYSLOG"
 
 CHANGED=0 WARNED=0 FAILED=0
 say() { printf '%s %s\n' "$1" "$2"; }
@@ -60,8 +61,28 @@ profile_snippet() {
   # no run_as: the scripts run as root (firewall reload, init scripts, the
   # ubus calls of logread, hostapd and rpcd, nft, dmesg, ping, tcpdump, wg
   # and the conntrack table need it under OpenWrt's defaults)
+  # caps: the executor drops every capability of a profile that has none,
+  # root's too: nft (firewall-show, the network confirm), ping, traceroute
+  # and tcpdump (reach, capture) and dmesg (kernel-log) then fail with
+  # "Operation not permitted". CAP_NET_ADMIN reads and loads the nftables
+  # ruleset, CAP_NET_RAW opens raw sockets, CAP_SYSLOG reads the kernel log
+  caps = $CAPS
   no_new_privileges = yes
 EOF
+}
+
+# caps_missing: the capabilities of CAPS that the [profile openwrt] of
+# agent.conf does not grant, space-separated ('' = none missing)
+caps_missing() {
+    have="$(sed -n "/^\[profile $PROFILE\]/,/^\[/p" "$AC" | sed -n 's/^[[:space:]]*caps[[:space:]]*=//p' | tr ',' ' ')"
+    miss=''
+    for c in $(echo "$CAPS" | tr ',' ' '); do
+        case " $have " in
+            *[[:space:]]"$c"[[:space:]]*) ;;
+            *) miss="$miss $c" ;;
+        esac
+    done
+    echo "${miss# }"
 }
 
 # 1. root
@@ -197,6 +218,12 @@ if [ -f "$AC" ] && grep -Eq "^\[profile $PROFILE\]" "$AC"; then
     ok "[profile $PROFILE] defined in agent.conf"
     if sed -n "/^\[profile $PROFILE\]/,/^\[/p" "$AC" | grep -Eq '^[[:space:]]*run_as[[:space:]]*='; then
         warn "[profile $PROFILE] sets run_as: firewall reload, service restart, the log, the Wi-Fi clients and the network changes need root"
+    fi
+    miss="$(caps_missing)"
+    if [ -n "$miss" ]; then
+        warn "[profile $PROFILE] lacks $miss: the executor drops every capability a profile does not name, so firewall-show cannot read the ruleset, reach and capture get 'permission denied' and kernel-log 'Operation not permitted'; set the line to: caps = $CAPS"
+    else
+        ok "[profile $PROFILE] has caps = $CAPS"
     fi
 else
     warn "agent.conf has no [profile $PROFILE]; add this to $AC (the agent picks the change up by itself):"
