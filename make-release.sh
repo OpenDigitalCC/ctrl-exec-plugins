@@ -437,14 +437,17 @@ declare -A OPENWRT_GLOBS=(
     [ipk]="${OPENWRT_PKG}_*_all.ipk"
 )
 OPENWRT_DEPENDS="busybox, ubus, uci, logd, rpcd"
-OPENWRT_SYNOPSIS="ctrl-exec agent scripts for OpenWrt (network changes with rollback, status and diagnostics)"
-OPENWRT_DESCRIPTION="Twenty-two ctrl-exec agent scripts for an OpenWrt router: firewall
+OPENWRT_SYNOPSIS="ctrl-exec agent scripts for OpenWrt (network and firewall changes with rollback, status and diagnostics)"
+OPENWRT_DESCRIPTION="Thirty-three ctrl-exec agent scripts for an OpenWrt router: firewall
 reload, service restart, adding or removing a network with rpcd's apply
-with rollback (add, remove, confirm), and reads that change nothing:
-clients, the system and kernel logs, the network configuration, status,
-interfaces, routes, IPv6, the firewall as applied, DHCP leases, DNS,
-ping/traceroute/TCP tests, packet capture, connection tracking,
-WireGuard, Wi-Fi and packages. The plugin is staged read-only under
+with rollback (add, remove, confirm), port forwards and firewall rules
+with rollback, DHCP pins, local DNS host records, client blocks and a
+reboot that answers before the connection drops, each change with a list
+of its own, and reads that change nothing: clients, the system and
+kernel logs, the network configuration, status, interfaces, routes,
+IPv6, the firewall as applied, DHCP leases, DNS, ping/traceroute/TCP
+tests, packet capture, connection tracking, WireGuard, Wi-Fi and
+packages. The plugin is staged read-only under
 /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt; run its
 install.sh to put the scripts in place and allowlist them. Installing
 this package does not activate any script."

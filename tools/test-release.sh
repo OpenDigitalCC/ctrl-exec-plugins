@@ -93,7 +93,8 @@ else
         [ "$(field Architecture)" = all ] && ok "ipk Architecture all" || bad "ipk Architecture is '$(field Architecture)'"
         [ "$(field Depends)" = "busybox, ubus, uci, logd, rpcd" ] && ok "ipk Depends on OpenWrt packages only (rpcd for the network scripts)" || bad "ipk Depends is '$(field Depends)'"
         grep -q 'network' "$ctl" && ok "ipk description names the network scripts" || bad "ipk description does not name the network scripts"
-        grep -q 'Twenty-two' "$ctl" && grep -q 'WireGuard' "$ctl" && ok "ipk description names the read scripts" || bad "ipk description does not name the read scripts"
+        grep -q 'Thirty-three' "$ctl" && grep -q 'WireGuard' "$ctl" && ok "ipk description names the read scripts" || bad "ipk description does not name the read scripts"
+        grep -q 'port forwards and firewall rules' "$ctl" && grep -q 'DHCP pins' "$ctl" && ok "ipk description names the 0.3.16 change scripts" || bad "ipk description does not name the 0.3.16 change scripts"
         [ -x "$T/ipk/control/postinst" ] && ok "ipk postinst executable" || bad "ipk postinst"
         bad_owner="$(tar -tvzf "$T/ipk/outer/data.tar.gz" | awk '$2 != "0/0"' | head -n 1)"
         [ -z "$bad_owner" ] && ok "ipk data owned 0/0" || bad "ipk data not root-owned: $bad_owner"
@@ -102,11 +103,19 @@ else
             openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm \
             openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show \
             openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack \
-            openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages; do
+            openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages \
+            openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change \
+            openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list \
+            openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot; do
             if [ -x "$share/$s.sh" ] && cmp -s "$share/$s.sh" "$REPO/ce-agent-plugins/openwrt/$s.sh"; then
                 ok "ipk carries the tree's $s.sh, executable"
             else
                 bad "ipk $s.sh missing, not executable or different from the tree"
+            fi
+            if [ -f "$share/$s.sh.schema.json" ] && cmp -s "$share/$s.sh.schema.json" "$REPO/ce-agent-plugins/openwrt/$s.sh.schema.json"; then
+                ok "ipk carries the tree's $s.sh.schema.json"
+            else
+                bad "ipk $s.sh.schema.json missing or different from the tree"
             fi
         done
         for l in openwrt-network.lib openwrt-read.lib; do
