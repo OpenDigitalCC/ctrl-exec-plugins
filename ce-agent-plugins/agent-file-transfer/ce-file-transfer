@@ -280,6 +280,7 @@ if [[ "$SEND_EXIT" != "0" ]]; then
 fi
 
 ARCHIVE_SIZE=$(echo "$SEND_STDOUT" | grep '^size:' | sed 's/size://') || true
+SENT_SHA=$(echo "$SEND_STDOUT" | grep '^sha256:' | head -1 | sed 's/sha256://') || true
 [[ -n "$ARCHIVE_SIZE" ]] && echo "==> Archive size: $ARCHIVE_SIZE bytes"
 
 # ---------------------------------------------------------------------------
@@ -332,6 +333,15 @@ while :; do
     fi
     sleep 1
 done
+
+# What the sender streamed must be what the receiver holds (a sender older
+# than the one that reports a sha256 is not checked).
+if [[ -n "$SENT_SHA" && -n "$RECEIVED_SHA" && "$SENT_SHA" != "$RECEIVED_SHA" ]]; then
+    echo "Error: what arrived on $TO_HOST is not what $FROM_HOST sent" >&2
+    echo "  Sent sha256:     $SENT_SHA" >&2
+    echo "  Received sha256: $RECEIVED_SHA" >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Done

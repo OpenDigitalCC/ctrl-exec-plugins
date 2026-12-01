@@ -6,8 +6,8 @@
     "component": {
       "type": "application",
       "name": "agent-file-transfer",
-      "version": "0.1.0",
-      "description": "Agent-to-agent file transfer for ctrl-exec: a throwaway-TLS receiver plus dispatcher-coordinated relay scripts"
+      "version": "0.2.0",
+      "description": "Agent-to-agent and agent-to-dispatcher file transfer for ctrl-exec: a map-limited sender, a throwaway-TLS receiver and dispatcher-coordinated relay scripts"
     }
   },
   "components": [
@@ -45,6 +45,13 @@
       "version": "1.7",
       "description": "JSON parsing of API responses (coordinator scripts)",
       "purl": "pkg:deb/debian/jq"
+    },
+    {
+      "type": "library",
+      "name": "coreutils",
+      "version": "9",
+      "description": "realpath, sha256sum, timeout and stat in the sender",
+      "purl": "pkg:deb/debian/coreutils"
     }
   ]
 }

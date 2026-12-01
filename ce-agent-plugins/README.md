@@ -14,8 +14,9 @@ callable from the ctrl-exec control host.
 ## Plugins
 
 `agent-file-transfer`
-: Move files between agents without staging through the dispatcher, or push
-  one from the dispatcher host to an agent.
+: Move files between agents without staging through the dispatcher, push
+  one from the dispatcher host to an agent, or pull one from an agent to the
+  dispatcher host. The sending agent reads only what its own map lists.
 
 `cert-deploy`
 : Issue a certificate once and push it to the hosts that need it, restart

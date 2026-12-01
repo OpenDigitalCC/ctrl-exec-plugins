@@ -8,6 +8,7 @@
       "port":    { "type": "integer", "minimum": 1, "maximum": 65535, "description": "TCP port to listen on (receive call)." },
       "output":  { "type": "string", "description": "Output path for the received archive on this host (both calls: the status file lives in its directory)." },
       "timeout": { "type": "integer", "description": "Seconds the listener waits for the connection and transfer (receive call, default 300)." },
+      "bind":    { "type": "string", "description": "Listen on this address only (receive call; default every address)." },
       "status":  { "type": "string", "description": "Transfer id returned by an earlier receive call; makes this a status call." }
     },
     "required": ["output"]
@@ -16,6 +17,7 @@
     { "arg": "port",    "flag": "--port" },
     { "arg": "output",  "flag": "--output" },
     { "arg": "timeout", "flag": "--timeout" },
+    { "arg": "bind",    "flag": "--bind" },
     { "arg": "status",  "flag": "--status" }
   ]
 }

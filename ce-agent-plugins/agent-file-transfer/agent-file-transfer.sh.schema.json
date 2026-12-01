@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "Send a file or directory, as a gzip tar archive, to a one-shot throwaway-TLS receiver (agent-file-receive). Only paths this host's map (agent-file-transfer.conf) permits can be sent. The receiver's certificate fingerprint is checked on the connection before the first byte is sent; a mismatch sends nothing. Prints size:<bytes> and sha256:<hex> of the stream. Reads only; writes nothing on this host.",
+  "read_only": true,
+  "destructive": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "path":             { "type": "string", "description": "Absolute path of the file or directory to send; must be one of the paths in this host's map, or below one." },
+      "dest":             { "type": "string", "description": "The receiver as host:port (an IPv6 address in brackets)." },
+      "cert_fingerprint": { "type": "string", "pattern": "^[0-9A-Fa-f:]{64,95}$", "description": "SHA-256 fingerprint of the receiver's certificate, as printed by the receiver's receive call." },
+      "timeout":          { "type": "integer", "minimum": 1, "description": "Seconds for the whole transfer (default 300)." }
+    },
+    "required": ["path", "dest", "cert_fingerprint"]
+  },
+  "argv": [
+    { "arg": "path",             "flag": "--path" },
+    { "arg": "dest",             "flag": "--dest" },
+    { "arg": "cert_fingerprint", "flag": "--cert-fingerprint" },
+    { "arg": "timeout",          "flag": "--timeout" }
+  ]
+}

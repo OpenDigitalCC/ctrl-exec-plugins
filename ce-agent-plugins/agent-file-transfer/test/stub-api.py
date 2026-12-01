@@ -19,6 +19,8 @@ reqid only and serves the result from GET /status/<reqid>.
 Environment:
   STUB_ADDR    when set, every per-host result carries "addr": <value>, as a
                0.14.8 dispatcher does (unset: no addr, like an older one)
+  STUB_SENDER  when set, agent-file-transfer runs this script (the real sender)
+               with the request's args instead of the built-in stand-in
   STUB_SOCKET  when set, listen on this unix socket instead of loopback TCP
                (the port file then holds the word "unix")
 
@@ -44,6 +46,11 @@ def run_script(script, args):
     if script == "agent-file-receive":
         p = subprocess.run([RECV] + args, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=60)
+        return p.returncode, p.stdout, p.stderr
+    if script == "agent-file-transfer" and os.environ.get("STUB_SENDER"):
+        # the real sender, as the executor would run it on the sending agent
+        p = subprocess.run([os.environ["STUB_SENDER"]] + args, capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL, timeout=60)
         return p.returncode, p.stdout, p.stderr
     if script == "agent-file-transfer":
         dest = args[args.index("--dest") + 1]

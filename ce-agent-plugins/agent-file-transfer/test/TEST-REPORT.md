@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-11-17T09:10:10Z
+Generated: 2026-12-01T10:41:04Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -75,6 +75,82 @@ Generated: 2026-11-17T09:10:10Z
   PASS  ce-file-transfer --api-url with --socket is refused (exit 2)
   PASS  ce-file-transfer names the conflict
   PASS  ce-push-blob with a wrong token fails
+  PASS  sender: no args -> exit 2
+  PASS  sender: missing --cert-fingerprint -> exit 2
+  PASS  sender: short fingerprint -> exit 2
+  PASS  sender: --dest without a port -> exit 2
+  PASS  sender: --dest host starting with '-' -> exit 2
+  PASS  sender: unknown argument -> exit 2
+  PASS  receiver: --bind with a bad value -> exit 2
+  PASS  sender: fingerprint mismatch -> exit 1
+  PASS  sender: the mismatch is named
+  PASS  sender: a mismatch sends no byte to the receiver
+  PASS  sender: a path outside the map -> exit 1
+  PASS  sender: a path outside the map is named as not permitted
+  PASS  sender: a file outside the map -> exit 1
+  PASS  sender: a file outside the map is named as not permitted
+  PASS  sender: a .. escape from a permitted root -> exit 1
+  PASS  sender: a .. escape from a permitted root is named as not permitted
+  PASS  sender: a sibling that shares the root's prefix -> exit 1
+  PASS  sender: a sibling that shares the root's prefix is named as not permitted
+  PASS  sender: a symlink inside the root pointing out -> exit 1
+  PASS  sender: a symlink inside the root pointing out is named as not permitted
+  PASS  sender: a symlinked directory pointing out -> exit 1
+  PASS  sender: a symlinked directory pointing out is named as not permitted
+  PASS  sender: a relative path -> exit 1
+  PASS  sender: a relative path is named as not permitted
+  PASS  sender: a path that does not exist -> exit 1
+  PASS  sender: a path that does not exist is named as not permitted
+  PASS  sender: refusals sent no byte
+  PASS  sender: a group/world-writable map -> exit 1
+  PASS  sender: names the writable map
+  PASS  sender: a map not owned by root -> exit 1
+  PASS  sender: no map -> exit 1
+  PASS  sender: a map entry of '/' -> exit 1
+  PASS  sender: the agent's own config directory is never sent
+  PASS  sender: bad maps sent no byte
+  PASS  sender: a permitted directory is sent (exit 0)
+  PASS  sender: size:<bytes> matches what the receiver got
+  PASS  sender: sha256 matches what the receiver got
+  PASS  sender: the stream is a gzip tar archive
+  PASS  sender: the archive holds the directory (named from its base)
+  PASS  sender: a link inside a permitted tree is archived as a link, not followed
+  PASS  sender: a file listed in the map is sent
+  PASS  sender -> real receiver: --status reports received
+  PASS  sender schema: every argv flag is declared and parsed
+  PASS  sender schema: read_only, not destructive
+  PASS  ce-collect-blob no args -> nonzero (usage)
+  PASS  ce-collect-blob without --address -> exit 2
+  PASS  ce-collect-blob completes against the stub API (sync)
+  PASS  ce-collect-blob reports the verified size (sync)
+  PASS  the collected archive holds the agent's directory (sync)
+  PASS  ce-collect-blob leaves no status file behind (sync)
+  PASS  the agent is given the local receiver's fingerprint (sync)
+  PASS  the local listener is closed after the transfer (sync)
+  PASS  ce-file-transfer with the real sender completes (sync)
+  PASS  ce-file-transfer confirms the real sender's transfer (sync)
+  PASS  agent-to-agent archive holds the directory (sync)
+  PASS  ce-collect-blob of a path the map refuses fails (sync)
+  PASS  the refusal reaches the caller (sync)
+  PASS  the local listener is stopped after a failed collect (sync)
+  PASS  a failed collect leaves no output file (sync)
+  PASS  ce-collect-blob completes against the stub API (async)
+  PASS  ce-collect-blob reports the verified size (async)
+  PASS  the collected archive holds the agent's directory (async)
+  PASS  ce-collect-blob leaves no status file behind (async)
+  PASS  the agent is given the local receiver's fingerprint (async)
+  PASS  the local listener is closed after the transfer (async)
+  PASS  ce-file-transfer with the real sender completes (async)
+  PASS  ce-file-transfer confirms the real sender's transfer (async)
+  PASS  agent-to-agent archive holds the directory (async)
+  PASS  ce-collect-blob of a path the map refuses fails (async)
+  PASS  the refusal reaches the caller (async)
+  PASS  the local listener is stopped after a failed collect (async)
+  PASS  a failed collect leaves no output file (async)
+  PASS  ce-collect-blob --socket: a path below a permitted root completes
+  PASS  ce-collect-blob --api-url with --socket is refused (exit 2)
+  PASS  sender handed another receiver's fingerprint fails against the real receiver
+  PASS  the real receiver is still waiting: it was sent nothing
 
-Results: 74 passed, 0 failed
+Results: 150 passed, 0 failed
 VERDICT: PASS

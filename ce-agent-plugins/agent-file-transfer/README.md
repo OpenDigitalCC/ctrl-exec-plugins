@@ -10,7 +10,16 @@ Transfers a file archive directly between two ctrl-exec agents without the
 data passing through the dispatcher host. The dispatcher orchestrates both
 sides via the ctrl-exec API but carries no file data itself.
 
-One component:
+Five components:
+
+`agent-file-transfer.sh`
+: The sender, on the sending agent. Archives a file or directory the agent's
+  own map permits (gzip tar), checks the receiver's certificate fingerprint on
+  the connection, and only then streams the archive to it.
+
+`agent-file-receive.sh`
+: The receiver, on the receiving agent (or, for `ce-collect-blob`, on the
+  dispatcher host). A one-shot throwaway-TLS listener.
 
 `ce-file-transfer`
 : Coordinator. Runs on the dispatcher host. Instructs the receiving agent to
@@ -18,9 +27,16 @@ One component:
   sending agent to run `agent-file-transfer` pointing directly at the receiver,
   then confirms receipt with the receiver's `--status` call.
 
-No new agent scripts are required. This plugin reuses `agent-file-transfer`
-(sender) and `agent-file-receive` (receiver) which must both be installed and
-allowlisted on their respective agents.
+`ce-push-blob`
+: Coordinator. Pushes a file from the dispatcher host to an agent.
+
+`ce-collect-blob`
+: Coordinator. Pulls a file or directory from an agent to the dispatcher host:
+  it starts a receiver on the dispatcher host, has the agent send to it, and
+  checks size and sha256.
+
+The sender and the receiver must be installed and allowlisted on their
+respective agents.
 
 > Status: proof of concept
 
@@ -91,18 +107,111 @@ and says so.
   an in-flight listener: that transfer fails and must be retried. Starting a
   receive call after the restart is enough; nothing is left behind except the
   status file, which reports `failed`.
-- The sender (`ce-push-blob`, and the `agent-file-transfer` sender) streams
+- The senders (`ce-push-blob`, and the `agent-file-transfer` sender) stream
   with `openssl s_client`. On Alpine 3.21 (OpenSSL 3.3.7) `s_client` was seen
   to send nothing when a single read from stdin returns 8192 bytes or more, so
-  an archive larger than that never arrives and the transfer times out. Run the
-  coordinator on a host with another OpenSSL build (Debian's 3.0 and 3.5 send
-  correctly); the receiver side is unaffected.
+  an archive larger than that never arrives and the transfer times out. The
+  sender does not work around it: the supported OpenSSL builds for a sender
+  are those that send correctly (Debian's 3.0 and 3.5); a sending agent on
+  Alpine 3.21 is not supported. The receiver side is unaffected.
 - One transfer per port at a time; the listener serves one archive and then
   exits.
 - A connection that sends no data (a fingerprint check) does not end the
   transfer. Any data sent on it does: a sender must not write to a probe
   connection and must close its side when the archive is complete
   (`openssl s_client -quiet -no_ign_eof -nocommands`).
+
+## How the sender works
+
+`agent-file-transfer.sh --path <p> --dest <host:port> --cert-fingerprint <hex>
+[--timeout <s>]` is the call `ce-file-transfer` and `ce-collect-blob` make.
+
+1. The path is checked against the agent's map (below). A refused path ends
+   the call before any connection is made.
+2. It connects to the receiver and completes the TLS handshake. `openssl
+   s_client` reads the archive only from its standard input, so nothing has
+   been sent yet. The sender takes the certificate the receiver presented,
+   computes its SHA-256 fingerprint and compares it with `--cert-fingerprint`.
+3. Only on a match does it write the archive, `tar -czf -` of the path
+   (members named from the path's base, so `/srv/data/out` arrives as
+   `out/...`), to that same connection. A mismatch closes the connection
+   having sent no byte of the archive, and exits 1.
+4. It prints `size:<bytes>` and `sha256:<hex>` of the archive stream and exits
+   0. Any failure exits 1 with the reason on stderr (2 for bad usage).
+
+The archive is streamed: nothing is written to the sending agent's disk, so
+the profile needs no `writable` list. The format is a gzip tar, as the
+receiver checks (`tar -tzf`) what it receives. A single file is sent the same
+way, as a one-member archive.
+
+### What the sender may read: the agent's map
+
+The caller of `agent-file-transfer` chooses `--path`, so the limit cannot be
+the caller's. A ctrl-exec profile confines what a script may *write*
+(`writable`); it has no list of readable paths. The limit is therefore this
+host's own map, `/etc/ctrl-exec-agent/agent-file-transfer.conf` (or
+`$AGENT_FILE_TRANSFER_MAP`), which the script itself enforces:
+
+```
+# /etc/ctrl-exec-agent/agent-file-transfer.conf
+# One absolute path per line: a directory (it and everything below it) or a file.
+/srv/exports/out
+/var/backups/app/dump.sql.gz
+```
+
+- `--path` is resolved through symlinks (`realpath`) and must then be one of
+  the listed paths or lie below one. A `..` escape, a symlink that points out
+  of a listed directory, a relative path, a sibling that only shares a prefix
+  (`/srv/exports/out2`) and a path that does not exist are all refused, with
+  the same `path not permitted` message.
+- A link *inside* a permitted directory is archived as a link; the sender
+  never follows it, so it cannot be used to reach a file outside the map.
+- The map must be owned by root and not group- or world-writable, or every
+  call is refused. A missing map refuses every call: with no map the sender
+  sends nothing. An entry of `/` is refused, and nothing in
+  `/etc/ctrl-exec-agent` or `/etc/ctrl-exec-dispatcher` is ever sent, whatever
+  the map says.
+- The profile's `run_as` user is a second, operating-system limit: the sender
+  can read only what that user can. Use an unprivileged user that can read the
+  listed paths and nothing more.
+- The schema sidecar declares the call read-only, so the MCP bridge shows it
+  as such. The sender writes nothing.
+
+## Identity and integrity of these transfers
+
+The data connection is not a ctrl-exec connection: the dispatcher's agent
+identity check (mTLS to a paired agent) covers the `/run` calls that set a
+transfer up, not the stream. What identifies the receiver on the stream is its
+**certificate fingerprint**, and that is the guarantee:
+
+- The receiver makes a throwaway certificate per transfer and prints its
+  SHA-256 fingerprint as the result of an authenticated ctrl-exec run (for
+  `ce-collect-blob`, the dispatcher host's own receiver prints it locally).
+- The dispatcher hands that fingerprint to the sender in the arguments of a
+  second authenticated run.
+- The sender checks it on the connection it then sends on (the same handshake;
+  no separate probe), and sends nothing on a mismatch. So the archive goes only
+  to the holder of the private key of the certificate the receiver reported.
+  Anyone who can reach the port but not read the receiver's run result cannot
+  receive the archive, and the stream is encrypted.
+- `ce-push-blob` runs on the dispatcher host. It opens its TLS connection to
+  the run's `addr` itself, outside the dispatcher's agent identity check, and
+  pins the fingerprint the run returned. It reads the receiver's certificate on
+  a probe connection and then streams on a second connection that it does not
+  check again, so its pin is weaker than the sender's: an attacker on the
+  network path who relays the probe to the real receiver and takes the second
+  connection would receive the archive. Only the sender's single-connection
+  check closes that gap; for a push from the dispatcher host, keep the path to
+  the agent trusted.
+
+What the pin does not give: the receiver does not authenticate the sender (any
+host that reaches the port first can send an archive; the receiver keeps the
+first complete one). `ce-file-transfer` and `ce-collect-blob` therefore
+compare the `sha256` the sender reports for what it streamed with the sha256
+the receiver reports for what it holds, and fail on a difference, so a stranger
+winning the race is detected (the transfer then fails; it is not prevented).
+Keep the transfer port closed to anything but the sender, as the limitations
+say.
 
 ## Relay via dispatcher
 
@@ -112,10 +221,12 @@ NAT, or network segmentation - the same result can be achieved by chaining
 to the dispatcher, then push it from the dispatcher to the destination agent.
 
 ```bash
-# Step 1: pull from source agent to dispatcher
+# Step 1: pull from source agent to dispatcher (the address is this host's,
+# as the agent reaches it)
 ce-collect-blob \
   --host db-01 \
   --path /var/log/app \
+  --address 192.0.2.10 \
   --port 9100 \
   --output /tmp/relay.tar.gz
 
@@ -133,15 +244,19 @@ the intermediate file, and doubles the transfer time. The direct method
 
 ## Dependencies
 
+Sending agent: `openssl`, `tar`, `realpath`, `sha256sum` and `timeout`
+(coreutils), bash 4.
+
 Receiving agent: `openssl`, `tar`, `ss` (iproute2), `setsid` (util-linux),
 `sha256sum` (coreutils).
 
-Agent hosts:
+Where each file is installed:
 
-| Script | Plugin | Role |
+| File | Installed on | Role |
 | --- | --- | --- |
-| `agent-file-transfer.sh` | `agent-file-transfer` | Installed on sending agent |
-| `agent-file-receive.sh` | `agent-file-receive` | Installed on receiving agent |
+| `agent-file-transfer.sh` and its `.schema.json` | the sending agent | Sender |
+| `agent-file-receive.sh` and its `.schema.json` | the receiving agent; also the dispatcher host for `ce-collect-blob` | Receiver |
+| `ce-file-transfer`, `ce-push-blob`, `ce-collect-blob` | the dispatcher host | Coordinators |
 
 Dispatcher host:
 
@@ -149,30 +264,65 @@ Dispatcher host:
 | --- | --- | --- |
 | `curl` | `curl` | ctrl-exec API calls |
 | `jq` | `jq` | JSON construction and parsing |
+| `openssl`, `ss`, `setsid` | `openssl`, `iproute2`, `util-linux` | `ce-push-blob`, and the local receiver of `ce-collect-blob` |
 
 ## Installation
 
 ### Sending agent
 
-Install `agent-file-transfer` plugin. See `agent-file-transfer/README.md`.
+Copy `agent-file-transfer.sh` and `agent-file-transfer.sh.schema.json` to the
+agent's script directory (root-owned, not group- or world-writable), and
+create the map of what may be sent (see above), root-owned, mode 0644 or
+0600:
+
+```bash
+sudo install -m 755 agent-file-transfer.sh /opt/ctrl-exec-scripts/
+sudo install -m 644 agent-file-transfer.sh.schema.json /opt/ctrl-exec-scripts/
+sudo install -m 644 -o root -g root /dev/null /etc/ctrl-exec-agent/agent-file-transfer.conf
+```
+
+then list the permitted paths in it.
 
 ### Receiving agent
 
-Install `agent-file-receive` plugin. See `agent-file-receive/README.md`.
+Copy `agent-file-receive.sh` and its schema the same way.
 
 ### Dispatcher host
 
-Copy the coordinator:
+Copy the coordinators. `ce-collect-blob` finds `agent-file-receive.sh` beside
+itself or on `PATH`, so put both there (or pass `--receiver`):
 
 ```bash
-sudo cp ce-file-transfer /usr/local/bin/
-sudo chmod 755 /usr/local/bin/ce-file-transfer
+sudo install -m 755 ce-file-transfer ce-push-blob ce-collect-blob /usr/local/bin/
+sudo install -m 755 agent-file-receive.sh /usr/local/bin/
 ```
 
 ## scripts.conf
 
-No `scripts.conf` changes in this plugin. Entries are managed by
-`agent-file-transfer` and `agent-file-receive` respectively.
+On the sending agent, in `/etc/ctrl-exec-agent/scripts.conf`:
+
+```
+agent-file-transfer = /opt/ctrl-exec-scripts/agent-file-transfer.sh profile=file-send
+```
+
+with a profile in `agent.conf` for an unprivileged user that can read the
+listed paths (it needs no `writable` list: the sender writes nothing):
+
+```ini
+[profile file-send]
+run_as = filesend
+```
+
+On the receiving agent, one entry covers both calls of the receiver (see
+Allowlisting and profile above):
+
+```
+agent-file-receive = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=receive
+```
+
+The names `agent-file-transfer` and `agent-file-receive` are the ones the
+coordinators run. `ce-collect-blob` also runs the receiver directly on the
+dispatcher host, as the calling user, and needs no entry for that.
 
 ## Subcommands
 
@@ -230,16 +380,55 @@ source that names a URL or a socket decides, and a socket wins over a URL
 when the environment sets both. With neither, the URL defaults to
 `http://localhost:7445`.
 
+### ce-collect-blob (one agent to the dispatcher host)
+
+```
+--host <agent>      Agent to collect from (required)
+--path <path>       File or directory on the agent (required; its map must permit it)
+--output <file>     Archive path on the dispatcher host (required)
+--address <addr>    Address on the dispatcher host the agent connects to (required)
+--port <n>          Transfer port - must be reachable from the agent to --address (required)
+--timeout <n>       Transfer timeout in seconds (default: 300)
+--receiver <path>   agent-file-receive.sh on this host (default: beside the tool, else PATH)
+--api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
+--socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET)
+--token <token>     Auth token (default: $CTRL_EXEC_TOKEN)
+--username <n>      Username for auth hook
+```
+
+The listener on the dispatcher host binds to `--address` only (not every
+address), serves one transfer and closes: after the archive, after
+`--timeout`, or at once when the agent fails (the tool stops it). The agent is
+told to connect to `--address:--port`, so it must be an address of this host
+that the agent can reach. The archive lands in `--output` (its directory is
+created when missing); the tool then compares the size and sha256 the agent
+reports for the stream with those of the file, and on a difference exits 1 and
+keeps the file as `<output>.failed.<epoch>`. A transfer the agent's map refuses
+exits 1 with the agent's `path not permitted`, leaves no listener and no file.
+
+### agent-file-transfer (on the sending agent)
+
+```
+--path <path>               File or directory to send (the agent's map must permit it)
+--dest <host:port>          The receiver; an IPv6 address in brackets
+--cert-fingerprint <hex>    SHA-256 fingerprint of the receiver's certificate
+--timeout <s>               Seconds for the whole transfer (default 300)
+```
+
+Stdout on success: `size:<bytes>` and `sha256:<hex>`. Exit 0 sent, 1 refused
+or failed, 2 bad usage. `--path` is one path, not a glob.
+
 ### agent-file-receive (on the receiving agent)
 
 ```
 --port <n>          TCP port to listen on (receive)
 --output <file>     Output path for the archive (receive and status)
 --timeout <n>       Seconds the listener waits (receive, default 300)
+--bind <addr>       Listen on this address only (receive, default every address)
 --status <id>       Report the transfer <id> printed by the receive call
 ```
 
-Both coordinators (`ce-file-transfer` and `ce-push-blob`) pass the token as
+The coordinators (`ce-file-transfer`, `ce-push-blob` and `ce-collect-blob`) pass the token as
 the API requires: in the body of `POST /run`, and as `Authorization: Bearer`
 on every `GET /status` poll.
 
@@ -253,6 +442,15 @@ ce-file-transfer \
   --path /var/log/app \
   --output /var/backups/db-01-app.tar.gz \
   --port 9100
+
+# Pull /srv/exports/out from db-01 to this host (192.0.2.10 is this host as
+# db-01 sees it; db-01's map must list /srv/exports/out)
+ce-collect-blob \
+  --host db-01 \
+  --path /srv/exports/out \
+  --address 192.0.2.10 \
+  --port 9100 \
+  --output /srv/inbox/db-01-out.tar.gz
 
 # With auth and custom timeout
 CTRL_EXEC_TOKEN=mytoken \
@@ -292,6 +490,8 @@ Dispatch agent-file-receive --status <id> ────────────�
 
 Control channel
 : Both agents are authenticated via ctrl-exec mTLS before any transfer begins.
+  The stream itself is covered by the fingerprint pin; see *Identity and
+  integrity of these transfers*.
 
 Data channel
 : The receiving agent generates a throwaway TLS cert per transfer. The
@@ -300,8 +500,12 @@ Data channel
 Fingerprint binding
 : The receiver's fingerprint is returned through the authenticated ctrl-exec
   channel to the dispatcher, which passes it to the sender through a second
-  authenticated ctrl-exec call. The sender verifies the fingerprint before
-  connecting, preventing connection to an unintended receiver.
+  authenticated ctrl-exec call. The sender verifies the fingerprint on the
+  connection before sending a byte, preventing the archive reaching an
+  unintended receiver.
+
+What may be read
+: Only what the sending agent's own map lists, enforced by the sender.
 
 No data on dispatcher
 : The dispatcher host carries no file data. Only fingerprints and status
@@ -316,6 +520,10 @@ No data on dispatcher
 - One concurrent transfer per port on the receiving agent.
 - Both agents must be reachable by the dispatcher and paired with the same
   ctrl-exec instance.
+- `ce-file-transfer` passes `--to` to the sender as the receiver's address, so
+  `--to` must be a name or address the sending agent can use; `ce-collect-blob`
+  has `--address` for the same reason.
+- The sender's map is per agent: a path is sent only when that agent lists it.
 - The receiving agent's hostname (`--to`) must be resolvable from the sending
   agent for the direct connection. If it is not, use the IP address and ensure
   the agent is registered under that address in ctrl-exec.

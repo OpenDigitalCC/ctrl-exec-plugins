@@ -17,6 +17,7 @@
 #   --port <n>         TCP port to listen on (required)
 #   --output <file>    Output path for received archive (required)
 #   --timeout <n>      Seconds to wait for connection and transfer (default: 300)
+#   --bind <addr>      Listen on this address only (default: every address)
 #
 # Status:
 #   --status <id>      Report the transfer <id> started earlier (as printed by
@@ -84,6 +85,7 @@ Usage: agent-file-receive.sh --port <n> --output <file> [--timeout <seconds>]
   --port <n>        TCP port to listen on (required to receive)
   --output <file>   Output file path (required)
   --timeout <n>     Seconds to wait for connection and transfer (default: 300)
+  --bind <addr>     Listen on this address only (default: every address)
   --status <id>     Report the transfer <id> started by an earlier receive call
 EOF
     exit 2
@@ -93,6 +95,7 @@ PORT=''
 OUTPUT=''
 TIMEOUT=300
 STATUS_ID=''
+BIND=''
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -100,6 +103,7 @@ while [[ $# -gt 0 ]]; do
         --output)  OUTPUT="${2:-}"; shift 2 ;;
         --timeout) TIMEOUT="${2:-}"; shift 2 ;;
         --status)  STATUS_ID="${2:-}"; shift 2 ;;
+        --bind)    BIND="${2:-}"; shift 2 ;;
         *) echo "Error: Unknown argument: $1" >&2; usage ;;
     esac
 done
@@ -157,6 +161,14 @@ fi
 
 [[ -n "$PORT" ]] || { echo "Error: --port is required" >&2; usage; }
 [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "Error: --port must be numeric" >&2; exit 2; }
+BIND_RE='^[][A-Za-z0-9.:-]*$'
+[[ "$BIND" =~ $BIND_RE && "$BIND" != -* ]] || { echo "Error: --bind must be an address" >&2; exit 2; }
+# s_server -accept takes [host:]port; a bare IPv6 address is bracketed.
+ACCEPT="$PORT"
+if [[ -n "$BIND" ]]; then
+    [[ "$BIND" == *:* && "$BIND" != \[* ]] && BIND="[${BIND}]"
+    ACCEPT="${BIND}:${PORT}"
+fi
 
 # ---------------------------------------------------------------------------
 # Listener (second stage, started detached by the receive call below)
@@ -199,7 +211,7 @@ run_listener() {
     exec 3<>"$certdir/in"
 
     openssl s_server -cert "$certdir/recv.crt" -key "$certdir/recv.key" \
-        -port "$PORT" -quiet <&3 2>/dev/null >"$OUTPUT" &
+        -accept "$ACCEPT" -quiet <&3 2>/dev/null >"$OUTPUT" &
     srv=$!
 
     # Any connection on the port that is not finished (a sender that has
@@ -299,7 +311,7 @@ write_status "$SFILE" pending 2>/dev/null || {
 
 AGENT_FILE_RECEIVE_LISTENER_DIR="$TMPDIR_CERT" AGENT_FILE_RECEIVE_ID="$ID" \
     setsid "$BASH" "$0" --port "$PORT" --output "$OUTPUT" --timeout "$TIMEOUT" \
-    </dev/null >/dev/null 2>&1 &
+    ${BIND:+--bind "$BIND"} </dev/null >/dev/null 2>&1 &
 disown
 HANDED_OVER=1
 

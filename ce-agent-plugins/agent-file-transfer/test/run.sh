@@ -35,7 +35,7 @@ schema = json.load(open(sys.argv[1]))
 props = set(schema["arguments"]["properties"])
 flags = {a["arg"]: a.get("flag") for a in schema["argv"]}
 src = open(sys.argv[2]).read()
-case_flags = set(re.findall(r'^\s*(--[a-z]+)\)', src, re.M))
+case_flags = set(re.findall(r'^\s*(--[a-z-]+)\)', src, re.M))
 problems = []
 for arg, flag in flags.items():
     if arg not in props:            problems.append(f"{arg}:not-in-properties")
@@ -80,7 +80,7 @@ field(){ sed -n "s/^$1://p" | head -1; }
 
 if [ "$have_all" = 1 ]; then
   W="$(mktemp -d)"
-  trap 'kill "${STUB:-}" 2>/dev/null; pkill -u "$(id -u)" -f "openssl s_server .*-port ($PORTS)" 2>/dev/null; rm -rf "$W"' EXIT
+  trap 'kill "${STUB:-}" 2>/dev/null; pkill -u "$(id -u)" -f "openssl s_server .*-accept ($PORTS)" 2>/dev/null; rm -rf "$W"' EXIT
   PORTS=0
   mkdir "$W/payload"; echo "hello $$" > "$W/payload/f.txt"
   tar -czf "$W/a.tar.gz" -C "$W/payload" f.txt
@@ -101,7 +101,7 @@ if [ "$have_all" = 1 ]; then
   ok "stdout carries a 64-hex fingerprint:" ok "$r"
   case "$ID" in *[!0-9a-f]*|"") r=bad;; *) r=ok;; esac
   ok "stdout carries a hex id:" ok "$r"
-  SPID="$(pgrep -f "^openssl s_server .*-port $P " | head -1)"
+  SPID="$(pgrep -f "^openssl s_server .*-accept $P " | head -1)"
   [ -n "$SPID" ] && r=running || r=gone
   ok "listener still running after the receiver exited" running "$r"
   bad=''
@@ -293,6 +293,208 @@ if [ "$have_all" = 1 ]; then
       --host 127.0.0.1 --file "$W/a.tar.gz" --output "$W/bad/x.tar.gz" --port "$P" >/dev/null 2>&1
   ok "ce-push-blob with a wrong token fails" nonzero "$([ $? -ne 0 ] && echo nonzero || echo zero)"
   stop_stub
+
+  # === the agent-side sender (agent-file-transfer.sh) =======================
+  SEND="$DIR/agent-file-transfer.sh"
+  SSCHEMA="$DIR/agent-file-transfer.sh.schema.json"
+  mkdir -p "$W/s/tree/sub" "$W/s/other" "$W/s/tree2"
+  head -c 200000 /dev/urandom > "$W/s/tree/sub/big.bin"
+  echo "inside $$" > "$W/s/tree/a.txt"
+  echo "secret $$" > "$W/s/other/secret.txt"
+  echo "sibling" > "$W/s/tree2/x.txt"
+  ln -s "$W/s/other/secret.txt" "$W/s/tree/link-out"
+  ln -s "$W/s/other" "$W/s/tree/dir-out"
+  printf '# permitted roots\n\n%s\n' "$W/s/tree" > "$W/s/map"
+  chmod 644 "$W/s/map"
+  export AGENT_FILE_TRANSFER_MAP="$W/s/map" AGENT_FILE_TRANSFER_ALLOW_NONROOT=1
+
+  # --- argument contract ---
+  "$SEND" </dev/null >/dev/null 2>&1;                                              ok "sender: no args -> exit 2" 2 $?
+  "$SEND" --path /x --dest 127.0.0.1:9 </dev/null >/dev/null 2>&1;                 ok "sender: missing --cert-fingerprint -> exit 2" 2 $?
+  "$SEND" --path /x --dest 127.0.0.1:9 --cert-fingerprint abc </dev/null >/dev/null 2>&1; ok "sender: short fingerprint -> exit 2" 2 $?
+  "$SEND" --path /x --dest nocolon --cert-fingerprint "$(printf 'A%.0s' $(seq 64))" </dev/null >/dev/null 2>&1; ok "sender: --dest without a port -> exit 2" 2 $?
+  "$SEND" --path /x --dest -evil:9 --cert-fingerprint "$(printf 'A%.0s' $(seq 64))" </dev/null >/dev/null 2>&1; ok "sender: --dest host starting with '-' -> exit 2" 2 $?
+  "$SEND" --bogus </dev/null >/dev/null 2>&1;                                      ok "sender: unknown argument -> exit 2" 2 $?
+  "$RECV" --port 9 --output /tmp/x --bind "bad host" </dev/null >/dev/null 2>&1;   ok "receiver: --bind with a bad value -> exit 2" 2 $?
+
+  # --- a receiver of our own that records every byte it is sent ---
+  # (a self-made cert and s_server writing what it receives to a file: the
+  # proof that a refusal or a mismatch sends nothing)
+  openssl req -x509 -newkey rsa:2048 -keyout "$W/rec.key" -out "$W/rec.crt" -days 1 -nodes -subj "/CN=t" 2>/dev/null
+  RFP="$(openssl x509 -fingerprint -sha256 -noout -in "$W/rec.crt" | sed 's/.*Fingerprint=//' | tr -d ':')"
+  WRONG="$(printf 'AB%.0s' $(seq 32))"
+  RP="$(freeport)"
+  mkfifo "$W/rec.in"; exec 7<>"$W/rec.in"
+  openssl s_server -cert "$W/rec.crt" -key "$W/rec.key" -accept "127.0.0.1:$RP" -quiet <&7 >"$W/rec.got" 2>/dev/null & RPID=$!
+  trap 'kill "${STUB:-}" "${RPID:-}" 2>/dev/null; pkill -u "$(id -u)" -f "openssl s_server .*-accept ($PORTS)" 2>/dev/null; rm -rf "$W"' EXIT
+  for _ in $(seq 1 50); do ss -tlnH "sport = :$RP" | grep -q . && break; sleep 0.1; done
+  got(){ stat -c %s "$W/rec.got"; }
+
+  "$SEND" --path "$W/s/tree" --dest "127.0.0.1:$RP" --cert-fingerprint "$WRONG" </dev/null >/dev/null 2>"$W/err"; rc=$?
+  ok "sender: fingerprint mismatch -> exit 1" 1 "$rc"
+  grep -q "mismatch - nothing sent" "$W/err" && r=named || r=silent
+  ok "sender: the mismatch is named" named "$r"
+  sleep 0.5
+  ok "sender: a mismatch sends no byte to the receiver" 0 "$(got)"
+
+  # refusals: no byte reaches the receiver, whatever the path
+  refuse(){ # <label> <path> [map]
+    "$SEND" --path "$2" --dest "127.0.0.1:$RP" --cert-fingerprint "$RFP" </dev/null >/dev/null 2>"$W/err"; rc=$?
+    ok "sender: $1 -> exit 1" 1 "$rc"
+    grep -q "not permitted" "$W/err" && r=named || r="$(cat "$W/err")"
+    ok "sender: $1 is named as not permitted" named "$r"
+  }
+  refuse "a path outside the map"                 "$W/s/other"
+  refuse "a file outside the map"                 "$W/s/other/secret.txt"
+  refuse "a .. escape from a permitted root"      "$W/s/tree/../other"
+  refuse "a sibling that shares the root's prefix" "$W/s/tree2"
+  refuse "a symlink inside the root pointing out" "$W/s/tree/link-out"
+  refuse "a symlinked directory pointing out"     "$W/s/tree/dir-out/secret.txt"
+  refuse "a relative path"                        "s/tree"
+  refuse "a path that does not exist"             "$W/s/tree/missing"
+  sleep 0.5
+  ok "sender: refusals sent no byte" 0 "$(got)"
+
+  # a map that cannot be trusted refuses every call
+  chmod 666 "$W/s/map"
+  "$SEND" --path "$W/s/tree" --dest "127.0.0.1:$RP" --cert-fingerprint "$RFP" </dev/null >/dev/null 2>"$W/err"; rc=$?
+  ok "sender: a group/world-writable map -> exit 1" 1 "$rc"
+  grep -q "writable" "$W/err" && r=named || r=silent
+  ok "sender: names the writable map" named "$r"
+  chmod 644 "$W/s/map"
+  AGENT_FILE_TRANSFER_ALLOW_NONROOT= "$SEND" --path "$W/s/tree" --dest "127.0.0.1:$RP" --cert-fingerprint "$RFP" </dev/null >/dev/null 2>"$W/err"; rc=$?
+  ok "sender: a map not owned by root -> exit 1" 1 "$rc"
+  AGENT_FILE_TRANSFER_MAP="$W/s/none" "$SEND" --path "$W/s/tree" --dest "127.0.0.1:$RP" --cert-fingerprint "$RFP" </dev/null >/dev/null 2>&1; rc=$?
+  ok "sender: no map -> exit 1" 1 "$rc"
+  printf '/\n' > "$W/s/map-root"; chmod 644 "$W/s/map-root"
+  AGENT_FILE_TRANSFER_MAP="$W/s/map-root" "$SEND" --path "$W/s/tree" --dest "127.0.0.1:$RP" --cert-fingerprint "$RFP" </dev/null >/dev/null 2>&1; rc=$?
+  ok "sender: a map entry of '/' -> exit 1" 1 "$rc"
+  printf '/etc/ctrl-exec-agent\n' > "$W/s/map-prot"; chmod 644 "$W/s/map-prot"
+  AGENT_FILE_TRANSFER_MAP="$W/s/map-prot" "$SEND" --path /etc/ctrl-exec-agent --dest "127.0.0.1:$RP" --cert-fingerprint "$RFP" </dev/null >/dev/null 2>&1; rc=$?
+  ok "sender: the agent's own config directory is never sent" 1 "$rc"
+  sleep 0.3
+  ok "sender: bad maps sent no byte" 0 "$(got)"
+
+  # a permitted path with the right fingerprint arrives intact
+  out="$("$SEND" --path "$W/s/tree" --dest "127.0.0.1:$RP" --cert-fingerprint "$RFP" </dev/null 2>"$W/err")"; rc=$?
+  ok "sender: a permitted directory is sent (exit 0)" 0 "$rc"
+  sleep 0.5
+  GSZ="$(echo "$out" | field size)"; GSHA="$(echo "$out" | field sha256)"
+  ok "sender: size:<bytes> matches what the receiver got" "$(got)" "$GSZ"
+  ok "sender: sha256 matches what the receiver got" "$(sha256sum "$W/rec.got" | cut -d' ' -f1)" "$GSHA"
+  tar -tzf "$W/rec.got" > "$W/rec.list" 2>/dev/null; ok "sender: the stream is a gzip tar archive" 0 $?
+  grep -q '^tree/a.txt$' "$W/rec.list" && grep -q '^tree/sub/big.bin$' "$W/rec.list" && r=whole || r=partial
+  ok "sender: the archive holds the directory (named from its base)" whole "$r"
+  mkdir "$W/x1"; tar -xzf "$W/rec.got" -C "$W/x1"
+  [ -L "$W/x1/tree/link-out" ] && [ ! -e "$W/x1/tree/other" ] && ! grep -rq "secret $$" "$W/x1" && r=link-kept || r=followed
+  ok "sender: a link inside a permitted tree is archived as a link, not followed" link-kept "$r"
+  kill "$RPID" 2>/dev/null; exec 7>&-
+
+  # a single permitted file
+  printf '%s\n%s\n' "$W/s/tree" "$W/s/other/secret.txt" > "$W/s/map"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/f1/in.tar.gz"
+  out="$(timeout 30 "$RECV" --port "$P" --output "$O" --timeout 30 </dev/null)"
+  FP1="$(echo "$out" | field fingerprint)"; ID1="$(echo "$out" | field id)"
+  "$SEND" --path "$W/s/other/secret.txt" --dest "127.0.0.1:$P" --cert-fingerprint "$FP1" </dev/null >/dev/null 2>&1
+  ok "sender: a file listed in the map is sent" 0 $?
+  st="$(await_state "$ID1" "$O" 20)"
+  case "$st" in received:*) r=received;; *) r="$st";; esac
+  ok "sender -> real receiver: --status reports received" received "$r"
+  printf '%s\n' "$W/s/tree" > "$W/s/map"
+
+  # --- schema sidecar of the sender ---
+  if command -v python3 >/dev/null 2>&1; then
+    drift="$(python3 - "$SSCHEMA" "$SEND" <<'PY'
+import json, re, sys
+schema = json.load(open(sys.argv[1]))
+props = set(schema["arguments"]["properties"])
+flags = {a["arg"]: a.get("flag") for a in schema["argv"]}
+src = open(sys.argv[2]).read()
+case_flags = set(re.findall(r'^\s*(--[a-z-]+)\)', src, re.M))
+problems = []
+for arg, flag in flags.items():
+    if arg not in props:                problems.append(arg + ":not-in-properties")
+    if flag and flag not in case_flags: problems.append(flag + ":not-parsed")
+for r in schema["arguments"].get("required", []):
+    if r not in flags: problems.append(r + ":required-but-unmapped")
+print(",".join(sorted(problems)))
+PY
+)"
+    ok "sender schema: every argv flag is declared and parsed" "" "$drift"
+    ro="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("read_only"), d.get("destructive"))' "$SSCHEMA")"
+    ok "sender schema: read_only, not destructive" "True False" "$ro"
+  fi
+
+  # === ce-collect-blob and the real sender through the stub API ============
+  "$DIR/ce-collect-blob" </dev/null >/dev/null 2>&1; ok "ce-collect-blob no args -> nonzero (usage)" nonzero "$([ $? -ne 0 ] && echo nonzero || echo zero)"
+  "$DIR/ce-collect-blob" --host a --path /p --output /o --port 9 </dev/null >/dev/null 2>&1; ok "ce-collect-blob without --address -> exit 2" 2 $?
+  start_real(){ # mode: the stub runs the real sender
+    export STUB_SENDER="$SEND"
+    if [ "${1:-}" = sock ]; then start_sock_stub -; else start_stub "$1"; fi
+    unset STUB_SENDER
+  }
+  for mode in sync async; do
+    start_real "$mode"
+    P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/c-$mode/got.tar.gz"
+    out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" \
+        --host agent-01 --path "$W/s/tree" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 2>&1)"; rc=$?
+    ok "ce-collect-blob completes against the stub API ($mode)" 0 "$rc"
+    case "$out" in *"Collect complete"*"Size:    "[0-9]*" bytes"*) r=complete;; *) r="stalled: $out";; esac
+    ok "ce-collect-blob reports the verified size ($mode)" complete "$r"
+    tar -tzf "$O" 2>/dev/null | grep -q '^tree/sub/big.bin$' && r=arrived || r=missing
+    ok "the collected archive holds the agent's directory ($mode)" arrived "$r"
+    ls -A "$W/c-$mode" | grep -q 'agent-file-receive' && r=left || r=tidy
+    ok "ce-collect-blob leaves no status file behind ($mode)" tidy "$r"
+    grep -q '"--cert-fingerprint"' "$W/log" && r=sent || r=missing
+    ok "the agent is given the local receiver's fingerprint ($mode)" sent "$r"
+    ss -tlnH "sport = :$P" | grep -q . && r=open || r=closed
+    ok "the local listener is closed after the transfer ($mode)" closed "$r"
+
+    # agent -> agent through ce-file-transfer, with the real sender
+    : > "$W/log"
+    P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/c-$mode/a2a.tar.gz"
+    out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-file-transfer" \
+        --from agent-01 --to 127.0.0.1 --path "$W/s/tree" --output "$O" --port "$P" --timeout 60 2>&1)"; rc=$?
+    ok "ce-file-transfer with the real sender completes ($mode)" 0 "$rc"
+    case "$out" in *"Transfer complete"*"Recvd:   "[0-9]*" bytes"*) r=complete;; *) r="stalled: $out";; esac
+    ok "ce-file-transfer confirms the real sender's transfer ($mode)" complete "$r"
+    tar -tzf "$O" 2>/dev/null | grep -q '^tree/a.txt$' && r=arrived || r=missing
+    ok "agent-to-agent archive holds the directory ($mode)" arrived "$r"
+
+    # a refused path: the sender fails, the local listener is stopped, nothing is left
+    P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/c-$mode/refused.tar.gz"
+    out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" \
+        --host agent-01 --path "$W/s/other" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 2>&1)"; rc=$?
+    ok "ce-collect-blob of a path the map refuses fails ($mode)" 1 "$rc"
+    case "$out" in *"not permitted"*) r=named;; *) r="$out";; esac
+    ok "the refusal reaches the caller ($mode)" named "$r"
+    sleep 1
+    ss -tlnH "sport = :$P" | grep -q . && r=open || r=closed
+    ok "the local listener is stopped after a failed collect ($mode)" closed "$r"
+    [ -e "$O" ] && r=left || r=none
+    ok "a failed collect leaves no output file ($mode)" none "$r"
+    stop_stub
+  done
+
+  start_real sock
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/c-sock/got.tar.gz"
+  CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" --socket "$W/api.sock" \
+      --host agent-01 --path "$W/s/tree/a.txt" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 >/dev/null 2>&1
+  ok "ce-collect-blob --socket: a path below a permitted root completes" 0 $?
+  stop_stub
+  out="$("$DIR/ce-collect-blob" --host a --path /p --output /o --address 127.0.0.1 --port 9 \
+      --api-url http://127.0.0.1:1 --socket "$W/api.sock" 2>&1)"; rc=$?
+  ok "ce-collect-blob --api-url with --socket is refused (exit 2)" 2 "$rc"
+
+  # a mismatch on the real path: ce-collect-blob's listener fingerprint is the
+  # one given to the agent; a sender handed another one sends nothing
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/mm/in.tar.gz"
+  out="$(timeout 30 "$RECV" --port "$P" --output "$O" --timeout 30 </dev/null)"
+  ID2="$(echo "$out" | field id)"
+  "$SEND" --path "$W/s/tree" --dest "127.0.0.1:$P" --cert-fingerprint "$WRONG" </dev/null >/dev/null 2>&1
+  ok "sender handed another receiver's fingerprint fails against the real receiver" 1 $?
+  ok "the real receiver is still waiting: it was sent nothing" pending "$(status_of "$ID2" "$O")"
+  unset AGENT_FILE_TRANSFER_MAP AGENT_FILE_TRANSFER_ALLOW_NONROOT
 fi
 
 echo

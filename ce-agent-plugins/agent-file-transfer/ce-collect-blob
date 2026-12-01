@@ -1,0 +1,310 @@
+#!/bin/bash
+# ce-collect-blob - Pull a file or directory from an agent to the dispatcher host
+#
+# Runs on the dispatcher host. Starts agent-file-receive LOCALLY (a one-shot
+# throwaway-TLS listener bound to --address), then runs agent-file-transfer on
+# the agent through the ctrl-exec API, pointing it at that listener with the
+# listener's certificate fingerprint. The agent checks the fingerprint on the
+# connection before it sends a byte. The archive (a gzip tar) lands in
+# --output; the tool then compares the size and sha256 the agent reports for
+# what it sent with what arrived, and fails on any difference.
+#
+# The listener closes after one transfer or after --timeout, and this tool
+# stops it if the transfer fails.
+#
+# Requires:
+#   - agent-file-transfer installed and allowlisted on the agent, and the
+#     agent's map (agent-file-transfer.conf) permitting --path
+#   - agent-file-receive.sh on this host (see --receiver)
+#   - the listening port reachable from the agent to --address
+#   - curl, jq, openssl, tar, ss on this host
+#   - CTRL_EXEC_API_URL set (or --api-url provided), or the API unix socket
+#     (--socket / CTRL_EXEC_API_SOCKET)
+#
+# Arguments:
+#   --host <agent>      Agent to collect from (required)
+#   --path <path>       File or directory on the agent (required)
+#   --output <file>     Where the archive is written on this host (required)
+#   --address <addr>    Address on THIS host the agent connects to; the listener
+#                       binds to it (required)
+#   --port <n>          Transfer port, reachable from the agent (required)
+#   --timeout <n>       Transfer timeout in seconds (default: 300)
+#   --receiver <path>   agent-file-receive.sh on this host (default: beside this
+#                       tool, else on PATH)
+#   --api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
+#   --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET);
+#                       mutually exclusive with --api-url
+#   --token <token>     Auth token (default: $CTRL_EXEC_TOKEN)
+#   --username <n>      Username (default: $CTRL_EXEC_USERNAME or $USER)
+
+set -euo pipefail
+
+require_cmd() {
+    command -v "$1" >/dev/null 2>&1 || {
+        echo "Error: '$1' not found - install $2" >&2
+        exit 2
+    }
+}
+
+require_cmd curl    curl
+require_cmd jq      jq
+require_cmd openssl openssl
+
+usage() {
+    cat >&2 <<EOF
+Usage: ce-collect-blob --host <agent> --path <path> --output <file> --address <addr> --port <n> [options]
+
+  --host <agent>      Agent to collect from (required)
+  --path <path>       File or directory on the agent (required)
+  --output <file>     Archive path on this host (required)
+  --address <addr>    Address on this host the agent connects to; the listener binds to it (required)
+  --port <n>          Transfer port, must be reachable from the agent (required)
+  --timeout <n>       Transfer timeout in seconds (default: 300)
+  --receiver <path>   agent-file-receive.sh on this host (default: beside this tool, else PATH)
+  --api-url <url>     ctrl-exec API base URL
+  --socket <path>     ctrl-exec API unix socket (not with --api-url)
+  --token <token>     Auth token
+  --username <n>      Username for auth hook
+
+Environment variables: CTRL_EXEC_API_URL, CTRL_EXEC_API_SOCKET, CTRL_EXEC_TOKEN,
+                       CTRL_EXEC_USERNAME
+EOF
+    exit 2
+}
+
+AGENT_HOST=''
+REMOTE_PATH=''
+OUTPUT=''
+ADDRESS=''
+TRANSFER_PORT=''
+TIMEOUT=300
+RECEIVER=''
+API_URL=''
+API_SOCKET=''
+TOKEN="${CTRL_EXEC_TOKEN:-}"
+USERNAME="${CTRL_EXEC_USERNAME:-${USER:-}}"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --host)      AGENT_HOST="${2:-}"; shift 2 ;;
+        --path)      REMOTE_PATH="${2:-}"; shift 2 ;;
+        --output)    OUTPUT="${2:-}"; shift 2 ;;
+        --address)   ADDRESS="${2:-}"; shift 2 ;;
+        --port)      TRANSFER_PORT="${2:-}"; shift 2 ;;
+        --timeout)   TIMEOUT="${2:-}"; shift 2 ;;
+        --receiver)  RECEIVER="${2:-}"; shift 2 ;;
+        --api-url)   API_URL="${2:-}"; shift 2 ;;
+        --socket)    API_SOCKET="${2:-}"; shift 2 ;;
+        --token)     TOKEN="${2:-}"; shift 2 ;;
+        --username)  USERNAME="${2:-}"; shift 2 ;;
+        --help|-h)   usage ;;
+        *) echo "Error: Unknown argument: $1" >&2; usage ;;
+    esac
+done
+
+[[ -n "$AGENT_HOST" ]]    || { echo "Error: --host is required" >&2; usage; }
+[[ -n "$REMOTE_PATH" ]]   || { echo "Error: --path is required" >&2; usage; }
+[[ -n "$OUTPUT" ]]        || { echo "Error: --output is required" >&2; usage; }
+[[ -n "$ADDRESS" ]]       || { echo "Error: --address is required (the address on this host the agent can reach)" >&2; usage; }
+[[ -n "$TRANSFER_PORT" ]] || { echo "Error: --port is required" >&2; usage; }
+[[ "$TRANSFER_PORT" =~ ^[0-9]+$ ]] || { echo "Error: --port must be numeric" >&2; exit 2; }
+[[ "$TIMEOUT" =~ ^[0-9]+$ ]] || { echo "Error: --timeout must be numeric" >&2; exit 2; }
+[[ "$ADDRESS" != -* ]] || { echo "Error: --address must be an address" >&2; exit 2; }
+[[ ! -d "$OUTPUT" ]] || { echo "Error: --output is a directory: $OUTPUT" >&2; exit 2; }
+
+# The receiver: --receiver, else beside this tool, else on PATH.
+if [[ -z "$RECEIVER" ]]; then
+    SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if [[ -x "$SELF_DIR/agent-file-receive.sh" ]]; then
+        RECEIVER="$SELF_DIR/agent-file-receive.sh"
+    else
+        RECEIVER="$(command -v agent-file-receive.sh 2>/dev/null || true)"
+    fi
+fi
+[[ -n "$RECEIVER" && -x "$RECEIVER" ]] || { echo "Error: agent-file-receive.sh not found - install it on this host or give --receiver" >&2; exit 2; }
+
+# URL or unix socket, resolved as ctrl-exec-cli does: the flags first, then
+# the environment (a socket wins over a URL there), then the default URL.
+if [[ -n "$API_URL" && -n "$API_SOCKET" ]]; then
+    echo "Error: --api-url and --socket are mutually exclusive" >&2
+    exit 2
+fi
+if [[ -z "$API_URL" && -z "$API_SOCKET" ]]; then
+    API_SOCKET="${CTRL_EXEC_API_SOCKET:-}"
+    [[ -n "$API_SOCKET" ]] || API_URL="${CTRL_EXEC_API_URL:-http://localhost:7445}"
+fi
+CURL_API=()
+if [[ -n "$API_SOCKET" ]]; then
+    CURL_API=(--unix-socket "$API_SOCKET")
+    API_URL="http://localhost"
+fi
+API_URL="${API_URL%/}"
+
+api_run() {
+    curl -s ${CURL_API[@]+"${CURL_API[@]}"} -X POST "${API_URL}/run" \
+        -H 'Content-Type: application/json' \
+        -d "$1"
+}
+
+# The API reads the status token from the Authorization header, not the body.
+api_status() {
+    curl -s ${CURL_API[@]+"${CURL_API[@]}"} -H "Authorization: Bearer ${TOKEN}" "${API_URL}/status/$1"
+}
+
+# await_result <response> <reqid> <limit>: the run result, from the /run
+# response or by polling /status. Non-zero on timeout.
+await_result() {
+    local resp="$1" reqid="$2" limit="$3" start now
+    start=$(date +%s)
+    while :; do
+        if [[ -n "$(echo "$resp" | jq -r '.results[0].exit // empty' 2>/dev/null)" ]]; then
+            echo "$resp"
+            return 0
+        fi
+        [[ -n "$reqid" ]] || return 1
+        now=$(date +%s)
+        (( now - start > limit )) && return 1
+        sleep 1
+        resp=$(api_status "$reqid" 2>/dev/null || echo '{}')
+    done
+}
+
+LISTENING=0
+TRANSFER_ID=''
+
+# Stop the local listener if it is still up (a failed transfer), and tidy the
+# status file. The listener is the receiver's own detached process; its
+# command line is the one this tool started.
+cleanup() {
+    local pids
+    if [[ "$LISTENING" == 1 ]]; then
+        pids="$(pgrep -u "$(id -u)" -f -- "^[^ ]*bash ${RECEIVER} --port ${TRANSFER_PORT} --output ${OUTPUT} --timeout " || true)"
+        # shellcheck disable=SC2086  # a list of pids: splitting is intended
+        [[ -z "$pids" ]] || kill $pids 2>/dev/null || true
+    fi
+    if [[ -n "$TRANSFER_ID" ]]; then
+        rm -f -- "$(dirname "$OUTPUT")/.agent-file-receive.${TRANSFER_ID}.status"
+    fi
+}
+trap cleanup EXIT
+
+# ---------------------------------------------------------------------------
+# Step 1: start the local listener
+# ---------------------------------------------------------------------------
+
+echo "==> Starting a receiver on ${ADDRESS}:${TRANSFER_PORT} ..."
+
+RECV_OUT="$("$RECEIVER" --port "$TRANSFER_PORT" --output "$OUTPUT" --timeout "$TIMEOUT" --bind "$ADDRESS" </dev/null)" || {
+    echo "Error: the local receiver did not start" >&2
+    exit 1
+}
+LISTENING=1
+FINGERPRINT="$(echo "$RECV_OUT" | sed -n 's/^fingerprint://p' | head -1)"
+TRANSFER_ID="$(echo "$RECV_OUT" | sed -n 's/^id://p' | head -1)"
+[[ -n "$FINGERPRINT" && -n "$TRANSFER_ID" ]] || { echo "Error: the local receiver gave no fingerprint" >&2; exit 1; }
+echo "==> Receiver ready. Fingerprint: $FINGERPRINT"
+
+# ---------------------------------------------------------------------------
+# Step 2: the agent sends to it
+# ---------------------------------------------------------------------------
+
+DEST_ADDR="$ADDRESS"
+if [[ "$DEST_ADDR" == *:* && "$DEST_ADDR" != \[* ]]; then
+    DEST_ADDR="[${DEST_ADDR}]"
+fi
+
+echo "==> Dispatching agent-file-transfer on $AGENT_HOST ..."
+
+SEND_REQUEST=$(jq -n \
+    --arg host "$AGENT_HOST" \
+    --arg username "$USERNAME" \
+    --arg token "$TOKEN" \
+    --arg path "$REMOTE_PATH" \
+    --arg dest "${DEST_ADDR}:${TRANSFER_PORT}" \
+    --arg fp "$FINGERPRINT" \
+    --arg timeout "$TIMEOUT" \
+    '{
+        hosts:    [$host],
+        script:   "agent-file-transfer",
+        args:     ["--path", $path, "--dest", $dest, "--cert-fingerprint", $fp, "--timeout", $timeout],
+        username: $username,
+        token:    $token
+    }')
+
+SEND_RESPONSE=$(api_run "$SEND_REQUEST")
+if [[ "$(echo "$SEND_RESPONSE" | jq -r '.ok' 2>/dev/null || echo false)" != "true" ]]; then
+    echo "Error: Failed to dispatch the sender on $AGENT_HOST" >&2
+    echo "$SEND_RESPONSE" | jq . >&2 2>/dev/null || echo "$SEND_RESPONSE" >&2
+    exit 1
+fi
+
+SEND_REQID=$(echo "$SEND_RESPONSE" | jq -r '.reqid // ""')
+SEND_RESPONSE=$(await_result "$SEND_RESPONSE" "$SEND_REQID" $(( TIMEOUT + 30 ))) || {
+    echo "Error: Timed out waiting for the sender result from $AGENT_HOST" >&2
+    exit 1
+}
+SEND_EXIT=$(echo "$SEND_RESPONSE" | jq -r '.results[0].exit // -1')
+SEND_STDOUT=$(echo "$SEND_RESPONSE" | jq -r '.results[0].stdout // ""')
+SEND_STDERR=$(echo "$SEND_RESPONSE" | jq -r '.results[0].stderr // ""')
+[[ -z "$SEND_STDERR" ]] || echo "$SEND_STDERR" >&2
+
+if [[ "$SEND_EXIT" != "0" ]]; then
+    echo "Error: Sender failed on $AGENT_HOST (exit $SEND_EXIT)" >&2
+    exit 1
+fi
+
+SENT_SIZE=$(echo "$SEND_STDOUT" | sed -n 's/^size://p' | head -1)
+SENT_SHA=$(echo "$SEND_STDOUT" | sed -n 's/^sha256://p' | head -1)
+[[ -n "$SENT_SIZE" && -n "$SENT_SHA" ]] || {
+    echo "Error: the sender reported no size and sha256 (is it an older agent-file-transfer?)" >&2
+    exit 1
+}
+
+# ---------------------------------------------------------------------------
+# Step 3: confirm what arrived
+# ---------------------------------------------------------------------------
+
+echo "==> Waiting for the archive to be confirmed ..."
+
+RECEIVED_SIZE=''
+RECEIVED_SHA=''
+START=$(date +%s)
+while :; do
+    set +e
+    STATUS_OUT="$("$RECEIVER" --status "$TRANSFER_ID" --output "$OUTPUT" 2>&1)"
+    STATUS_RC=$?
+    set -e
+    if [[ "$STATUS_RC" != 0 ]]; then
+        echo "Error: the receiver reports: ${STATUS_OUT:-no status}" >&2
+        exit 1
+    fi
+    RECEIVED_SIZE=$(echo "$STATUS_OUT" | sed -n 's/^received://p' | head -1)
+    RECEIVED_SHA=$(echo "$STATUS_OUT" | sed -n 's/^sha256://p' | head -1)
+    [[ -z "$RECEIVED_SIZE" ]] || break
+    if (( $(date +%s) - START > 30 )); then
+        echo "Error: the archive was not confirmed within 30 seconds of the sender finishing" >&2
+        exit 1
+    fi
+    sleep 1
+done
+
+if [[ "$RECEIVED_SIZE" != "$SENT_SIZE" || "$RECEIVED_SHA" != "$SENT_SHA" ]]; then
+    echo "Error: what arrived is not what the agent sent" >&2
+    echo "  Sent:     $SENT_SIZE bytes, sha256 $SENT_SHA" >&2
+    echo "  Received: $RECEIVED_SIZE bytes, sha256 $RECEIVED_SHA" >&2
+    mv -f -- "$OUTPUT" "${OUTPUT}.failed.$(date +%s)" 2>/dev/null || true
+    exit 1
+fi
+
+echo ""
+echo "================================================================"
+echo " Collect complete"
+echo "================================================================"
+echo ""
+echo "  From:    $AGENT_HOST:$REMOTE_PATH"
+echo "  To:      $OUTPUT"
+echo "  Size:    ${RECEIVED_SIZE} bytes"
+echo "  SHA-256: $RECEIVED_SHA"
+[[ -z "$SEND_REQID" ]] || echo "  Send ID: $SEND_REQID"
+echo ""
+echo "================================================================"
