@@ -11,7 +11,9 @@
 # a file that is not exactly the pattern kvm-net-bridge-add writes (any other
 # line, any other stanza, an address); a bridge that has a guest NIC on it in
 # a saved definition or on a running guest (also through a libvirt network
-# bridged on it); a bridge with a member other than vlan<id>. So the LAN
+# bridged on it; every such NIC is named); a bridge with a member other than
+# vlan<id>; a bridge with an address (the kernel's own link-local addresses,
+# scope link, do not count). So the LAN
 # bridge, the physical NICs and anything hand-written are never touched.
 # --preview runs every check and prints what it would do.
 #
@@ -79,16 +81,35 @@ fi
 kn_load_guests
 users="$(kn_bridge_users "$br")"
 if [[ -n $users ]]; then
+    # one entry per NIC (dom + MAC); a NIC in the saved definition and the
+    # running guest is one NIC "config and live"
+    keys=()
+    declare -A u_where u_via
     while IFS=$'\t' read -r dom where mac via; do
-        kn_refuse "$br still has a guest NIC: guest $dom, MAC $mac ($where, $via)"
+        k="$dom"$'\t'"$mac"
+        if [[ -v "u_where[$k]" ]]; then
+            u_where[$k]+=" and $where"
+        else
+            keys+=("$k")
+            u_where[$k]="$where"
+            u_via[$k]="$via"
+        fi
     done <<< "$users"
+    list=''
+    for k in "${keys[@]}"; do
+        list+="${list:+; }guest ${k%%$'\t'*}, MAC ${k#*$'\t'} (${u_where[$k]}, ${u_via[$k]})"
+    done
+    if (( ${#keys[@]} == 1 )); then
+        kn_refuse "$br still has a guest NIC: $list"
+    fi
+    kn_refuse "$br still has ${#keys[@]} guest NICs: $list"
 fi
 
 # members: only vlan<id> may be left (a tap of a guest would be listed above)
 for m in "${L_NAMES[@]}"; do
     [[ ${L_MASTER[$m]} == "$br" && $m != "$vl" ]] && kn_refuse "$br has a member other than $vl: $m"
 done
-[[ -z ${L_ADDR[$br]:-} ]] || kn_refuse "$br carries an address (${L_ADDR[$br]}): not made by this plugin"
+[[ -z ${L_GADDR[$br]:-} ]] || kn_refuse "$br carries an address (${L_GADDR[$br]}): not made by this plugin"
 
 if (( preview )); then
     echo "preview: nothing changed. Would run: ifdown $br"

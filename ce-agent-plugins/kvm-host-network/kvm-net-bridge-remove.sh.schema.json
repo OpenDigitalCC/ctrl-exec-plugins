@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Remove a VLAN bridge br-<id> made by kvm-net-bridge-add: ifdown br-<id> (which deletes vlan<id>) and delete /etc/network/interfaces.d/<id>. Refused (exit 1, nothing changed): an id outside 1-4094; no file for the id; a file that is not exactly the pattern kvm-net-bridge-add writes; a bridge that has a guest NIC on it in a saved definition or on a running guest (or through a libvirt network bridged on it); a member other than vlan<id>; an address on the bridge. The LAN bridge, the physical NICs and hand-written config are never touched. With preview, runs every check and changes nothing. Exit 0 done, 1 refused or failed, 2 usage. Needs root.",
+  "description": "Remove a VLAN bridge br-<id> made by kvm-net-bridge-add: ifdown br-<id> (which deletes vlan<id>) and delete /etc/network/interfaces.d/<id>. Refused (exit 1, nothing changed): an id outside 1-4094; no file for the id; a file that is not exactly the pattern kvm-net-bridge-add writes; a bridge that has a guest NIC on it in a saved definition or on a running guest (or through a libvirt network bridged on it); a member other than vlan<id>; an address on the bridge (the kernel's own scope-link addresses, such as fe80::/64, do not count). The refusal names every guest NIC on the bridge. The LAN bridge, the physical NICs and hand-written config are never touched. With preview, runs every check and changes nothing. Exit 0 done, 1 refused or failed, 2 usage. Needs root.",
   "read_only": false,
   "idempotent": false,
   "arguments": {

@@ -19,6 +19,8 @@
 # unset):
 #   KVMNET_INSTALL_ROOT=DIR  prefix for /etc and the default script dir
 #   KVMNET_ALLOW_NONROOT=1   skip the root check and do not chown to root
+#   KVMNET_TOOL_PATH=DIR     look for ip, ifup, ifdown, virsh and brctl here
+#                            only (and run that check under KVMNET_INSTALL_ROOT)
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${KVMNET_INSTALL_ROOT:-}"
@@ -58,6 +60,10 @@ profile_snippet() {
   [profile $PROFILE]
   # no run_as: the scripts run as root (ifup, ifdown, ip and virsh against
   # qemu:///system need it)
+  # caps: the executor drops every capability of a profile that has none, and
+  # ifup and ip link add then fail with "Operation not permitted";
+  # CAP_NET_ADMIN is what ifup, ifdown, ip link and virsh attach/detach need
+  caps = CAP_NET_ADMIN
   no_new_privileges = yes
 EOT
 }
@@ -98,15 +104,16 @@ if [ -f "$ROOT/etc/debian_version" ]; then
 else
     warn "no /etc/debian_version: the scripts are written for Debian (ifupdown, libvirt)"
 fi
-if [ -z "$ROOT" ]; then
-    for t in ip ifup ifdown virsh; do
-        if PATH="$PATH:/usr/sbin:/sbin" command -v "$t" > /dev/null 2>&1; then
+if [ -z "$ROOT" ] || [ -n "${KVMNET_TOOL_PATH:-}" ]; then
+    for t in ip ifup ifdown virsh brctl; do
+        if PATH="${KVMNET_TOOL_PATH:-$PATH:/usr/sbin:/sbin}" command -v "$t" > /dev/null 2>&1; then
             ok "$t found"
         else
             case "$t" in
                 ip) pkg=iproute2 ;;
                 ifup|ifdown) pkg=ifupdown ;;
                 virsh) pkg=libvirt-clients ;;
+                brctl) pkg="bridge-utils (REQUIRED: without it ifup exits 0 and creates no bridge, so kvm-net-bridge-add fails)" ;;
             esac
             warn "$t not found: install the Debian package $pkg"
         fi
@@ -193,6 +200,9 @@ if [ -f "$AC" ] && grep -Eq "^\[profile $PROFILE\]" "$AC"; then
     ok "[profile $PROFILE] defined in agent.conf"
     if sed -n "/^\[profile $PROFILE\]/,/^\[/p" "$AC" | grep -Eq '^[[:space:]]*run_as[[:space:]]*='; then
         warn "[profile $PROFILE] sets run_as: ifup, ifdown, ip and virsh against qemu:///system need root"
+    fi
+    if ! sed -n "/^\[profile $PROFILE\]/,/^\[/p" "$AC" | grep -Eq '^[[:space:]]*caps[[:space:]]*=.*CAP_NET_ADMIN'; then
+        warn "[profile $PROFILE] has no caps = CAP_NET_ADMIN: the executor drops every capability of a profile without caps, so ifup, ifdown, ip link and virsh attach/detach fail with 'Operation not permitted'; add the line"
     fi
 else
     warn "agent.conf has no [profile $PROFILE]; add this to $AC (the agent picks the change up by itself):"

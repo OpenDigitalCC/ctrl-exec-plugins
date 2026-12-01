@@ -40,6 +40,7 @@ R="$T/root"
 D="$T/data"
 mkdir -p "$B" "$R" "$D"
 export STUB_LOG="$T/stub.log" STUB_DATA="$D" STUB_ROOT="$R"
+export KVM_NET_DETACH_WAIT=0   # no waiting for a hot-unplug the stub never completes
 
 # ip: answers from data/links, data/addr, data/route4, data/route6; `ip link
 # del X` drops X from data/links; anything else is only logged.
@@ -124,6 +125,7 @@ case "$cmd" in
         else
             for t in cfg live; do
                 [ -f "$V/$t.$dom" ] || continue
+                [ "$t" = live ] && [ -f "$STUB_DATA/virsh.pending" ] && continue   # guest never acknowledges the unplug
                 if { [ "$t" = cfg ] && [ "$cfgf" = 1 ]; } || { [ "$t" = live ] && [ "$live" = 1 ]; }; then
                     grep -vi "$mac" "$V/$t.$dom" > "$V/$t.$dom.new" || true
                     mv "$V/$t.$dom.new" "$V/$t.$dom"
@@ -215,6 +217,7 @@ EOF
 EOF
     echo 'default via 192.0.2.1 dev br0 proto static' > "$D/route4"
     echo '192.0.2.0/24 dev br0 proto kernel scope link src 192.0.2.10' >> "$D/route4"
+    echo '192.168.250.0/24 dev enp1s0 proto kernel scope link src 192.168.250.20' >> "$D/route4"
     echo 'fe80::/64 dev br0 proto kernel metric 256 pref medium' > "$D/route6"
     V="$D/virsh"
     printf 'router-01\napp-01\n\n' > "$V/list"
@@ -304,6 +307,10 @@ if command -v python3 > /dev/null 2>&1; then
     expect_eq "br0 address" "192.0.2.10/24 fe80::5054:ff:fe10:3/64" "$(py 'print(" ".join([i for i in d["interfaces"] if i["name"]=="br0"][0]["addresses"]))')"
     expect_eq "interface kinds" "bridge vlan ''" "$(py 'k={i["name"]:i["kind"] for i in d["interfaces"]}; print(k["br0"], k["vlan80"], repr(k["eno1"]))')"
     expect_eq "default route" "192.0.2.1 br0" "$(py 'r=[x for x in d["routes"] if x["dst"]=="default"][0]; print(r["via"], r["dev"])')"
+    # routes without a gateway keep their fields (bench: an empty via shifted every later field)
+    expect_eq "route without via: dst dev src proto in place" "none br0 192.0.2.10 kernel" "$(py 'r=[x for x in d["routes"] if x["dst"]=="192.0.2.0/24"][0]; print(r.get("via","none"), r["dev"], r["src"], r["proto"])')"
+    expect_eq "bench route line without via" "none enp1s0 192.168.250.20 kernel" "$(py 'r=[x for x in d["routes"] if x["dst"]=="192.168.250.0/24"][0]; print(r.get("via","none"), r["dev"], r["src"], r["proto"])')"
+    expect_eq "IPv6 route without via: dev metric proto" "none br0 256 kernel" "$(py 'r=[x for x in d["routes"] if x["dst"]=="fe80::/64"][0]; print(r.get("via","none"), r["dev"], r["metric"], r["proto"])')"
     expect_eq "ifupdown files listed" "/etc/network/interfaces /etc/network/interfaces.d/100" "$(py 'print(" ".join([f["file"] for f in d["ifupdown"]][:2]))')"
     expect_eq "wpa options named as left out" "wireless-key wpa-psk wpa-ssid" "$(py 'f=[x for x in d["ifupdown"] if x["file"]=="/etc/network/interfaces"][0]; print(" ".join(sorted(f["redacted"])))')"
     expect_eq "libvirt ok" "ok" "$(py 'print(d["libvirt"])')"
@@ -321,6 +328,10 @@ expect_has "other lines are kept" "$J" "address 192.0.2.10/24"
 run kvm-net-show show --text
 expect_eq "show --text exits 0" 0 "$RC"
 expect_has "text names the bridge members" "$OUT" "br-80  members=vnet1 vlan80"
+expect_has "text: route without via" "$OUT" "  192.0.2.0/24 dev br0 src 192.0.2.10 proto kernel"
+expect_has "text: bench route without via" "$OUT" "  192.168.250.0/24 dev enp1s0 src 192.168.250.20 proto kernel"
+expect_has "text: IPv6 route without via" "$OUT" "  fe80::/64 dev br0 metric 256 proto kernel"
+expect_has "text: default route keeps via" "$OUT" "  default via 192.0.2.1 dev br0 proto static"
 expect_has "text names the VLAN" "$OUT" "vlan80  id=80  parent=eno1"
 expect_has "text names what was left out" "$OUT" "(values left out: wpa-ssid wpa-psk wireless-key)"
 expect_lacks "psk value is not in the text" "$OUT" "s3cret-passphrase-1"
@@ -473,6 +484,24 @@ run kvm-net-nic-detach router-01 52:54:00:00:77:01
 expect_eq "live-only NIC detaches" 0 "$RC"
 expect_has "live-only NIC: --live only" "$OUT" "running guest"
 expect_lacks "live-only NIC: not --config" "$(cat "$STUB_LOG")" "--mac 52:54:00:00:77:01 --live --config"
+# a live hot-unplug the guest does not acknowledge (bench: the NIC stays in the running guest)
+reset_host
+touch "$D/virsh.pending"
+run kvm-net-nic-detach router-01 52:54:00:00:80:01
+expect_eq "unacknowledged unplug exits 3" 3 "$RC"
+expect_has "pending: says the unplug is pending" "$OUT" "pending"
+expect_has "pending: says the guest did not acknowledge" "$OUT" "the guest did not acknowledge"
+expect_has "pending: says the config was removed" "$OUT" "saved definition no longer has it"
+expect_lacks "pending: not reported as removed" "$OUT" "removed ("
+expect_lacks "pending: the saved definition lost the NIC" "$(cat "$D/virsh/cfg.router-01")" "52:54:00:00:80:01"
+expect_has "pending: the live NIC is still there" "$(cat "$D/virsh/live.router-01")" "52:54:00:00:80:01"
+run kvm-net-nic-detach router-01 52:54:00:00:80:01
+expect_eq "second detach of the pending NIC exits 3 again, not 0" 3 "$RC"
+# a shut-off guest has no live NIC: config only still exits 0 with the flag file present
+run kvm-net-nic-detach app-01 52:54:00:00:90:01
+expect_eq "shut-off guest detach is unaffected" 0 "$RC"
+refused "MAC in neither table (after a pending unplug)" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:12:09" router-01 52:54:00:00:12:09
+reset_host
 refused "guest has no such NIC" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:12:09" router-01 52:54:00:00:12:09
 refused "other guest's MAC" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:90:01" router-01 52:54:00:00:90:01
 refused "guest does not exist" kvm-net-nic-detach "guest nosuch-01 does not exist" nosuch-01 52:54:00:00:80:01
@@ -500,6 +529,25 @@ refused "a pattern file with a post-up" kvm-net-bridge-remove "is not in this pl
 pattern_file 120 eno1 > "$R/etc/network/interfaces.d/120"
 echo '8120: br-120    inet 192.0.2.77/24 scope global br-120' >> "$D/addr"
 refused "bridge with an address" kvm-net-bridge-remove "br-120 carries an address (192.0.2.77/24)" 120
+# every NIC on the bridge is named, a NIC once however many tables it is in
+reset_host
+echo ' -           bridge   br-80    virtio   52:54:00:00:80:02' >> "$D/virsh/cfg.app-01"
+refused "several guest NICs: the first" kvm-net-bridge-remove "br-80 still has 2 guest NICs: guest router-01, MAC 52:54:00:00:80:01 (config and live, bridge br-80)" 80
+expect_has "several guest NICs: the second is named too" "$OUT" "guest app-01, MAC 52:54:00:00:80:02 (config, bridge br-80)"
+# the kernel's link-local addresses are not an address of ours (bench: IPv6 host)
+reset_host
+echo '8120: br-120    inet6 fe80::5054:ff:fe20:78/64 scope link \       valid_lft forever preferred_lft forever' >> "$D/addr"
+echo '8120: br-120    inet 169.254.7.8/16 brd 169.254.255.255 scope link br-120\       valid_lft forever preferred_lft forever' >> "$D/addr"
+run kvm-net-bridge-remove --preview 120
+expect_eq "bridge with only link-local addresses: preview exits 0" 0 "$RC"
+run kvm-net-bridge-remove 120
+expect_eq "bridge with only link-local addresses: remove exits 0" 0 "$RC"
+[ ! -e "$R/etc/network/interfaces.d/120" ] && pass "link-local only: the file is deleted" || fail "link-local only: the file is deleted"
+reset_host
+echo '8120: br-120    inet6 fe80::5054:ff:fe20:78/64 scope link \       valid_lft forever preferred_lft forever' >> "$D/addr"
+echo '8120: br-120    inet6 2001:db8::78/64 scope global \       valid_lft forever preferred_lft forever' >> "$D/addr"
+refused "link-local plus a global IPv6 address" kvm-net-bridge-remove "br-120 carries an address (2001:db8::78/64)" 120
+expect_lacks "the link-local address is not named" "$OUT" "fe80::"
 reset_host
 run kvm-net-bridge-remove --preview 120
 expect_eq "preview exits 0" 0 "$RC"
@@ -617,6 +665,8 @@ if [ -f "$DIR/install.sh" ]; then
     cmp -s "$DIR/kvm-net-lib/kvm-net-lib.sh" "$I/opt/ctrl-exec-scripts/kvm-net-lib/kvm-net-lib.sh" && pass "installed the library" || fail "installed the library"
     expect_has "the profile snippet is printed" "$OUT" "[profile kvm-host-network]"
     expect_has "the snippet says no run_as" "$OUT" "no run_as"
+    expect_has "the snippet has caps = CAP_NET_ADMIN" "$OUT" "  caps = CAP_NET_ADMIN"
+    expect_has "the snippet keeps no_new_privileges" "$OUT" "  no_new_privileges = yes"
     expect_eq "agent.conf is never edited" "$(cat "$T/agent.conf.orig")" "$(cat "$I/etc/ctrl-exec-agent/agent.conf")"
     # an installed copy runs (library found next to it)
     OUT2="$(KVM_NET_ROOT="$R" bash "$I/opt/ctrl-exec-scripts/kvm-net-show.sh" show 2>&1)"
@@ -635,6 +685,19 @@ if [ -f "$DIR/install.sh" ]; then
     inst
     expect_has "a changed script is replaced" "$OUT" "replaced /opt/ctrl-exec-scripts/kvm-net-nic-attach.sh"
     expect_has "a defined profile is recognised" "$OUT" "[profile kvm-host-network] defined"
+    expect_has "a defined profile without caps is warned about" "$OUT" "has no caps = CAP_NET_ADMIN"
+    sed -i 's/^no_new_privileges = yes$/caps = CAP_NET_ADMIN\nno_new_privileges = yes/' "$I/etc/ctrl-exec-agent/agent.conf"
+    inst
+    expect_lacks "a profile with caps is not warned about" "$OUT" "has no caps"
+    # bridge-utils: without brctl ifup exits 0 and creates no bridge
+    TP="$T/toolpath"; mkdir -p "$TP"
+    for t in ip ifup ifdown virsh; do printf '#!/bin/sh\nexit 0\n' > "$TP/$t"; chmod +x "$TP/$t"; done
+    OUT="$(KVMNET_TOOL_PATH="$TP" KVMNET_INSTALL_ROOT="$I" KVMNET_ALLOW_NONROOT=1 sh "$DIR/install.sh" --dry-run 2>&1)"; RC=$?
+    expect_has "missing brctl is warned about" "$OUT" "brctl not found: install the Debian package bridge-utils (REQUIRED"
+    printf '#!/bin/sh\nexit 0\n' > "$TP/brctl"; chmod +x "$TP/brctl"
+    OUT="$(KVMNET_TOOL_PATH="$TP" KVMNET_INSTALL_ROOT="$I" KVMNET_ALLOW_NONROOT=1 sh "$DIR/install.sh" --dry-run 2>&1)"; RC=$?
+    expect_has "brctl found" "$OUT" "ok brctl found"
+    expect_lacks "no bridge-utils warning when brctl is there" "$OUT" "bridge-utils"
     # script_dirs that excludes the folder stops before changing anything
     I2="$T/inst2"; mkdir -p "$I2/etc/ctrl-exec-agent"
     echo '# allowlist' > "$I2/etc/ctrl-exec-agent/scripts.conf"

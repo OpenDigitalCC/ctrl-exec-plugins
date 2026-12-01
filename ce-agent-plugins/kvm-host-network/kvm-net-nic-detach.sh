@@ -12,10 +12,21 @@
 # definition has it (normally both).
 #
 # Refused (nothing changed, exit 1): a guest libvirt does not know; a MAC that
-# is malformed or that the guest has no NIC for.
+# is malformed or that the guest has no NIC for (in neither the saved
+# definition nor the running guest).
 # --preview runs every check and prints the command.
 #
-# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage.
+# After the detach the live and saved tables are read again. A hot-unplug the
+# guest does not acknowledge (no OS, no ACPI/PCIe handler) leaves the NIC in
+# the running guest although virsh returned 0; the saved definition is then
+# already without it. That is reported as pending, not as done, and exits 3.
+# The wait for the guest is KVM_NET_DETACH_WAIT seconds (default 3, test-only
+# override). Running the same detach again finds the NIC in the running guest
+# and asks the guest again.
+#
+# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage,
+# 3 the NIC is gone from the saved definition but the running guest has not
+# released it (the unplug is pending).
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-nic-detach
@@ -35,21 +46,28 @@ kn_check_guest "$guest"
 kn_check_mac "$2"
 mac="$KN_MAC"
 
+# find_nic: sets in_config, in_live, type and source_ from the NICS table.
+find_nic() {
+    local row f
+    in_config=0
+    in_live=0
+    type=''
+    source_=''
+    for row in "${NICS[@]:-}"; do
+        [[ -n $row ]] || continue
+        IFS=$'\t' read -r -a f <<< "$row"
+        [[ ${f[0]} == "$guest" && ${f[6]} == "$mac" ]] || continue
+        type="${f[3]}"
+        source_="${f[4]}"
+        [[ ${f[1]} == config ]] && in_config=1
+        [[ ${f[1]} == live ]] && in_live=1
+    done
+    return 0
+}
+
 kn_load_guests
 kn_guest_exists "$guest" || kn_refuse "guest $guest does not exist"
-in_config=0
-in_live=0
-type=''
-source_=''
-for row in "${NICS[@]:-}"; do
-    [[ -n $row ]] || continue
-    IFS=$'\t' read -r -a f <<< "$row"
-    [[ ${f[0]} == "$guest" && ${f[6]} == "$mac" ]] || continue
-    type="${f[3]}"
-    source_="${f[4]}"
-    [[ ${f[1]} == config ]] && in_config=1
-    [[ ${f[1]} == live ]] && in_live=1
-done
+find_nic
 (( in_config || in_live )) || kn_refuse "guest $guest has no NIC with MAC $mac"
 [[ $type =~ ^[a-z]+$ ]] || kn_fail "unexpected NIC type '$type'"
 
@@ -66,4 +84,29 @@ if (( preview )); then
 fi
 
 err="$("${cmd[@]}" 2>&1)" || kn_fail "virsh detach-interface: ${err:-no output}"
-echo "guest $guest: NIC $mac removed ($type $source_), $where"
+
+# read the tables again: virsh returns 0 when it has asked the guest to
+# release the device, not when the guest has
+was_config=$in_config
+was_live=$in_live
+was_type="$type"
+was_source="$source_"
+waited=0
+limit="${KVM_NET_DETACH_WAIT:-3}"
+while :; do
+    kn_load_guests
+    find_nic
+    (( in_live )) || break
+    (( waited < limit )) || break
+    sleep 1
+    waited=$((waited + 1))
+done
+if (( was_config && in_config )); then
+    kn_fail "virsh detach-interface returned 0 but NIC $mac is still in the saved definition of guest $guest"
+fi
+if (( was_live && in_live )); then
+    saved=''
+    (( was_config )) && saved="; the saved definition no longer has it"
+    kn_pending "guest $guest: NIC $mac is still in the running guest: the unplug is pending, the guest did not acknowledge it${saved}. Nothing more is done; the NIC goes when the guest releases it or at the guest's next restart."
+fi
+echo "guest $guest: NIC $mac removed ($was_type $was_source), $where"

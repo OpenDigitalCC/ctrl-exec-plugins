@@ -120,7 +120,7 @@ if (( text )); then
     echo "routes:"
     for r in "${ROUTES[@]:-}"; do
         [[ -n $r ]] || continue
-        IFS=$'\t' read -r dst via dev src metric proto <<< "$r"
+        IFS='|' read -r dst via dev src metric proto <<< "$r"
         line="  $dst"
         [[ -n $via ]] && line+=" via $via"
         [[ -n $dev ]] && line+=" dev $dev"
@@ -189,7 +189,7 @@ done
 rts=()
 for r in "${ROUTES[@]:-}"; do
     [[ -n $r ]] || continue
-    IFS=$'\t' read -r dst via dev src metric proto <<< "$r"
+    IFS='|' read -r dst via dev src metric proto <<< "$r"
     o="{\"dst\":$(kn_json "$dst")"
     [[ -n $via ]] && o+=",\"via\":$(kn_json "$via")"
     [[ -n $dev ]] && o+=",\"dev\":$(kn_json "$dev")"

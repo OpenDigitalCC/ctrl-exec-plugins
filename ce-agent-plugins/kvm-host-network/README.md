@@ -77,7 +77,7 @@ Tested on
 | `ifup`, `ifdown` | `ifupdown` | `kvm-net-bridge-add`, `kvm-net-bridge-remove` |
 | `virsh` | `libvirt-clients` | `kvm-net-bridge-remove` (the guest check), `kvm-net-nic-attach`, `kvm-net-nic-detach`, `kvm-net-show` (which reports `"libvirt":"absent"` and still shows the network without it) |
 | `awk`, `sed`, `grep`, `cmp` | `mawk` or `gawk`, `sed`, `grep`, `diffutils` | scripts, `install.sh` |
-| whatever makes `bridge_ports` work on the host | already there if the host's existing `br-*` bridges work | `kvm-net-bridge-add` |
+| `brctl` | `bridge-utils` (**required**) | `kvm-net-bridge-add`: ifupdown needs it for `bridge_ports`; without it `ifup` exits 0 and creates no bridge (the script notices, removes its file again and exits 1). `install.sh` warns when `brctl` is missing |
 | ctrl-exec agent with the executor, for root | | everything |
 
 The dependencies are declared in `sbom.json`. The scripts source a library,
@@ -134,9 +134,19 @@ add to `/etc/ctrl-exec-agent/agent.conf`:
 [profile kvm-host-network]
 # no run_as: the scripts run as root (ifup, ifdown, ip and virsh against
 # qemu:///system need it)
+# caps: the executor drops every capability of a profile that has none, and
+# ifup and ip link add then fail with "Operation not permitted";
+# CAP_NET_ADMIN is what ifup, ifdown, ip link and virsh attach/detach need
+caps = CAP_NET_ADMIN
 no_new_privileges = yes
 ```
 
+`caps = CAP_NET_ADMIN` is needed: without it the executor drops every
+capability of a root profile, and `kvm-net-bridge-add` fails with
+`RTNETLINK answers: Operation not permitted` (it rolls back and leaves
+nothing behind). On the bench host `CAP_NET_ADMIN` alone was enough for add,
+remove, attach and detach; `virsh` against `qemu:///system` needs nothing
+more. `install.sh` warns when an existing profile has no such line.
 Profiles are applied only by the ctrl-exec executor (`executor_socket` in
 `agent.conf`). Without it every script runs as the `ctrl-exec-agent` user and
 the changes fail; `install.sh` warns when `executor_socket` is not set.
@@ -161,7 +171,7 @@ and the MCP bridge.
 ## Subcommands
 
 Every script exits 0 when done (or previewed), 1 when it refused or the tool it
-ran failed, 2 on a usage error. A refusal prints `<script>: refused: <why>` on
+ran failed, 2 on a usage error; `kvm-net-nic-detach` also has exit 3 (below). A refusal prints `<script>: refused: <why>` on
 stderr and changes nothing. The write scripts take `--preview` first: every
 check runs, the file or command is printed, nothing changes.
 
@@ -200,8 +210,10 @@ check runs, the file or command is printed, nothing changes.
   address; the trunk NIC is the only free part); `br-<id>` that exists but is
   not a bridge; a guest NIC on the bridge, in a saved definition or in a
   running guest, directly or through a libvirt network bridged on it (the
-  message names the guest, MAC and where); a member of the bridge other than
-  `vlan<id>`; an address on the bridge.
+  message names every such NIC: guest, MAC and where); a member of the bridge
+  other than `vlan<id>`; an address on the bridge (the kernel's own link-local
+  addresses, `scope link` such as `fe80::/64`, do not count; a global or site
+  address does).
 
 `kvm-net-nic-attach.sh [--preview] <guest> <bridge> <mac>`
 : Runs `virsh -c qemu:///system attach-interface --domain <guest> --type bridge
@@ -217,8 +229,19 @@ check runs, the file or command is printed, nothing changes.
 : Finds the NIC of the guest with that MAC and runs `virsh -c qemu:///system
   detach-interface --domain <guest> --type <its type> --mac <mac>` with
   `--live` when the running guest has it and `--config` when the saved
-  definition has it. Refused: a malformed MAC; a guest libvirt does not list; a
-  guest with no NIC with that MAC.
+  definition has it. Refused (exit 1): a malformed MAC; a guest libvirt does not
+  list; a guest with no NIC with that MAC in the saved definition or the
+  running guest. `virsh` returns 0 once it has asked the running guest to
+  release the device, not when the guest has, so the script reads the live and
+  saved tables again (waiting up to 3 seconds for the guest). If the NIC is
+  gone from both: exit 0, `removed`. If the running guest still has it (a guest
+  with no OS, or one that ignores the hot-unplug request): **exit 3**, stderr
+  `kvm-net-nic-detach: pending: guest <g>: NIC <mac> is still in the running
+  guest: the unplug is pending, the guest did not acknowledge it; the saved
+  definition no longer has it.` The saved definition has lost the NIC, the
+  live one stays until the guest releases it or restarts. Running the detach
+  again asks the guest again (the NIC is still live) and exits 3 while it is
+  there. Exit 1 if the saved definition still has the NIC after the detach.
 
 ## Examples
 

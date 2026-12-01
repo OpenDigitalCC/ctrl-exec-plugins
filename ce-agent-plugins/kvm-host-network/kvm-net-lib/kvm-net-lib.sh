@@ -9,7 +9,8 @@
 # `kn_refuse` (exit 1, message on stderr, nothing changed) or `kn_fail`.
 #
 # Test-only environment (leave unset): KVM_NET_ROOT=DIR is a prefix for
-# /etc/network. The tools (ip, ifup, ifdown, virsh, hostname) are found on
+# /etc/network; KVM_NET_DETACH_WAIT=N is how many seconds kvm-net-nic-detach
+# waits for a hot-unplug to show (default 3). The tools (ip, ifup, ifdown, virsh, hostname) are found on
 # PATH, so a test puts stubs first.
 #
 # Needs bash 4.4 or later (associative arrays, ${var,,}).
@@ -25,6 +26,8 @@ KN_URI=qemu:///system
 
 kn_refuse() { echo "$KN_ME: refused: $*" >&2; exit 1; }
 kn_fail() { echo "$KN_ME: failed: $*" >&2; exit 1; }
+# kn_pending: the change is not complete yet (exit 3, message on stderr).
+kn_pending() { echo "$KN_ME: pending: $*" >&2; exit 3; }
 kn_usage() { echo "usage: $KN_USAGE" >&2; exit 2; }
 
 # --- shape checks -----------------------------------------------------------
@@ -53,7 +56,7 @@ kn_check_mac() {
 
 # --- links, addresses, routes -----------------------------------------------
 
-declare -A L_MAC L_KIND L_MASTER L_PARENT L_VID L_STATE L_ADDR
+declare -A L_MAC L_KIND L_MASTER L_PARENT L_VID L_STATE L_ADDR L_GADDR
 L_NAMES=()
 ROUTES=()
 
@@ -98,19 +101,29 @@ kn_load_links() {
 
 kn_link_exists() { [[ -v "L_KIND[$1]" ]]; }
 
-# kn_load_addrs: L_ADDR[<name>] = space-separated addresses with prefix.
+# kn_load_addrs: L_ADDR[<name>] = space-separated addresses with prefix (all
+# of them); L_GADDR[<name>] = the same without the scope-link ones (the
+# kernel's own fe80::/10 and 169.254/16 addresses, which every bridge on an
+# IPv6 host carries and nobody configured).
 kn_load_addrs() {
-    local out line name re='^[0-9]+:[[:space:]]+([^[:space:]]+)[[:space:]]+inet6?[[:space:]]+([^[:space:]]+)'
-    L_ADDR=()
+    local out line name addr re='^[0-9]+:[[:space:]]+([^[:space:]]+)[[:space:]]+inet6?[[:space:]]+([^[:space:]]+)'
+    local re_link='[[:space:]]scope[[:space:]]+link([[:space:]]|$)'
+    L_ADDR=(); L_GADDR=()
     out="$(ip -o addr show)" || kn_fail "ip addr show failed"
     while IFS= read -r line; do
         [[ $line =~ $re ]] || continue
         name="${BASH_REMATCH[1]%%@*}"
-        L_ADDR[$name]="${L_ADDR[$name]:+${L_ADDR[$name]} }${BASH_REMATCH[2]}"
+        addr="${BASH_REMATCH[2]}"
+        L_ADDR[$name]="${L_ADDR[$name]:+${L_ADDR[$name]} }$addr"
+        [[ $line =~ $re_link ]] && continue
+        L_GADDR[$name]="${L_GADDR[$name]:+${L_GADDR[$name]} }$addr"
     done <<< "$out"
 }
 
-# kn_load_routes: ROUTES = lines "dst<TAB>via<TAB>dev<TAB>src<TAB>metric<TAB>proto".
+# kn_load_routes: ROUTES = lines "dst|via|dev|src|metric|proto". The delimiter
+# is a pipe, not a tab: a tab is IFS whitespace, so `read` would merge the
+# empty fields of a route without a gateway and shift every later field. Read
+# with IFS='|'.
 kn_load_routes() {
     local fam out line tok dst via dev src metric proto
     local -a t
@@ -133,7 +146,7 @@ kn_load_routes() {
                 esac
                 i=$((i + 1))
             done
-            ROUTES+=("$dst"$'\t'"$via"$'\t'"$dev"$'\t'"$src"$'\t'"$metric"$'\t'"$proto")
+            ROUTES+=("$dst|$via|$dev|$src|$metric|$proto")
         done <<< "$out"
     done
 }
@@ -273,9 +286,10 @@ kn_arr() {
     printf '[%s]' "$*"
 }
 
-# kn_bridge_users BRIDGE: prints one line per guest NIC (saved or running)
+# kn_bridge_users BRIDGE: prints one line per guest NIC row (saved or running)
 # whose source is BRIDGE, or whose libvirt network is bridged on BRIDGE:
-# "guest<TAB>where<TAB>mac<TAB>via". Needs kn_load_guests.
+# "guest<TAB>where<TAB>mac<TAB>via". Needs kn_load_guests. A NIC in both the
+# saved definition and the running guest has two rows.
 kn_bridge_users() {
     local row dom where iface type src model mac nets net nxml
     local -a f

@@ -1,5 +1,5 @@
 # Test report: kvm-host-network (ce-agent-plugins)
-Generated: 2026-12-01T10:40:32Z
+Generated: 2026-12-01T11:21:13Z
 
 ## Static checks
 
@@ -46,6 +46,9 @@ Generated: 2026-12-01T10:40:32Z
   PASS  br0 address
   PASS  interface kinds
   PASS  default route
+  PASS  route without via: dst dev src proto in place
+  PASS  bench route line without via
+  PASS  IPv6 route without via: dev metric proto
   PASS  ifupdown files listed
   PASS  wpa options named as left out
   PASS  libvirt ok
@@ -59,6 +62,10 @@ Generated: 2026-12-01T10:40:32Z
   PASS  other lines are kept
   PASS  show --text exits 0
   PASS  text names the bridge members
+  PASS  text: route without via
+  PASS  text: bench route without via
+  PASS  text: IPv6 route without via
+  PASS  text: default route keeps via
   PASS  text names the VLAN
   PASS  text names what was left out
   PASS  psk value is not in the text
@@ -213,6 +220,18 @@ Generated: 2026-12-01T10:40:32Z
   PASS  live-only NIC detaches
   PASS  live-only NIC: --live only
   PASS  live-only NIC: not --config
+  PASS  unacknowledged unplug exits 3
+  PASS  pending: says the unplug is pending
+  PASS  pending: says the guest did not acknowledge
+  PASS  pending: says the config was removed
+  PASS  pending: not reported as removed
+  PASS  pending: the saved definition lost the NIC
+  PASS  pending: the live NIC is still there
+  PASS  second detach of the pending NIC exits 3 again, not 0
+  PASS  shut-off guest detach is unaffected
+  PASS  MAC in neither table (after a pending unplug): exit 1
+  PASS  MAC in neither table (after a pending unplug): says why
+  PASS  MAC in neither table (after a pending unplug): nothing changed
   PASS  guest has no such NIC: exit 1
   PASS  guest has no such NIC: says why
   PASS  guest has no such NIC: nothing changed
@@ -264,6 +283,17 @@ Generated: 2026-12-01T10:40:32Z
   PASS  bridge with an address: exit 1
   PASS  bridge with an address: says why
   PASS  bridge with an address: nothing changed
+  PASS  several guest NICs: the first: exit 1
+  PASS  several guest NICs: the first: says why
+  PASS  several guest NICs: the first: nothing changed
+  PASS  several guest NICs: the second is named too
+  PASS  bridge with only link-local addresses: preview exits 0
+  PASS  bridge with only link-local addresses: remove exits 0
+  PASS  link-local only: the file is deleted
+  PASS  link-local plus a global IPv6 address: exit 1
+  PASS  link-local plus a global IPv6 address: says why
+  PASS  link-local plus a global IPv6 address: nothing changed
+  PASS  the link-local address is not named
   PASS  preview exits 0
   PASS  preview names ifdown
   PASS  preview names the file
@@ -325,6 +355,8 @@ Generated: 2026-12-01T10:40:32Z
   PASS  installed the library
   PASS  the profile snippet is printed
   PASS  the snippet says no run_as
+  PASS  the snippet has caps = CAP_NET_ADMIN
+  PASS  the snippet keeps no_new_privileges
   PASS  agent.conf is never edited
   PASS  an installed script finds its library
   PASS  second install exits 0
@@ -332,6 +364,11 @@ Generated: 2026-12-01T10:40:32Z
   PASS  an existing entry is reported, not changed
   PASS  a changed script is replaced
   PASS  a defined profile is recognised
+  PASS  a defined profile without caps is warned about
+  PASS  a profile with caps is not warned about
+  PASS  missing brctl is warned about
+  PASS  brctl found
+  PASS  no bridge-utils warning when brctl is there
   PASS  script_dirs mismatch exits 1
   PASS  script_dirs mismatch installs nothing
   PASS  --script-dir under script_dirs installs
@@ -340,5 +377,5 @@ Generated: 2026-12-01T10:40:32Z
   PASS  no scripts.conf fails
   PASS  no scripts.conf explained
 
-Results: 309 passed, 0 failed, 0 skipped
+Results: 346 passed, 0 failed, 0 skipped
 VERDICT: PASS

@@ -76,6 +76,13 @@
     },
     {
       "type": "library",
+      "name": "bridge-utils",
+      "version": "1.7",
+      "description": "brctl: required by ifupdown for bridge_ports; without it ifup exits 0 and creates no bridge",
+      "purl": "pkg:deb/debian/bridge-utils"
+    },
+    {
+      "type": "library",
       "name": "libvirt-clients",
       "version": "11.x",
       "description": "virsh: list, domstate, domiflist, net-list, net-dumpxml, attach-interface, detach-interface against qemu:///system",
