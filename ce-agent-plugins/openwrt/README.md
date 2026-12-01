@@ -750,8 +750,11 @@ a remove touches only those sections.
 `openwrt-dns-host-list.sh list [--json]`
 : Every `dhcp` `domain` section (LuCI's "Hostnames": dnsmasq answers its
   name with its address), made by this plugin, LuCI or by hand: name,
-  address, family and `ours` (option `ce_managed 'openwrt-dns-host'`). The
-  names of DHCP pins resolve too; `openwrt-dhcp-static-list` lists those.
+  address, family and `ours` (option `ce_managed 'openwrt-dns-host'`). A
+  DHCP pin's name answers only while its device holds the lease (dnsmasq
+  names leased hosts; the plugin's pins carry no `dns` option, the bench
+  showed NXDOMAIN for a pin with no lease): for a name that always answers,
+  add a record.
   Text: one `host ...` line each, `ok: N records` last. `--json`:
   `{"records":[{"section","name","address","family","ours"}]}`. Exit 0, 2
   usage.

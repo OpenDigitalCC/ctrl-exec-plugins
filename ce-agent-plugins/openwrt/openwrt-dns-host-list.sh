@@ -7,8 +7,9 @@
 # Records: every uci dhcp section of type domain (made by
 # openwrt-dns-host-change, LuCI's "Hostnames" or by hand): its section, name,
 # address, and "ours" when it carries option ce_managed 'openwrt-dns-host'.
-# The names of DHCP pins (dhcp host sections) resolve too; they are listed by
-# openwrt-dhcp-static-list, not here.
+# A DHCP pin's name answers only while its device holds the lease (dnsmasq
+# names leased hosts; a pin made by this plugin has no "dns" option): for a
+# name that always answers, add a record here.
 #
 # Text (default): one "host ..." line per record, "ok: N records" last.
 # --json: {"records":[{"section","name","address","family","ours"}]}
