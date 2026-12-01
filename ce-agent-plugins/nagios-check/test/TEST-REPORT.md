@@ -1,5 +1,5 @@
 # Test report: nagios-check (ce-agent-plugins)
-Generated: 2026-10-22T19:12:42Z
+Generated: 2026-12-01T13:15:12Z
 
 ## Contract: no arguments and the sidecar
 
@@ -331,9 +331,12 @@ Generated: 2026-10-22T19:12:42Z
   PASS  script_dirs: a name prefix is not a folder prefix
   PASS  no script_dirs: no script_dirs line
   PASS  fresh install: exit 0
-  PASS  fresh install: reports 5 changes (script, check_mem, folder, config, scripts.conf)
+  PASS  fresh install: reports 6 changes (script, sidecar, check_mem, folder, config, scripts.conf)
   PASS  fresh install: script installed 755
   PASS  fresh install: script is a copy of ours
+  PASS  fresh install: the schema sidecar beside the script
+  PASS  fresh install: the sidecar is 644
+  PASS  fresh install: no scripts.conf entry for the sidecar
   PASS  fresh install: check_mem installed
   PASS  fresh install: config is 644
   PASS  fresh install: config folder is 755
@@ -352,6 +355,8 @@ Generated: 2026-10-22T19:12:42Z
   PASS  existing config: mode fixed and said so
   PASS  existing config: mode is 644
   PASS  different script replaced
+  PASS  a different sidecar is replaced
+  PASS    with ours
   PASS  old path only: exit 0
   PASS  old path only: reported as changed
   PASS  old path only: the old file is gone
@@ -394,5 +399,5 @@ Generated: 2026-10-22T19:12:42Z
   PASS  non-root without --dry-run: FAIL
   PASS  install.sh is shellcheck clean
 
-Results: 347 passed, 0 failed, 1 skipped
+Results: 352 passed, 0 failed, 1 skipped
 VERDICT: PASS

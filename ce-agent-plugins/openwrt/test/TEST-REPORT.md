@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T12:28:17Z
+Generated: 2026-12-01T13:10:20Z
 
 ## Static checks
 
@@ -1563,27 +1563,51 @@ Generated: 2026-12-01T12:28:17Z
   PASS  dry-run left scripts.conf alone
   PASS  install exits 0
   PASS  installed openwrt-firewall-reload.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-clients.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-service-restart.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-log.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-network-show.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-network-add.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-network-remove.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-network-confirm.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-status.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-interfaces.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-routes.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-ipv6.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-firewall-show.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-dhcp-leases.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-dns.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-reach.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-capture.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-conntrack.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-kernel-log.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-vpn.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-wifi.sh
+  PASS    its sidecar beside it, 644
   PASS  installed openwrt-packages.sh
+  PASS    its sidecar beside it, 644
+  PASS  no scripts.conf entry for a sidecar
+  PASS  a sidecar install reported
   PASS  an entry per script appended, each once
   PASS  twenty-two scripts
   PASS  openwrt-read.lib installed beside the scripts, not executable
@@ -1602,6 +1626,10 @@ Generated: 2026-12-01T12:28:17Z
   PASS  the operator's entry is unchanged
   PASS  our changed script is replaced
   PASS  replaced script equals the plugin's
+  PASS  a current sidecar is left alone
+  PASS  a changed sidecar is replaced
+  PASS    with the plugin's
+  PASS  a missing sidecar is installed (a host installed without them)
   PASS  profile found
   PASS  run_as in the profile warned
   PASS  script dir outside script_dirs refused
@@ -1615,5 +1643,5 @@ Generated: 2026-12-01T12:28:17Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 1452 passed, 0 failed, 0 skipped
+Results: 1480 passed, 0 failed, 0 skipped
 VERDICT: PASS

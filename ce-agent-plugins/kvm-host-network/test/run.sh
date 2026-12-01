@@ -722,7 +722,11 @@ if [ -f "$DIR/install.sh" ]; then
     for s in $SCRIPTS; do
         [ -x "$I/opt/ctrl-exec-scripts/$s.sh" ] && cmp -s "$DIR/$s.sh" "$I/opt/ctrl-exec-scripts/$s.sh" && pass "installed $s.sh" || fail "installed $s.sh"
         expect_has "scripts.conf has $s" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "$s = /opt/ctrl-exec-scripts/$s.sh profile=kvm-host-network"
+        sc="$I/opt/ctrl-exec-scripts/$s.sh.schema.json"
+        [ -f "$sc" ] && [ ! -x "$sc" ] && cmp -s "$DIR/$s.sh.schema.json" "$sc" && pass "installed the sidecar $s.sh.schema.json beside the script, 644" || fail "installed the sidecar $s.sh.schema.json beside the script, 644"
+        expect_eq "  its mode" 644 "$(stat -c %a "$sc" 2> /dev/null)"
     done
+    expect_lacks "no scripts.conf entry for a sidecar" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "schema.json"
     cmp -s "$DIR/kvm-net-lib/kvm-net-lib.sh" "$I/opt/ctrl-exec-scripts/kvm-net-lib/kvm-net-lib.sh" && pass "installed the library" || fail "installed the library"
     expect_has "the profile snippet is printed" "$OUT" "[profile kvm-host-network]"
     expect_has "the snippet says no run_as" "$OUT" "no run_as"
@@ -745,6 +749,11 @@ if [ -f "$DIR/install.sh" ]; then
     printf '[profile kvm-host-network]\nno_new_privileges = yes\n' >> "$I/etc/ctrl-exec-agent/agent.conf"
     inst
     expect_has "a changed script is replaced" "$OUT" "replaced /opt/ctrl-exec-scripts/kvm-net-nic-attach.sh"
+    echo '{}' > "$I/opt/ctrl-exec-scripts/kvm-net-show.sh.schema.json"
+    inst
+    expect_has "a changed sidecar is replaced" "$OUT" "replaced /opt/ctrl-exec-scripts/kvm-net-show.sh.schema.json"
+    cmp -s "$DIR/kvm-net-show.sh.schema.json" "$I/opt/ctrl-exec-scripts/kvm-net-show.sh.schema.json" && pass "  with the plugin's" || fail "  with the plugin's"
+    expect_has "  a current sidecar is left alone" "$OUT" "ok /opt/ctrl-exec-scripts/kvm-net-bridge-add.sh.schema.json is current"
     expect_has "a defined profile is recognised" "$OUT" "[profile kvm-host-network] defined"
     expect_has "a defined profile without caps is warned about" "$OUT" "has no caps = CAP_NET_ADMIN"
     sed -i 's/^no_new_privileges = yes$/caps = CAP_NET_ADMIN\nno_new_privileges = yes/' "$I/etc/ctrl-exec-agent/agent.conf"

@@ -68,7 +68,10 @@ anywhere else): otherwise the installer stops with `FAIL`, before changing
 anything, and names the folders allowed.
 
 It installs `log-review.pl` into the script directory (root:root 755; a
-different copy is replaced, it is this plugin's own file), makes
+different copy is replaced, it is this plugin's own file) with its schema
+sidecar `log-review.pl.schema.json` beside it (root:root 644, replaced the
+same way; the agent reads it there for typed discovery and the argument
+hook), makes
 `/etc/log-review/` (root:root 755) and puts `sources.conf.example` there as
 `sources.conf` **only when there is none** (an existing config is kept, the
 shipped one is written beside it as `sources.conf.new`), adds
@@ -89,6 +92,7 @@ membership and run `log-review --list` again.
 
 ```bash
 sudo install -o root -g root -m 755 log-review.pl /opt/ctrl-exec-scripts/log-review.pl
+sudo install -o root -g root -m 644 log-review.pl.schema.json /opt/ctrl-exec-scripts/log-review.pl.schema.json
 sudo install -d -o root -g root -m 755 /etc/log-review
 sudo install -o root -g root -m 644 sources.conf.example /etc/log-review/sources.conf
 ```

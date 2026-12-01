@@ -106,8 +106,10 @@ sh /usr/share/ctrl-exec/plugins/ce-agent-plugins/kvm-host-network/install.sh
 `install.sh [--script-dir DIR] [--dry-run]` (POSIX sh):
 
 - puts the five scripts and the library `kvm-net-lib/kvm-net-lib.sh` in the
-  script directory (default `/opt/ctrl-exec-scripts`, root:root 755),
-  replacing only our own files when they differ;
+  script directory (default `/opt/ctrl-exec-scripts`, root:root 755), and
+  each script's schema sidecar `<script>.sh.schema.json` beside it
+  (root:root 644: the agent reads it there for typed discovery and the
+  argument hook), replacing only our own files when they differ;
 - stops before changing anything if `agent.conf` sets `script_dirs` and the
   script directory is not under it;
 - appends `<name> = <dir>/<name>.sh profile=kvm-host-network` to

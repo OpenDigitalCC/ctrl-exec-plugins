@@ -713,9 +713,12 @@ expect_lacks "no script_dirs: no script_dirs line" "$OUT" "script_dirs"
 newroot
 inst
 expect_eq "fresh install: exit 0" 0 "$RC"
-expect_has "fresh install: reports 5 changes (script, check_mem, folder, config, scripts.conf)" "$OUT" "done: 5 changed"
+expect_has "fresh install: reports 6 changes (script, sidecar, check_mem, folder, config, scripts.conf)" "$OUT" "done: 6 changed"
 [ -x "$R/opt/ctrl-exec-scripts/nagios-check.pl" ] && pass "fresh install: script installed 755" || fail "fresh install: script installed 755"
 cmp -s "$NC" "$R/opt/ctrl-exec-scripts/nagios-check.pl" && pass "fresh install: script is a copy of ours" || fail "fresh install: script is a copy of ours"
+cmp -s "$DIR/nagios-check.pl.schema.json" "$R/opt/ctrl-exec-scripts/nagios-check.pl.schema.json" && pass "fresh install: the schema sidecar beside the script" || fail "fresh install: the schema sidecar beside the script"
+expect_eq "fresh install: the sidecar is 644" 644 "$(stat -c %a "$R/opt/ctrl-exec-scripts/nagios-check.pl.schema.json")"
+expect_lacks "fresh install: no scripts.conf entry for the sidecar" "$(cat "$R/etc/ctrl-exec-agent/scripts.conf")" "schema.json"
 [ -x "$R/usr/local/lib/nagios/plugins/check_mem" ] && pass "fresh install: check_mem installed" || fail "fresh install: check_mem installed"
 expect_eq "fresh install: config is 644" 644 "$(stat -c %a "$R/etc/nagios-checks/checks.conf")"
 expect_eq "fresh install: config folder is 755" 755 "$(stat -c %a "$R/etc/nagios-checks")"
@@ -742,6 +745,10 @@ expect_has "existing config: warned" "$OUT" "kept your"
 expect_has "existing config: mode fixed and said so" "$OUT" "mode set to 644"
 expect_eq "existing config: mode is 644" 644 "$(stat -c %a "$R/etc/nagios-checks/checks.conf")"
 cmp -s "$NC" "$R/opt/ctrl-exec-scripts/nagios-check.pl" && pass "different script replaced" || fail "different script replaced"
+echo '{}' > "$R/opt/ctrl-exec-scripts/nagios-check.pl.schema.json"
+inst
+expect_has "a different sidecar is replaced" "$OUT" "changed replaced $R/opt/ctrl-exec-scripts/nagios-check.pl.schema.json"
+cmp -s "$DIR/nagios-check.pl.schema.json" "$R/opt/ctrl-exec-scripts/nagios-check.pl.schema.json" && pass "  with ours" || fail "  with ours"
 
 # the config of an earlier install, at the old path, is moved
 newroot
@@ -782,7 +789,7 @@ mkdir -p "$R/etc/nagios-checks"
 chmod 750 "$R/etc/nagios-checks"
 inst
 expect_eq "existing folder: mode left alone" 750 "$(stat -c %a "$R/etc/nagios-checks")"
-expect_has "existing folder: not created again" "$OUT" "done: 4 changed"
+expect_has "existing folder: not created again" "$OUT" "done: 5 changed"
 expect_has "existing folder that others cannot enter: warned" "$OUT" "must be able to enter it"
 chmod 755 "$R/etc/nagios-checks"
 

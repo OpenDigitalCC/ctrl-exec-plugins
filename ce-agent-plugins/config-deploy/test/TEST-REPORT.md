@@ -1,5 +1,5 @@
 # Test report: config-deploy (ce-agent-plugins)
-Generated: 2026-10-22T19:12:55Z
+Generated: 2026-12-01T13:13:12Z
 
 ## Contract: usage, the script and the sidecar
 
@@ -408,9 +408,12 @@ Generated: 2026-10-22T19:12:55Z
   PASS  script_dirs: a name prefix is not a folder prefix
   PASS  no script_dirs: no script_dirs line
   PASS  fresh install: exit 0
-  PASS  fresh install: reports 3 changes
+  PASS  fresh install: reports 4 changes (script, sidecar, map, scripts.conf)
   PASS  fresh install: script installed 755
   PASS  fresh install: script is a copy of ours
+  PASS  fresh install: the schema sidecar beside the script
+  PASS  fresh install: the sidecar is 644
+  PASS  fresh install: no scripts.conf entry for the sidecar
   PASS  fresh install: the map is mode 600
   PASS  fresh install: the map holds the nagios-checks entry
   PASS  fresh install: scripts.conf entry added
@@ -427,6 +430,8 @@ Generated: 2026-10-22T19:12:55Z
   PASS  existing map: .new is mode 600
   PASS  existing map: warned
   PASS  different script replaced
+  PASS  a different sidecar is replaced
+  PASS    with ours
   PASS  existing map, second run: .new not rewritten, still warned
   PASS  scripts.conf other path: warned with the path
   PASS  scripts.conf other path: left alone
@@ -450,5 +455,5 @@ Generated: 2026-10-22T19:12:55Z
   PASS  install.sh: unknown option exits 2
   PASS  install.sh is shellcheck clean
 
-Results: 413 passed, 0 failed, 0 skipped
+Results: 418 passed, 0 failed, 0 skipped
 VERDICT: PASS

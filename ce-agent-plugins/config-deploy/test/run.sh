@@ -886,9 +886,12 @@ expect_lacks "no script_dirs: no script_dirs line" "$OUT" "script_dirs"
 newroot
 inst
 expect_eq "fresh install: exit 0" 0 "$RC"
-expect_has "fresh install: reports 3 changes" "$OUT" "done: 3 changed, 0 warnings"
+expect_has "fresh install: reports 4 changes (script, sidecar, map, scripts.conf)" "$OUT" "done: 4 changed, 0 warnings"
 [ -x "$R/opt/ctrl-exec-scripts/agent-config-deploy.pl" ] && pass "fresh install: script installed 755" || fail "fresh install: script installed 755"
 cmp -s "$CD" "$R/opt/ctrl-exec-scripts/agent-config-deploy.pl" && pass "fresh install: script is a copy of ours" || fail "fresh install: script is a copy of ours"
+cmp -s "$DIR/agent-config-deploy.pl.schema.json" "$R/opt/ctrl-exec-scripts/agent-config-deploy.pl.schema.json" && pass "fresh install: the schema sidecar beside the script" || fail "fresh install: the schema sidecar beside the script"
+expect_eq "fresh install: the sidecar is 644" 644 "$(stat -c %a "$R/opt/ctrl-exec-scripts/agent-config-deploy.pl.schema.json")"
+expect_lacks "fresh install: no scripts.conf entry for the sidecar" "$(cat "$R/etc/ctrl-exec-agent/scripts.conf")" "schema.json"
 expect_eq "fresh install: the map is mode 600" 600 "$(stat -c %a "$R/etc/ctrl-exec-agent/config-deploy.conf")"
 expect_has "fresh install: the map holds the nagios-checks entry" "$(cat "$R/etc/ctrl-exec-agent/config-deploy.conf")" "nagios-checks = /etc/nagios-checks/checks.conf"
 expect_has "fresh install: scripts.conf entry added" "$(cat "$R/etc/ctrl-exec-agent/scripts.conf")" "agent-config-deploy = /opt/ctrl-exec-scripts/agent-config-deploy.pl profile=config-deploy input=fields"
@@ -912,6 +915,10 @@ expect_has "existing map: the shipped one is in .new" "$(cat "$R/etc/ctrl-exec-a
 expect_eq "existing map: .new is mode 600" 600 "$(stat -c %a "$R/etc/ctrl-exec-agent/config-deploy.conf.new")"
 expect_has "existing map: warned" "$OUT" "kept your"
 cmp -s "$CD" "$R/opt/ctrl-exec-scripts/agent-config-deploy.pl" && pass "different script replaced" || fail "different script replaced"
+echo '{}' > "$R/opt/ctrl-exec-scripts/agent-config-deploy.pl.schema.json"
+inst
+expect_has "a different sidecar is replaced" "$OUT" "changed replaced $R/opt/ctrl-exec-scripts/agent-config-deploy.pl.schema.json"
+cmp -s "$DIR/agent-config-deploy.pl.schema.json" "$R/opt/ctrl-exec-scripts/agent-config-deploy.pl.schema.json" && pass "  with ours" || fail "  with ours"
 inst
 expect_has "existing map, second run: .new not rewritten, still warned" "$OUT" "done: 0 changed, 1 warnings"
 

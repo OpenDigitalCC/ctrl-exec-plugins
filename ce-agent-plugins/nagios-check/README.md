@@ -83,7 +83,10 @@ anything, and names the folders allowed.
 
 It installs `nagios-check.pl` into the script directory and `check_mem` into
 `/usr/local/lib/nagios/plugins` (both root:root 755; a different copy of
-either is replaced, they are this plugin's own files), puts
+either is replaced, they are this plugin's own files), the schema sidecar
+`nagios-check.pl.schema.json` beside the script (root:root 644, replaced the
+same way; the agent reads it there for typed discovery and the argument
+hook), puts
 `nagios-checks.conf.example` at `/etc/nagios-checks/checks.conf` when there is none,
 adds `nagios-check = <script-dir>/nagios-check.pl` to
 `/etc/ctrl-exec-agent/scripts.conf`, reloads the agent when that file changed,
@@ -116,6 +119,7 @@ The same by hand:
 
 ```bash
 sudo install -o root -g root -m 755 nagios-check.pl /opt/ctrl-exec-scripts/nagios-check
+sudo install -o root -g root -m 644 nagios-check.pl.schema.json /opt/ctrl-exec-scripts/nagios-check.schema.json
 sudo install -d -o root -g root -m 755 /etc/nagios-checks
 sudo install -o root -g root -m 644 nagios-checks.conf /etc/nagios-checks/checks.conf
 ```

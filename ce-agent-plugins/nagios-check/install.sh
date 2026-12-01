@@ -53,10 +53,11 @@ warn() { WARNED=$((WARNED + 1)); say warn "$1"; }
 fail() { FAILED=$((FAILED + 1)); say FAIL "$1"; }
 mode_of() { stat -c %a "$1"; }
 
-# put SRC DEST: install a file of ours as root:root 755 and report it
+# put SRC DEST [MODE]: install a file of ours as root:root MODE (755, or 644
+# for a file that is read, never run) and report it
 put() {
-    local src="$1" dest="$2"
-    if [ -f "$dest" ] && cmp -s "$src" "$dest" && [ "$(mode_of "$dest")" = 755 ]; then
+    local src="$1" dest="$2" mode="${3:-755}"
+    if [ -f "$dest" ] && cmp -s "$src" "$dest" && [ "$(mode_of "$dest")" = "$mode" ]; then
         ok "$dest is current"
         return
     fi
@@ -65,7 +66,7 @@ put() {
     if [ "$DRY" = 0 ]; then
         # create the folder only if missing: an existing one keeps its owner and mode
         [ -d "$(dirname "$dest")" ] || install -d -m 755 "${OWNER[@]}" "$(dirname "$dest")"
-        install -m 755 "${OWNER[@]}" "$src" "$dest"
+        install -m "$mode" "${OWNER[@]}" "$src" "$dest"
     fi
     changed "$what"
 }
@@ -105,6 +106,9 @@ fi
 
 # 3, 4. our scripts
 put "$HERE/nagios-check.pl" "$SCRIPT_DIR/nagios-check.pl"
+# its schema sidecar, where the agent looks for it: the script's path with
+# .schema.json appended (typed discovery, and the argument hook)
+put "$HERE/nagios-check.pl.schema.json" "$SCRIPT_DIR/nagios-check.pl.schema.json" 644
 put "$HERE/plugins/check_mem" "$PLUGINS_LOCAL/check_mem"
 
 # 5. config: never overwritten. The folder is made if missing; a config left

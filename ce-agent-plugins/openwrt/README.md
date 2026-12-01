@@ -190,7 +190,10 @@ sh /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt/install.sh
   `/opt/ctrl-exec-scripts`, root:root 755) and the libraries
   `openwrt-network.lib` and `openwrt-read.lib` beside them (root:root 644;
   the scripts source them from their own folder, they are never run and have
-  no `scripts.conf` entry), replacing only our own files when they differ;
+  no `scripts.conf` entry), and each script's schema sidecar
+  `<script>.sh.schema.json` beside it (root:root 644: the agent reads it
+  there for typed discovery and the argument hook), replacing only our own
+  files when they differ;
 - stops before changing anything if `agent.conf` sets `script_dirs` and the
   script directory is not under it;
 - appends `<name> = <dir>/<name>.sh profile=openwrt` to

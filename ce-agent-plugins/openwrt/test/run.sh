@@ -1710,7 +1710,11 @@ inst
 expect_eq "install exits 0" 0 "$RC"
 for s in $SCRIPTS; do
     [ -x "$I/opt/ctrl-exec-scripts/$s.sh" ] && cmp -s "$DIR/$s.sh" "$I/opt/ctrl-exec-scripts/$s.sh" && pass "installed $s.sh" || fail "installed $s.sh"
+    sc="$I/opt/ctrl-exec-scripts/$s.sh.schema.json"
+    [ -f "$sc" ] && cmp -s "$DIR/$s.sh.schema.json" "$sc" && [ "$(stat -c %a "$sc")" = 644 ] && pass "  its sidecar beside it, 644" || fail "  its sidecar beside it, 644"
 done
+expect_lacks "no scripts.conf entry for a sidecar" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "schema.json"
+expect_has "a sidecar install reported" "$OUT" "changed installed /opt/ctrl-exec-scripts/openwrt-dns.sh.schema.json"
 expect_eq "an entry per script appended, each once" "$(wc -w <<< "$SCRIPTS")" "$(grep -c '^openwrt-.* profile=openwrt$' "$I/etc/ctrl-exec-agent/scripts.conf")"
 expect_eq "twenty-two scripts" 22 "$(wc -w <<< "$SCRIPTS")"
 [ -f "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && cmp -s "$DIR/openwrt-read.lib" "$I/opt/ctrl-exec-scripts/openwrt-read.lib" && pass "openwrt-read.lib installed beside the scripts, not executable" || fail "openwrt-read.lib installed beside the scripts, not executable"
@@ -1735,6 +1739,13 @@ expect_has "an operator's own entry is kept and reported" "$OUT" "scripts.conf h
 expect_eq "the operator's entry is unchanged" "openwrt-log = /srv/mine/log.sh" "$(grep '^openwrt-log' "$I/etc/ctrl-exec-agent/scripts.conf")"
 expect_has "our changed script is replaced" "$OUT" "replaced /opt/ctrl-exec-scripts/openwrt-clients.sh"
 cmp -s "$DIR/openwrt-clients.sh" "$I/opt/ctrl-exec-scripts/openwrt-clients.sh" && pass "replaced script equals the plugin's" || fail "replaced script equals the plugin's"
+expect_has "a current sidecar is left alone" "$OUT" "ok /opt/ctrl-exec-scripts/openwrt-clients.sh.schema.json is current"
+echo '{"argv":[]}' > "$I/opt/ctrl-exec-scripts/openwrt-dns.sh.schema.json"
+rm -f "$I/opt/ctrl-exec-scripts/openwrt-log.sh.schema.json"
+inst
+expect_has "a changed sidecar is replaced" "$OUT" "replaced /opt/ctrl-exec-scripts/openwrt-dns.sh.schema.json"
+cmp -s "$DIR/openwrt-dns.sh.schema.json" "$I/opt/ctrl-exec-scripts/openwrt-dns.sh.schema.json" && pass "  with the plugin's" || fail "  with the plugin's"
+expect_has "a missing sidecar is installed (a host installed without them)" "$OUT" "installed /opt/ctrl-exec-scripts/openwrt-log.sh.schema.json"
 expect_has "profile found" "$OUT" "ok [profile openwrt] defined"
 printf 'run_as = nobody\n' >> "$I/etc/ctrl-exec-agent/agent.conf"
 inst

@@ -735,10 +735,13 @@ newroot
 cp "$R/etc/ctrl-exec-agent/agent.conf" "$T/agent.conf.before"
 inst
 expect_eq "fresh install: exit 0" 0 "$RC"
-expect_has "fresh install: reports 4 changes (script, folder, config, scripts.conf)" "$OUT" "done: 4 changed"
+expect_has "fresh install: reports 5 changes (script, sidecar, folder, config, scripts.conf)" "$OUT" "done: 5 changed"
 [ -x "$R/opt/ctrl-exec-scripts/log-review.pl" ] && pass "fresh install: script installed 755" || fail "fresh install: script installed 755"
 expect_eq "fresh install: script mode" 755 "$(stat -c %a "$R/opt/ctrl-exec-scripts/log-review.pl")"
 cmp -s "$LR" "$R/opt/ctrl-exec-scripts/log-review.pl" && pass "fresh install: script is a copy of ours" || fail "fresh install: script is a copy of ours"
+cmp -s "$DIR/log-review.pl.schema.json" "$R/opt/ctrl-exec-scripts/log-review.pl.schema.json" && pass "fresh install: the schema sidecar beside the script" || fail "fresh install: the schema sidecar beside the script"
+expect_eq "fresh install: the sidecar is 644" 644 "$(stat -c %a "$R/opt/ctrl-exec-scripts/log-review.pl.schema.json")"
+expect_lacks "fresh install: no scripts.conf entry for the sidecar" "$(cat "$R/etc/ctrl-exec-agent/scripts.conf")" "schema.json"
 expect_eq "fresh install: config is 644" 644 "$(stat -c %a "$R/etc/log-review/sources.conf")"
 expect_eq "fresh install: config folder is 755" 755 "$(stat -c %a "$R/etc/log-review")"
 cmp -s "$DIR/sources.conf.example" "$R/etc/log-review/sources.conf" && pass "fresh install: config is the example" || fail "fresh install: config is the example"
@@ -769,6 +772,10 @@ expect_has "existing config: warned" "$OUT" "kept your"
 expect_has "existing config: mode fixed and said so" "$OUT" "mode set to 644"
 expect_eq "existing config: mode is 644" 644 "$(stat -c %a "$R/etc/log-review/sources.conf")"
 cmp -s "$LR" "$R/opt/ctrl-exec-scripts/log-review.pl" && pass "different script replaced" || fail "different script replaced"
+echo '{}' > "$R/opt/ctrl-exec-scripts/log-review.pl.schema.json"
+inst
+expect_has "a different sidecar is replaced" "$OUT" "changed replaced $R/opt/ctrl-exec-scripts/log-review.pl.schema.json"
+cmp -s "$DIR/log-review.pl.schema.json" "$R/opt/ctrl-exec-scripts/log-review.pl.schema.json" && pass "  with ours" || fail "  with ours"
 inst
 expect_has "existing config, second run: .new not rewritten" "$OUT" "done: 0 changed"
 
@@ -777,7 +784,7 @@ mkdir -p "$R/etc/log-review"
 chmod 750 "$R/etc/log-review"
 inst
 expect_eq "existing folder: mode left alone" 750 "$(stat -c %a "$R/etc/log-review")"
-expect_has "existing folder: not created again" "$OUT" "done: 3 changed"
+expect_has "existing folder: not created again" "$OUT" "done: 4 changed"
 expect_has "existing folder that others cannot enter: warned" "$OUT" "must be able to enter it"
 chmod 755 "$R/etc/log-review"
 

@@ -13,7 +13,8 @@
 # and only our own scripts are replaced when they differ. agent.conf is never
 # edited: a missing [profile kvm-host-network] is reported with the snippet
 # to add. The scripts share a library, installed next to them in
-# <script-dir>/kvm-net-lib/.
+# <script-dir>/kvm-net-lib/; each script's schema sidecar
+# (<script>.sh.schema.json, 644) goes beside it.
 #
 # POSIX sh. Test-only environment (the test suite uses these; leave them
 # unset):
@@ -68,22 +69,23 @@ profile_snippet() {
 EOT
 }
 
-# install_file SRC DEST LABEL: copy SRC to DEST (root:root 755) unless it is
-# already the same; DEST's folder exists.
+# install_file SRC DEST LABEL [MODE]: copy SRC to DEST (root:root, MODE 755,
+# or 644 for a file that is read, never run) unless it is already the same;
+# DEST's folder exists.
 install_file() {
-    src="$1" dest="$2" label="$3"
+    src="$1" dest="$2" label="$3" mode="${4:-755}"
     if [ ! -f "$src" ]; then
         fail "$src missing from this copy of the plugin"
         return
     fi
-    if [ -f "$dest" ] && cmp -s "$src" "$dest" && [ -x "$dest" ]; then
+    if [ -f "$dest" ] && cmp -s "$src" "$dest" && { [ "$mode" != 755 ] || [ -x "$dest" ]; }; then
         ok "$label is current"
         return
     fi
     what="installed $label"
     [ -e "$dest" ] && what="replaced $label"
     if [ "$DRY" = 0 ]; then
-        if ! { cp "$src" "$dest.new.$$" && chmod 755 "$dest.new.$$" && own_root "$dest.new.$$" && mv -f "$dest.new.$$" "$dest"; }; then
+        if ! { cp "$src" "$dest.new.$$" && chmod "$mode" "$dest.new.$$" && own_root "$dest.new.$$" && mv -f "$dest.new.$$" "$dest"; }; then
             rm -f "$dest.new.$$"
             fail "could not install $dest"
             return
@@ -166,6 +168,11 @@ done
 install_file "$HERE/$LIBDIR/$LIB" "$SCRIPT_DIR/$LIBDIR/$LIB" "$SCRIPT_DIR_HOST/$LIBDIR/$LIB"
 for s in $SCRIPTS; do
     install_file "$HERE/$s.sh" "$SCRIPT_DIR/$s.sh" "$SCRIPT_DIR_HOST/$s.sh"
+done
+# each script's schema sidecar, where the agent looks for it: the script's
+# path with .schema.json appended (typed discovery, and the argument hook)
+for s in $SCRIPTS; do
+    install_file "$HERE/$s.sh.schema.json" "$SCRIPT_DIR/$s.sh.schema.json" "$SCRIPT_DIR_HOST/$s.sh.schema.json" 644
 done
 
 # 5. scripts.conf: append our entries only where there is none

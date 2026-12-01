@@ -10,7 +10,8 @@
 #
 # Nothing a host already has is overwritten without being asked: an existing
 # scripts.conf entry for one of our names is never changed (only reported),
-# and only our own scripts are replaced when they differ. agent.conf is never
+# and only our own scripts (with their libraries and schema sidecars) are
+# replaced when they differ. agent.conf is never
 # edited: a missing [profile openwrt] is reported with the snippet to add.
 #
 # POSIX sh for busybox ash (bash is not needed). Test-only environment (the
@@ -131,27 +132,37 @@ for s in $SCRIPTS; do
     changed "$what"
 done
 
-for l in $LIBS; do
-    src="$HERE/$l"
-    dest="$SCRIPT_DIR/$l"
+# install_data FILE: a file of ours that is read, never run (a library or a
+# schema sidecar), beside the scripts as root:root 644; replaced when it differs
+install_data() {
+    src="$HERE/$1"
+    dest="$SCRIPT_DIR/$1"
     if [ ! -f "$src" ]; then
         fail "$src missing from this copy of the plugin"
-        continue
+        return
     fi
     if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
-        ok "$SCRIPT_DIR_HOST/$l is current"
-        continue
+        ok "$SCRIPT_DIR_HOST/$1 is current"
+        return
     fi
-    what="installed $SCRIPT_DIR_HOST/$l"
-    [ -e "$dest" ] && what="replaced $SCRIPT_DIR_HOST/$l"
+    what="installed $SCRIPT_DIR_HOST/$1"
+    [ -e "$dest" ] && what="replaced $SCRIPT_DIR_HOST/$1"
     if [ "$DRY" = 0 ]; then
         if ! { cp "$src" "$dest.new.$$" && chmod 644 "$dest.new.$$" && own_root "$dest.new.$$" && mv -f "$dest.new.$$" "$dest"; }; then
             rm -f "$dest.new.$$"
             fail "could not install $dest"
-            continue
+            return
         fi
     fi
     changed "$what"
+}
+for l in $LIBS; do
+    install_data "$l"
+done
+# each script's schema sidecar, where the agent looks for it: the script's
+# path with .schema.json appended (typed discovery, and the argument hook)
+for s in $SCRIPTS; do
+    install_data "$s.sh.schema.json"
 done
 
 # 5. scripts.conf: append our entries only where there is none

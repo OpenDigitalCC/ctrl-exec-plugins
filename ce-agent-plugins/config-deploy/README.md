@@ -87,7 +87,10 @@ anywhere else): otherwise the installer stops with `FAIL`, before changing
 anything, and names the folders allowed.
 
 It installs `agent-config-deploy.pl` into the script directory (root:root
-755; a different copy is replaced, it is this plugin's own file), puts
+755; a different copy is replaced, it is this plugin's own file) with its
+schema sidecar `agent-config-deploy.pl.schema.json` beside it (root:root 644,
+replaced the same way; the agent reads it there for typed discovery and the
+argument hook), puts
 `config-deploy.conf.example` at `/etc/ctrl-exec-agent/config-deploy.conf`
 (root:root, mode 600) when there is none, adds
 `agent-config-deploy = <script-dir>/agent-config-deploy.pl profile=config-deploy input=fields`
@@ -108,6 +111,7 @@ prints the profile to add (see scripts.conf below). It stops with FAIL when
 
 ```bash
 sudo install -o root -g root -m 755 agent-config-deploy.pl /opt/ctrl-exec-scripts/agent-config-deploy.pl
+sudo install -o root -g root -m 644 agent-config-deploy.pl.schema.json /opt/ctrl-exec-scripts/agent-config-deploy.pl.schema.json
 sudo install -o root -g root -m 600 config-deploy.conf.example /etc/ctrl-exec-agent/config-deploy.conf
 ```
 

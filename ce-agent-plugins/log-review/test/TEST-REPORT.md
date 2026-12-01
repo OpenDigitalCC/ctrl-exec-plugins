@@ -1,5 +1,5 @@
 # Test report: log-review (ce-agent-plugins)
-Generated: 2026-10-23T08:34:40Z
+Generated: 2026-12-01T13:14:19Z
 
 ## Contract: usage, the script and the sidecar
 
@@ -261,12 +261,12 @@ Generated: 2026-10-23T08:34:40Z
   PASS  usage: '--check-config' exits 2
   PASS  usage: '--check-config' prints usage on stderr
   PASS  usage: '--check-config' prints nothing on stdout
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf f' exits 2
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf f' prints usage on stderr
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf f' prints nothing on stdout
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf --text' exits 2
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf --text' prints usage on stderr
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf --text' prints nothing on stdout
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf f' exits 2
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf f' prints usage on stderr
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf f' prints nothing on stdout
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf --text' exits 2
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf --text' prints usage on stderr
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf --text' prints nothing on stdout
   PASS  usage: '--text' exits 2
   PASS  usage: '--text' prints usage on stderr
   PASS  usage: '--text' prints nothing on stdout
@@ -282,12 +282,12 @@ Generated: 2026-10-23T08:34:40Z
   PASS  usage: 'f --text --text' exits 2
   PASS  usage: 'f --text --text' prints usage on stderr
   PASS  usage: 'f --text --text' prints nothing on stdout
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf --list' exits 2
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf --list' prints usage on stderr
-  PASS  usage: '--check-config /tmp/log-review-test.m8iFiN/etc/sources.conf --list' prints nothing on stdout
-  PASS  usage: 'f --check-config /tmp/log-review-test.m8iFiN/etc/sources.conf' exits 2
-  PASS  usage: 'f --check-config /tmp/log-review-test.m8iFiN/etc/sources.conf' prints usage on stderr
-  PASS  usage: 'f --check-config /tmp/log-review-test.m8iFiN/etc/sources.conf' prints nothing on stdout
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf --list' exits 2
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf --list' prints usage on stderr
+  PASS  usage: '--check-config /tmp/log-review-test.byhbyq/etc/sources.conf --list' prints nothing on stdout
+  PASS  usage: 'f --check-config /tmp/log-review-test.byhbyq/etc/sources.conf' exits 2
+  PASS  usage: 'f --check-config /tmp/log-review-test.byhbyq/etc/sources.conf' prints usage on stderr
+  PASS  usage: 'f --check-config /tmp/log-review-test.byhbyq/etc/sources.conf' prints nothing on stdout
   PASS  usage: 'f --all' exits 2
   PASS  usage: 'f --all' prints usage on stderr
   PASS  usage: 'f --all' prints nothing on stdout
@@ -429,7 +429,7 @@ Wide character in print at -e line 4, <STDIN> line 1.
   PASS  journalctl fails silently: exit code shown
   PASS  timeout: exit 1
   PASS  timeout: says so
-  PASS  timeout: returned in 1 s
+  PASS  timeout: returned in 2 s
   PASS  timeout: the stub was killed
   PASS  empty answer and a permission warning: exit 1
   PASS  empty answer and a permission warning: journal not readable
@@ -506,10 +506,13 @@ Wide character in print at -e line 4, <STDIN> line 1.
   PASS  script_dirs: a name prefix is not a folder prefix
   PASS  no script_dirs: no script_dirs line
   PASS  fresh install: exit 0
-  PASS  fresh install: reports 4 changes (script, folder, config, scripts.conf)
+  PASS  fresh install: reports 5 changes (script, sidecar, folder, config, scripts.conf)
   PASS  fresh install: script installed 755
   PASS  fresh install: script mode
   PASS  fresh install: script is a copy of ours
+  PASS  fresh install: the schema sidecar beside the script
+  PASS  fresh install: the sidecar is 644
+  PASS  fresh install: no scripts.conf entry for the sidecar
   PASS  fresh install: config is 644
   PASS  fresh install: config folder is 755
   PASS  fresh install: config is the example
@@ -532,6 +535,8 @@ Wide character in print at -e line 4, <STDIN> line 1.
   PASS  existing config: mode fixed and said so
   PASS  existing config: mode is 644
   PASS  different script replaced
+  PASS  a different sidecar is replaced
+  PASS    with ours
   PASS  existing config, second run: .new not rewritten
   PASS  existing folder: mode left alone
   PASS  existing folder: not created again
@@ -563,5 +568,5 @@ Wide character in print at -e line 4, <STDIN> line 1.
   PASS  non-root without --dry-run: FAIL
   PASS  install.sh is shellcheck clean
 
-Results: 522 passed, 0 failed, 0 skipped
+Results: 527 passed, 0 failed, 0 skipped
 VERDICT: PASS

@@ -51,10 +51,11 @@ mode_of() { stat -c %a "$1"; }
 TMPD="$(mktemp -d "${TMPDIR:-/tmp}/config-deploy-install.XXXXXX")" || exit 1
 trap 'rm -rf "$TMPD"' EXIT
 
-# put SRC DEST: install a file of ours as root:root 755 and report it
+# put SRC DEST [MODE]: install a file of ours as root:root MODE (755, or 644
+# for a file that is read, never run) and report it
 put() {
-    local src="$1" dest="$2"
-    if [ -f "$dest" ] && cmp -s "$src" "$dest" && [ "$(mode_of "$dest")" = 755 ]; then
+    local src="$1" dest="$2" mode="${3:-755}"
+    if [ -f "$dest" ] && cmp -s "$src" "$dest" && [ "$(mode_of "$dest")" = "$mode" ]; then
         ok "$dest is current"
         return
     fi
@@ -63,7 +64,7 @@ put() {
     if [ "$DRY" = 0 ]; then
         # create the folder only if missing: an existing one keeps its owner and mode
         [ -d "$(dirname "$dest")" ] || install -d -m 755 "${OWNER[@]}" "$(dirname "$dest")"
-        install -m 755 "${OWNER[@]}" "$src" "$dest"
+        install -m "$mode" "${OWNER[@]}" "$src" "$dest"
     fi
     changed "$what"
 }
@@ -95,6 +96,9 @@ fi
 
 # 2. our script
 put "$HERE/agent-config-deploy.pl" "$SCRIPT_DIR/agent-config-deploy.pl"
+# its schema sidecar, where the agent looks for it: the script's path with
+# .schema.json appended (typed discovery, and the argument hook)
+put "$HERE/agent-config-deploy.pl.schema.json" "$SCRIPT_DIR/agent-config-deploy.pl.schema.json" 644
 
 # 3. the map: never overwritten. The example's validate line names nagios-check.pl
 #    in the default script dir; render it for the dir this install uses.
