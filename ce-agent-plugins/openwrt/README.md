@@ -23,7 +23,7 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-network-show` | the `network`, `dhcp` and `firewall` configs and the live devices and default routes, secrets left out | no |
 | `openwrt-network-add` | add a network (interface, DHCP, zone, forwardings) as one unit, with rollback | yes |
 | `openwrt-network-remove` | remove a network `openwrt-network-add` made, with rollback | yes |
-| `openwrt-network-confirm` | keep (`confirm`), undo (`rollback`) or look at (`status`) a pending network change | yes |
+| `openwrt-network-confirm` | keep (`confirm`), undo (`rollback`) or look at (`status`) a pending change: a network, a port forward or a firewall rule | yes |
 | `openwrt-status` | release, board, uptime, load, memory, free storage, clock and NTP | no |
 | `openwrt-interfaces` | logical interfaces (netifd) and devices (link, MAC, MTU, speed, counters), the WAN lease | no |
 | `openwrt-routes` | IPv4 and IPv6 routes, default routes, the ARP and NDP table | no |
@@ -42,6 +42,8 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-dhcp-static-change` | pin a device to an address (by MAC, or as it holds now), remove a pin | yes |
 | `openwrt-dns-host-list` | the local DNS host records | no |
 | `openwrt-dns-host-change` | add or remove a local DNS host record (IPv4 or IPv6) | yes |
+| `openwrt-port-forward-list` | the port forwards (DNAT) | no |
+| `openwrt-port-forward-change` | add or remove a port forward, with rollback | yes |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -294,13 +296,17 @@ openwrt-dhcp-static-list = /opt/ctrl-exec-scripts/openwrt-dhcp-static-list.sh pr
 openwrt-dhcp-static-change = /opt/ctrl-exec-scripts/openwrt-dhcp-static-change.sh profile=openwrt
 openwrt-dns-host-list = /opt/ctrl-exec-scripts/openwrt-dns-host-list.sh profile=openwrt
 openwrt-dns-host-change = /opt/ctrl-exec-scripts/openwrt-dns-host-change.sh profile=openwrt
+openwrt-port-forward-list = /opt/ctrl-exec-scripts/openwrt-port-forward-list.sh profile=openwrt
+openwrt-port-forward-change = /opt/ctrl-exec-scripts/openwrt-port-forward-change.sh profile=openwrt
 ```
 
 Leave out the lines for the operations a router should not offer. The
 scripts that change nothing are `openwrt-clients`, `openwrt-log`,
 `openwrt-network-show` and the fourteen from `openwrt-status` on: a caller
-allowed only those can read the router and change nothing. A caller
-allowed `openwrt-network-add` or `-remove` must also be allowed
+allowed only those can read the router and change nothing; each
+`*-list` script of 0.3.16 is a read as well. A caller allowed
+`openwrt-network-add`, `-remove`, `openwrt-port-forward-change` or
+`openwrt-firewall-rule-change` must also be allowed
 `openwrt-network-confirm`, or every change it makes rolls back. Each
 script has a schema sidecar (`<script>.sh.schema.json`) giving it typed
 arguments in `/openapi-live.json` and the MCP bridge.
@@ -390,7 +396,11 @@ arguments in `/openapi-live.json` and the MCP bridge.
 `openwrt-network-confirm.sh confirm NAME | rollback NAME | status`
 : `confirm` keeps the pending change to NAME, `rollback` undoes it now,
   `status` says what is pending (ours with the seconds left, another tool's,
-  or nothing). NAME must be the network of the pending change. When rpcd has
+  or nothing). One confirm serves every change made with rollback (rpcd
+  holds one pending apply at a time): a network added or removed, a port
+  forward, a firewall rule. NAME must be the one the pending change is
+  about, as its `APPLIED` line names it; `status` names the kind
+  (`PENDING port-forward-add web: ...`). When rpcd has
   nothing pending any more, `confirm` reads the config: `ROLLED BACK ... too
   late` (exit 1) or `KEPT` (the change is in place although rpcd had no
   rollback pending, for example after an rpcd restart; exit 0, logged). One
@@ -646,9 +656,10 @@ uci set firewall.ce_vlan201_dhcp=rule
 
 ## The change scripts of 0.3.16
 
-DHCP pins (`openwrt-dhcp-static-*`) and DNS host records
-(`openwrt-dns-host-*`) follow the rules of the network scripts, each with a
-list script of its own so a grant can allow reading alone:
+DHCP pins (`openwrt-dhcp-static-*`), DNS host records
+(`openwrt-dns-host-*`) and port forwards (`openwrt-port-forward-*`) follow
+the rules of the network scripts, each with a list script of its own so a
+grant can allow reading alone:
 
 - The caller names what to change; the script owns every `uci` change, and
   there is no generic `uci set`. Arguments are plain tokens.
@@ -673,6 +684,15 @@ off from its dispatcher. A pin or a host record cannot: neither changes an
 address of the router, a route or the firewall, and the dispatcher reaches
 the router by address, never by a local name. So they are applied at once,
 without rollback and without a confirm, and dnsmasq is reloaded.
+
+A port forward can: forwarding the agent's port from the dispatcher's zone
+to an inner host takes the router's own access away. So a forward is
+applied as a network is, with rpcd's rollback: `APPLIED - rollback in N s
+unless confirmed: openwrt-network-confirm confirm NAME`, and the caller
+confirms after checking it can still reach the router. What the plugin
+makes in the firewall config carries no marker option (fw4 warns about
+options it does not know): it is recognised by its exact section name, and
+a remove touches only those sections.
 
 ### DHCP pins
 
@@ -735,6 +755,46 @@ without rollback and without a confirm, and dnsmasq is reloaded.
   "remove a host record"); each removed record is printed with `ours=yes`
   or `ours=no`. None: exit 4.
 
+### Port forwards
+
+`openwrt-port-forward-list.sh list [--json]`
+: Every `firewall` `redirect` section with target DNAT (or none, fw4's
+  default), made by this plugin, LuCI or by hand: name, outer zone (`src`),
+  protocol, outer port, inner address and port (`to=A:P`), inner zone
+  (`dest`), allowed source (`from`), family, `enabled=no` when disabled, and
+  `ours` (the section is `cepf_<NAME>` or `cepf_<NAME>__<N>`). SNAT
+  redirects are no port forwards and are left out. Text: one `forward ...`
+  line per section (list values joined by `,`), `ok: N forwards` last.
+  `--json`: `{"forwards":[{"section","name","ours","src","proto",
+  "src_dport","src_ip","dest","dest_ip","dest_port","family","enabled"}]}`.
+  Exit 0, 2 usage.
+
+`openwrt-port-forward-change.sh add --name NAME --zone ZONE --proto tcp|udp|tcpudp --port P[-P] --to A.B.C.D [--to-port P] [--from SRC[,SRC..]] [--window SECONDS] [--preview]`
+: Forwards the protocol's port P (or a range) arriving from zone ZONE to
+  A.B.C.D, port `--to-port` (default the same; not with a range). `--from`
+  allows only those sources (IPv4 addresses or CIDRs, at most 8); without
+  it any source may use the forward. Makes `firewall.cepf_<NAME>`: `name`,
+  `target DNAT`, `src`, `proto` (`tcp udp` for tcpudp), `src_dport`, `dest`
+  (the zone listing the network that holds A.B.C.D), `dest_ip`,
+  `dest_port`, `family ipv4`, and `src_ip` with `--from`. fw4 takes one
+  `src_ip` per redirect, so each further source gets a section of its own,
+  `cepf_<NAME>__2`, `__3`, ... NAME: `a-z` first, then `a-z 0-9 _`, at most
+  20, no `__` and no `_` at the end. Refused: a NAME that exists made
+  otherwise; a ZONE that does not exist; an inner address in no network of
+  the router, in a network no zone lists, in ZONE itself, or the network,
+  broadcast or router address of its network; an enabled forward from ZONE
+  (any, also by hand) sharing the protocol and a port. The same forward
+  again is `NO CHANGE` (exit 0). IPv4 only: a forward is DNAT; to let an
+  outside host reach an inner IPv6 host, add a firewall rule.
+
+`openwrt-port-forward-change.sh remove --name NAME [--window SECONDS] [--preview]`
+: Deletes the sections `add` made for NAME. A forward made by LuCI or by
+  hand is never removed (refused, exit 3): it could be one the router's own
+  access depends on. No forward of that name: exit 4.
+
+Both apply with rollback; confirm with `openwrt-network-confirm.sh confirm
+NAME` within WINDOW seconds (default 60, 10-600).
+
 ## Examples
 
 ```sh
@@ -782,6 +842,13 @@ ced run router-01 openwrt-dhcp-static-change -- remove --name sw-01
 ced run router-01 openwrt-dns-host-list -- list
 ced run router-01 openwrt-dns-host-change -- add --name nas.lan --address 2001:db8::20
 ced run router-01 openwrt-dns-host-change -- remove --name nas.lan --address 2001:db8::20
+ced run router-01 openwrt-port-forward-list -- list
+ced run router-01 openwrt-port-forward-change -- add --name web --zone wan --proto tcp \
+    --port 443 --to 192.0.2.20 --from 203.0.113.5,198.51.100.0/24 --window 90
+ced ping router-01
+ced run router-01 openwrt-network-confirm -- confirm web
+ced run router-01 openwrt-port-forward-change -- remove --name web
+ced run router-01 openwrt-network-confirm -- confirm web
 ```
 
 `openwrt-status -- show` on a router:

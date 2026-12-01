@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Keep, undo or look at the change openwrt-network-add or -remove applied with rollback. confirm NAME keeps it (run it after checking the router can still be reached); rollback NAME undoes it now; status says what is pending. NAME must be the network of the pending change. One line starting CONFIRMED, KEPT, ROLLED BACK, PENDING or NONE; after confirm or rollback with fw4, a second line starting 'firewall:' (fw4 is reloaded and the chains of zones no longer configured are deleted). Exit 0 done, 1 too late or nothing pending, 2 usage, 3 the pending change is not for NAME or not ours. Needs root.",
+  "description": "Keep, undo or look at the change applied with rollback by openwrt-network-add, openwrt-network-remove, openwrt-port-forward-change or openwrt-firewall-rule-change. confirm NAME keeps it (run it after checking the router can still be reached); rollback NAME undoes it now; status says what is pending. NAME must be the network, port forward or rule of the pending change. One line starting CONFIRMED, KEPT, ROLLED BACK, PENDING or NONE; after confirm or rollback with fw4, a second line starting 'firewall:' (fw4 is reloaded and the chains of zones no longer configured are deleted). Exit 0 done, 1 too late or nothing pending, 2 usage, 3 the pending change is not for NAME or not ours. Needs root.",
   "read_only": false,
   "destructive": true,
   "idempotent": false,
@@ -14,8 +14,8 @@
       },
       "name": {
         "type": "string",
-        "description": "The network of the pending change (for confirm and rollback; not for status).",
-        "pattern": "^[a-z][a-z0-9_]{0,11}$"
+        "description": "The network, port forward or firewall rule of the pending change, as the APPLIED line names it (for confirm and rollback; not for status).",
+        "pattern": "^[a-z][a-z0-9_]{0,19}$"
       }
     },
     "required": ["action"]

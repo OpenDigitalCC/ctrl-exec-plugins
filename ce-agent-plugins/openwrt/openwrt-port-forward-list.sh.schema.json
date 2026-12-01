@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "The port forwards (uci firewall redirect sections with target DNAT, made by this plugin, LuCI or by hand): name, outer zone, protocol, outer port, allowed source, inner zone, address and port, family, enabled, and whether this plugin made it (ours). Text by default (one line per section, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [ "list",
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

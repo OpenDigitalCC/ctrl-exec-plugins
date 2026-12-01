@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -1291,6 +1291,181 @@ echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
 chg_refused "an add while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
 done
 
+# fw_router: chg_router plus firewall sections the firewall changes look at:
+# a forward by hand, one of ours, an SNAT redirect (no port forward), a rule
+# by hand, a rule of ours and a block of ours.
+fw_router() {
+    chg_router
+    cat >> "$D/uci.export.firewall" <<'EOF'
+
+config redirect
+	option name 'byhand'
+	option target 'DNAT'
+	option src 'wan'
+	option proto 'tcp'
+	option src_dport '2222'
+	option dest_ip '192.0.2.10'
+	option dest_port '22'
+
+config redirect 'cepf_dns'
+	option name 'dns'
+	option target 'DNAT'
+	option src 'wan'
+	option proto 'tcp udp'
+	option src_dport '5353'
+	option dest 'lan'
+	option dest_ip '192.0.2.53'
+	option dest_port '53'
+	option family 'ipv4'
+
+config redirect
+	option name 'snat-out'
+	option target 'SNAT'
+	option src 'lan'
+	option dest 'wan'
+	option src_dip '203.0.113.200'
+
+config rule
+	option name 'Allow-agent'
+	option src 'lan'
+	option proto 'tcp'
+	option dest_port '7443'
+	option target 'ACCEPT'
+
+config rule 'cerule_ssh6'
+	option name 'ssh6'
+	option src 'wan'
+	option dest 'lan'
+	list src_ip '2001:db8:5::/48'
+	list dest_ip '2001:db8::20'
+	option proto 'tcp'
+	option dest_port '22'
+	option family 'ipv6'
+	option target 'ACCEPT'
+
+config rule 'ceblock_aabbcc000009'
+	option name 'ce-block aa:bb:cc:00:00:09'
+	option src '*'
+	option dest 'wan'
+	option src_mac 'aa:bb:cc:00:00:09'
+	option proto 'all'
+	option target 'REJECT'
+EOF
+}
+PF="add --name web --zone wan --proto tcp --port 8080 --to 192.0.2.20 --to-port 80"
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-port-forward-list ($SH)"
+fw_router
+run "$SH" openwrt-port-forward-list list
+expect_eq "list: by hand, ours (proto list joined by ,); SNAT left out" "forward byhand src=wan proto=tcp port=2222 to=192.0.2.10:22 section=@redirect[0] ours=no|forward dns src=wan proto=tcp,udp port=5353 to=192.0.2.53:53 dest=lan family=ipv4 section=cepf_dns ours=yes|ok: 2 forwards" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-port-forward-list list --json
+expect_eq "--json" '{"forwards":[{"section":"@redirect[0]","name":"byhand","ours":false,"src":"wan","proto":"tcp","src_dport":"2222","dest_ip":"192.0.2.10","dest_port":"22"},{"section":"cepf_dns","name":"dns","ours":true,"src":"wan","proto":"tcp udp","src_dport":"5353","dest":"lan","dest_ip":"192.0.2.53","dest_port":"53","family":"ipv4"}]}' "$OUT"
+
+heading "openwrt-port-forward-change: arguments ($SH)"
+fw_router
+: > "$STUB_LOG"
+for bad in "--name Web" "--name web_" "--name a__b" "--name abcdefghijabcdefghijk" "--zone w-an" "--zone abcdefghijkl" \
+    "--proto sctp" "--proto all" "--port 0" "--port 65536" "--port 10-5" "--port 5-5" "--port 8080-" "--to 192.0.2" "--to 2001:db8::1" \
+    "--to-port 0" "--from 203.0.113.0/33" "--from 203.0.113.5,203.0.113.5" "--from 203.0.113.5,,203.0.113.6" \
+    "--from 1.0.0.1,1.0.0.2,1.0.0.3,1.0.0.4,1.0.0.5,1.0.0.6,1.0.0.7,1.0.0.8,1.0.0.9" "--from 2001:db8::/48" "--window 9" "--bogus x"; do
+    # shellcheck disable=SC2086  # PF then the bad pair, split into words
+    run "$SH" openwrt-port-forward-change $PF $bad
+    expect_eq "port-forward add $bad refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-port-forward-change add --name web --zone wan --proto tcp --port 8080-8090 --to 192.0.2.20 --to-port 80
+expect_eq "--to-port with a port range refused" 2 "$RC"
+run "$SH" openwrt-port-forward-change add --name web --zone wan --proto tcp --to 192.0.2.20
+expect_eq "add without --port refused" 2 "$RC"
+run "$SH" openwrt-port-forward-change remove --name web --zone wan
+expect_eq "remove with --zone refused" 2 "$RC"
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+
+heading "openwrt-port-forward-change: preview and refusals ($SH)"
+fw_router
+: > "$STUB_LOG"
+# shellcheck disable=SC2086
+run "$SH" openwrt-port-forward-change $PF --from 203.0.113.5,198.51.100.0/24 --preview
+expect_eq "preview exits 10" 10 "$RC"
+expect_eq "preview: one section per source, the inner zone found" "PREVIEW - nothing changed|uci set firewall.cepf_web=redirect|uci set firewall.cepf_web.name='web'|uci set firewall.cepf_web.target='DNAT'|uci set firewall.cepf_web.src='wan'|uci set firewall.cepf_web.proto='tcp'|uci set firewall.cepf_web.src_dport='8080'|uci set firewall.cepf_web.dest='lan'|uci set firewall.cepf_web.dest_ip='192.0.2.20'|uci set firewall.cepf_web.dest_port='80'|uci set firewall.cepf_web.family='ipv4'|uci set firewall.cepf_web.src_ip='203.0.113.5'|uci set firewall.cepf_web__2=redirect|uci set firewall.cepf_web__2.name='web'|uci set firewall.cepf_web__2.target='DNAT'|uci set firewall.cepf_web__2.src='wan'|uci set firewall.cepf_web__2.proto='tcp'|uci set firewall.cepf_web__2.src_dport='8080'|uci set firewall.cepf_web__2.dest='lan'|uci set firewall.cepf_web__2.dest_ip='192.0.2.20'|uci set firewall.cepf_web__2.dest_port='80'|uci set firewall.cepf_web__2.family='ipv4'|uci set firewall.cepf_web__2.src_ip='198.51.100.0/24'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "preview made no ubus call" 0 "$(calls ubus)"
+run "$SH" openwrt-port-forward-change add --name web --zone wan --proto tcpudp --port 8000-8010 --to 192.0.2.20 --preview
+expect_has "a range, tcpudp, no --to-port: inner ports = outer" "$OUT" "uci set firewall.cepf_web.dest_port='8000-8010'"
+expect_has "  proto as fw4 writes it" "$OUT" "uci set firewall.cepf_web.proto='tcp udp'"
+expect_lacks "  no src_ip without --from" "$OUT" "src_ip"
+run "$SH" openwrt-port-forward-change add --name web --zone wan --proto udp --port 2200-2300 --to 192.0.2.20 --preview
+expect_eq "udp over a tcp forward's port: no conflict" 10 "$RC"
+W="--name web --proto tcp --port 8080"
+# shellcheck disable=SC2086
+{
+chg_refused "a zone that does not exist" "zone dmz does not exist" openwrt-port-forward-change add $W --zone dmz --to 192.0.2.20
+chg_refused "an inner address in no network (a live address only)" "203.0.113.9 lies in no network of the router" openwrt-port-forward-change add $W --zone wan --to 203.0.113.9
+chg_refused "the router's own address" "192.0.2.1 is the router address of network lan" openwrt-port-forward-change add $W --zone wan --to 192.0.2.1
+chg_refused "a broadcast address" "192.0.2.255 is the network or broadcast address of network lan" openwrt-port-forward-change add $W --zone wan --to 192.0.2.255
+chg_refused "a network in no zone" "network mgmt (which holds 198.51.100.20) is in no firewall zone" openwrt-port-forward-change add $W --zone wan --to 198.51.100.20
+chg_refused "an inner address in the outer zone" "192.0.2.20 is in zone lan itself (network lan)" openwrt-port-forward-change add $W --zone lan --to 192.0.2.20
+chg_refused "a port a hand-made forward has" "firewall.@redirect[0] (byhand) forwards tcp port 2222 from wan already" openwrt-port-forward-change add --name web --zone wan --proto tcp --port 2200-2300 --to 192.0.2.20
+chg_refused "a port another forward of ours has (tcpudp)" "firewall.cepf_dns (dns) forwards tcp udp port 5353 from wan already" openwrt-port-forward-change add --name web --zone wan --proto udp --port 5353 --to 192.0.2.20
+chg_refused "a forward of that name, made otherwise" "firewall.cepf_dns exists (a port forward named dns, made otherwise)" openwrt-port-forward-change add --name dns --zone wan --proto tcpudp --port 5354 --to 192.0.2.53 --to-port 53
+}
+expect_eq "no change staged for any refusal" 0 "$(staged)"
+: > "$STUB_LOG"
+run "$SH" openwrt-port-forward-change add --name dns --zone wan --proto tcpudp --port 5353 --to 192.0.2.53 --to-port 53
+expect_eq "the same forward again: NO CHANGE, exit 0" 0 "$RC"
+expect_eq "  says so and shows it" "NO CHANGE - port forward dns is there already|uci set firewall.cepf_dns=redirect" "$(head -n 2 <<< "$OUT" | paste -sd '|')"
+expect_eq "  nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
+
+heading "openwrt-port-forward-change: apply, confirm, remove ($SH)"
+fw_router
+: > "$STUB_LOG"
+# shellcheck disable=SC2086
+run "$SH" openwrt-port-forward-change $PF --window 30
+expect_eq "add exits 0" 0 "$RC"
+expect_eq "heading names the confirm" "APPLIED - rollback in 30 s unless confirmed: openwrt-network-confirm confirm web" "$(head -n 1 <<< "$OUT")"
+expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
+expect_has "applied with rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":30'
+expect_eq "state: kind, name, check" "op=port-forward-add|name=web|check=firewall.cepf_web=present" "$(grep -E '^(op|name|check)=' "$R/var/run/openwrt-network.pending" | paste -sd '|')"
+run "$SH" openwrt-network-confirm status
+expect_has "status names it" "$OUT" "PENDING port-forward-add web: rollback in"
+# shellcheck disable=SC2086
+run "$SH" openwrt-port-forward-change add --name web2 --zone wan --proto tcp --port 8081 --to 192.0.2.20
+expect_eq "a second change while it is pending: refused" 3 "$RC"
+expect_has "  naming it" "$ERR" "port-forward-add web is still waiting for its confirm"
+run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
+expect_eq "  so is a change without rollback" 3 "$RC"
+run "$SH" openwrt-network-confirm confirm web
+expect_eq "confirm web" "CONFIRMED port-forward-add web: kept|firewall: reloaded, 0 stale chains deleted" "$(paste -sd '|' <<< "$OUT")"
+# shellcheck disable=SC2086
+run "$SH" openwrt-port-forward-change $PF
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm confirm web
+expect_eq "rpcd's window passed, no cepf_web in the config: too late" "1|ROLLED BACK port-forward-add web: too late, rpcd restored the configs when the window closed" "$RC|$(head -n 1 <<< "$OUT")"
+# shellcheck disable=SC2086
+run "$SH" openwrt-port-forward-change $PF
+rm -f "$D/rpcd.pending"
+printf '\nconfig redirect %s\n\toption name %s\n' "'cepf_web'" "'web'" >> "$D/uci.export.firewall"
+run "$SH" openwrt-network-confirm confirm web
+expect_eq "rpcd lost it, cepf_web in the config: KEPT (the state's check)" "0|KEPT port-forward-add web: rpcd had no rollback pending (restarted?), and the change is in place" "$RC|$(head -n 1 <<< "$OUT")"
+fw_router
+: > "$STUB_LOG"
+run "$SH" openwrt-port-forward-change remove --name dns --preview
+expect_eq "remove preview" "PREVIEW - nothing changed|uci delete firewall.cepf_dns" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-port-forward-change remove --name dns --window 10
+expect_eq "remove applied" "APPLIED - rollback in 10 s unless confirmed: openwrt-network-confirm confirm dns|uci delete firewall.cepf_dns" "$(paste -sd '|' <<< "$OUT")"
+expect_has "  state check: gone" "$(cat "$R/var/run/openwrt-network.pending")" "check=firewall.cepf_dns=absent"
+run "$SH" openwrt-network-confirm rollback dns
+expect_has "rollback dns" "$OUT" "ROLLED BACK port-forward-remove dns"
+chg_refused "remove of a hand-made forward" "the forward named byhand (firewall.@redirect[0]) was not made by openwrt-port-forward-change: not removed" openwrt-port-forward-change remove --name byhand
+run "$SH" openwrt-port-forward-change remove --name nosuch
+expect_eq "remove of no such forward: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no port forward named nosuch"
+fw_router
+touch "$D/fail.apply"
+# shellcheck disable=SC2086
+run "$SH" openwrt-port-forward-change $PF
+expect_eq "an apply failure: exit 1, no state" "1|no" "$RC|$([ -e "$R/var/run/openwrt-network.pending" ] && echo yes || echo no)"
+done
+
 # --- the network changes fail closed ---------------------------------------------
 # An awk that fails (here: one that exits 2 at once) must stop the add and the
 # remove before anything is staged: a check that cannot run is no check.
@@ -2024,6 +2199,11 @@ EOF
     check_render openwrt-dns-host-list '{"json": true}' 0
     check_render openwrt-dns-host-change '{"action": "add", "name": "printer.lan", "address": "2001:db8::30", "preview": true}' 10
     check_render openwrt-dns-host-change '{"action": "remove", "name": "nas", "address": "192.0.2.20", "preview": true}' 10
+    fw_router
+    check_render openwrt-port-forward-list '{"json": true}' 0
+    check_render openwrt-port-forward-change '{"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true}' 10
+    check_render openwrt-port-forward-change '{"action": "remove", "name": "dns", "preview": true}' 10
+    expect_eq "port-forward schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-port-forward-change.sh.schema.json")"
     read_router
     printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' > "$D/nslookup.out"
     printf '%s\n' '3 packets transmitted, 1 packets received, 66% packet loss' > "$D/ping.out"

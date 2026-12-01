@@ -27,8 +27,10 @@ r() {
 }
 snap() { for c in network dhcp firewall; do uci -q export "$c"; done > "/tmp/csnap.$1"; }
 same() { snap now; cmp -s "/tmp/csnap.$1" /tmp/csnap.now && pass "$2" || fail "$2" "configs differ from $1"; }
-# fw4_warns: fw4's warnings about the configuration ("[!] ..." lines)
-fw4_warns() { fw4 print 2>&1 | grep '^\[!\]'; }
+# fw4_warns: fw4's warnings about the configuration ("[!] ..." lines), but
+# for reflection: with no live interfaces here fw4 cannot find the router's
+# inner address and turns reflection off, which a router does not see
+fw4_warns() { fw4 print 2>&1 | grep '^\[!\]' | grep -v 'disabling reflection'; }
 
 # the image's own configs, put back at the end for the tests that follow
 for c in network dhcp firewall; do cp "/etc/config/$c" "/tmp/image.$c"; done
@@ -202,6 +204,49 @@ check "remove again: not found (exit 4)" 4 "$RC"
 check "nothing left staged in /tmp/.uci" "" "$(uci changes)"
 cp /tmp/dhcp.base /etc/config/dhcp
 same base "dns-host: back to the base config"
+
+# --- port-forward (rollback) --------------------------------------------------------
+PF="add --name web --zone wan --proto tcp --port 8080 --to 192.0.2.20 --to-port 80 --from 203.0.113.5,198.51.100.0/24"
+# shellcheck disable=SC2086  # word splitting of $PF is intended
+r openwrt-port-forward-change $PF --preview
+check "port-forward add --preview exits 10" 10 "$RC"
+same base "port-forward --preview changed nothing"
+# shellcheck disable=SC2086
+r openwrt-port-forward-change $PF --window 10
+check "port-forward add exits 0" 0 "$RC"
+check "port-forward heading" "APPLIED - rollback in 10 s unless confirmed: openwrt-network-confirm confirm web" "$(printf '%s\n' "$OUT" | head -n 1)"
+check "committed: the forward and its second source" "DNAT wan 192.0.2.20 80 203.0.113.5 198.51.100.0/24 lan" "$(uci -q get firewall.cepf_web.target) $(uci -q get firewall.cepf_web.src) $(uci -q get firewall.cepf_web.dest_ip) $(uci -q get firewall.cepf_web.dest_port) $(uci -q get firewall.cepf_web.src_ip) $(uci -q get firewall.cepf_web__2.src_ip) $(uci -q get firewall.cepf_web.dest)"
+fw4_warns > /tmp/fw4.now
+cmp -s /tmp/fw4.base /tmp/fw4.now && pass "fw4 has no new warning about our forward" || fail "fw4 has no new warning about our forward" "$(cat /tmp/fw4.now)"
+fwp="$(fw4 print 2>/dev/null)"
+has "fw4 makes the DNAT of the first source" "$fwp" "ip saddr 203.0.113.5 tcp dport 8080 counter dnat 192.0.2.20:80 comment \"!fw4: web\""
+has "fw4 makes the DNAT of the second source" "$fwp" "ip saddr 198.51.100.0/24 tcp dport 8080 counter dnat 192.0.2.20:80 comment \"!fw4: web\""
+r openwrt-network-confirm status
+has "status: the forward is pending" "$OUT" "PENDING port-forward-add web: rollback in"
+r openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50
+check "a pin while the forward is pending: refused" 3 "$RC"
+sleep 13
+same base "port-forward, no confirm: after the window the configs are as before (byte for byte)"
+r openwrt-network-confirm confirm web
+has "a late confirm says rolled back" "$OUT" "ROLLED BACK port-forward-add web: too late"
+# shellcheck disable=SC2086
+r openwrt-port-forward-change $PF --window 10
+r openwrt-network-confirm confirm web
+check "confirm the forward" "CONFIRMED port-forward-add web: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
+snap pf
+sleep 12
+same pf "confirmed: the forward is still there after the window"
+# shellcheck disable=SC2086
+r openwrt-port-forward-change $PF
+check "the same forward again: NO CHANGE" "0 NO CHANGE - port forward web is there already" "$RC $(printf '%s\n' "$OUT" | head -n 1)"
+r openwrt-port-forward-list list --json
+check "port-forward list --json: ours, two sections" "true true" "$(jsonfilter -s "$OUT" -e '@.forwards[@.name="web"].ours' | tr '\n' ' ' | sed 's/ $//')"
+r openwrt-port-forward-change remove --name web --window 10
+check "remove the forward exits 0" 0 "$RC"
+check "  both sections gone" "" "$(uci -q show firewall | grep cepf_web)"
+r openwrt-network-confirm confirm web
+check "confirm the remove" "CONFIRMED port-forward-remove web: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
+same base "port-forward: add then remove, both confirmed: configs as at the start"
 
 # --- end -------------------------------------------------------------------------
 kill "$RPCD" 2> /dev/null
