@@ -1,0 +1,23 @@
+{
+  "version": "1",
+  "description": "Whether this Debian host can run KVM guests, and what kvm-vm treats as the host's own. Prints /dev/kvm, vmx/svm and nested, CPU model, sockets, cores and threads, memory, huge pages, NUMA nodes, the libvirt and QEMU versions, OVMF, the IOMMU and vfio-pci, the storage pool, and the reservations the refusals use: disks in use with their controllers, management interfaces with their PCI functions, the boot VGA and kvm-vm.conf reservations. A missing tool is reported as absent with its Debian package. Changes nothing. Exit 0 ok, 1 failed, 2 usage. Runs as any user.",
+  "read_only": true,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "Print one JSON object instead of the default text."
+      }
+    }
+  },
+  "argv": [
+    "show",
+    {
+      "arg": "json",
+      "flag": "--json"
+    }
+  ]
+}

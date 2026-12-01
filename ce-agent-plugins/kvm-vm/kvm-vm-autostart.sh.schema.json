@@ -1,0 +1,46 @@
+{
+  "version": "1",
+  "description": "Start a guest with the host, or not (virsh autostart). For a guest kvm-vm defined, the record and its marker follow. The value the guest already has is NO CHANGE. Refused: a guest kvm-vm defined whose definition differs from its record. Exit 0 done or no change, 1 failed, 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The libvirt guest (domain) name, such as guest-01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "value": {
+        "type": "string",
+        "enum": [
+          "on",
+          "off"
+        ],
+        "description": "on: start with the host; off: do not."
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Run every check and print the plan; change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "name",
+      "value"
+    ]
+  },
+  "argv": [
+    "set",
+    {
+      "arg": "name"
+    },
+    {
+      "arg": "value"
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}

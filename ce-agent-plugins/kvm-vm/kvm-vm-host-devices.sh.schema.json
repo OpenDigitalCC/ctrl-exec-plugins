@@ -1,0 +1,37 @@
+{
+  "version": "1",
+  "description": "The host's PCI functions (bridges only as group members): address, class, vendor and device ids, name, driver, IOMMU group with its members, reserved with the reason, the guests that have it, and free (yes/no with every reason) by the passthrough rules of kvm-vm-device-change applied to the function alone. Changes nothing. Exit 0 ok, 1 failed, 2 usage. Runs as any user.",
+  "read_only": true,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "Print one JSON object instead of the default text."
+      },
+      "class": {
+        "type": "string",
+        "enum": [
+          "net",
+          "storage",
+          "display",
+          "all"
+        ],
+        "description": "Only this class of function (default all)."
+      }
+    }
+  },
+  "argv": [
+    "list",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "class",
+      "flag": "--class"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "version": "1",
+  "description": "The last lines (1-2000, default 200) of a guest's serial console log, /var/log/libvirt/qemu/<name>-serial0.log; grep keeps only lines containing a fixed string. Control characters other than tab are replaced. Guest output cannot be redacted: the script is installed output=confidential, so its output is never stored and it runs synchronously only. Changes nothing. Exit 0 ok, 1 failed, 2 usage, 3 refused (lines out of range), 4 guest or log not found. Needs root.",
+  "read_only": true,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The libvirt guest (domain) name, such as guest-01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "lines": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000,
+        "description": "How many lines from the end (default 200)."
+      },
+      "grep": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.,:=@+-]{1,64}$",
+        "description": "Keep only lines containing this fixed string (never a pattern)."
+      },
+      "json": {
+        "type": "boolean",
+        "description": "Print one JSON object instead of the default text."
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "argv": [
+    "tail",
+    {
+      "arg": "name"
+    },
+    {
+      "arg": "lines",
+      "flag": "--lines"
+    },
+    {
+      "arg": "grep",
+      "flag": "--grep"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    }
+  ]
+}

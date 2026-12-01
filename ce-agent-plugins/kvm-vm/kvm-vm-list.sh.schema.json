@@ -1,0 +1,44 @@
+{
+  "version": "1",
+  "description": "The libvirt guests of this host (action list: name, state, vCPUs, memory, autostart, managed, record matches/differs/none) or one guest in detail (action status: state and reason, firmware, machine, accel, autostart, managed save, disks, NICs with MAC, bridge, model, MTU, link and boot, PCI devices with IOMMU group, watchdog, console log file and size, record state with the differing lines, the record). Changes nothing. Exit 0 ok, 1 failed, 2 usage, 4 guest not found. Runs as any user (libvirt's read-only socket).",
+  "read_only": true,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "list",
+          "status"
+        ],
+        "description": "list: every guest; status: one guest in detail (needs name)."
+      },
+      "name": {
+        "type": "string",
+        "description": "The guest, for status only.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "json": {
+        "type": "boolean",
+        "description": "Print one JSON object instead of the default text."
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "name"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    }
+  ]
+}

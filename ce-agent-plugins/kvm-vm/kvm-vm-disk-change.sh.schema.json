@@ -1,0 +1,67 @@
+{
+  "version": "1",
+  "description": "Hand a whole host disk, named by its /dev/disk/by-id name, to a guest kvm-vm defined (attach) or take it back (detach; the disk's contents are never touched). The guest must be shut off and match its record; it is defined again from the changed record. attach: the checks of kvm-vm-define; the same disk with the same bus and boot is NO CHANGE, with another bus or boot refused. detach: a disk the guest does not have is exit 4. Exit 0 done or no change, 1 failed, 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "attach",
+          "detach"
+        ],
+        "description": "attach or detach the disk."
+      },
+      "name": {
+        "type": "string",
+        "description": "The libvirt guest (domain) name, such as guest-01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "disk": {
+        "type": "string",
+        "pattern": "^byid:[A-Za-z0-9][A-Za-z0-9._:+@-]{0,200}$",
+        "description": "byid:<name in /dev/disk/by-id>."
+      },
+      "options": {
+        "type": "array",
+        "maxItems": 2,
+        "description": "attach only: bus=virtio|scsi|sata (default virtio) and boot=N.",
+        "items": {
+          "type": "string",
+          "pattern": "^(bus=(virtio|scsi|sata)|boot=[1-9][0-9]?)$"
+        }
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Run every check and print the plan; change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "action",
+      "name",
+      "disk"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "name"
+    },
+    {
+      "arg": "disk"
+    },
+    {
+      "arg": "options",
+      "repeat": true
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}

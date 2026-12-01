@@ -30,6 +30,13 @@ callable from the ctrl-exec control host.
 : Read a Debian KVM host's network and guests, add or remove a VLAN bridge
   (ifupdown), attach or detach a guest NIC (libvirt).
 
+`kvm-vm`
+: Define libvirt KVM guests from checked values (never raw XML), start,
+  shut down, power off, reboot and autostart them, read their serial
+  console, and hand them whole host disks (by `/dev/disk/by-id` name) and
+  PCI devices (whole IOMMU groups) while shut off; the host's own disks and
+  management NICs are recognised and refused. Phase 1 of its design.
+
 `linux-audit`
 : Read-only Linux system audit.
 

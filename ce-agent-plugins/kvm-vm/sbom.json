@@ -1,0 +1,159 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "kvm-vm",
+      "version": "0.1.0",
+      "description": "Define, run and equip libvirt KVM guests on a Debian host through its ctrl-exec agent: host info, guest list and status, console log, PCI devices; define from checked values or a record, power, autostart, whole-disk and PCI passthrough on shut-off guests"
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "name": "kvm-vm-host-info",
+      "version": "0.1.0",
+      "description": "Agent script (bash): whether the host can run guests (KVM, CPU, memory, huge pages, NUMA, libvirt, QEMU, OVMF, IOMMU, vfio-pci, pool) and the reserved disks, interfaces and PCI functions"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-list",
+      "version": "0.1.0",
+      "description": "Agent script (bash): every guest, or one guest in detail, with its record state"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-console-log",
+      "version": "0.1.0",
+      "description": "Agent script (bash): the tail of a guest's serial console log (output=confidential)"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-host-devices",
+      "version": "0.1.0",
+      "description": "Agent script (bash): the host's PCI functions with IOMMU groups and whether each may be passed through"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-define",
+      "version": "0.1.0",
+      "description": "Agent script (bash): defines a guest from checked values or from its record; the domain XML is generated, never taken as input"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-power",
+      "version": "0.1.0",
+      "description": "Agent script (bash): start, shutdown with a time limit, poweroff, reboot"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-autostart",
+      "version": "0.1.0",
+      "description": "Agent script (bash): virsh autostart on or off, the record following"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-disk-change",
+      "version": "0.1.0",
+      "description": "Agent script (bash): attach or detach a whole host disk by its /dev/disk/by-id name on a shut-off guest"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-device-change",
+      "version": "0.1.0",
+      "description": "Agent script (bash): attach or detach PCI functions (whole IOMMU groups) on a shut-off guest"
+    },
+    {
+      "type": "application",
+      "name": "kvm-vm-lib",
+      "version": "0.1.0",
+      "description": "Shared bash library of the kvm-vm scripts (sourced)"
+    },
+    {
+      "type": "library",
+      "name": "bash",
+      "version": "5.2",
+      "description": "GNU Bourne Again shell (4.4 or later)",
+      "purl": "pkg:deb/debian/bash"
+    },
+    {
+      "type": "library",
+      "name": "coreutils",
+      "version": "9.7",
+      "description": "readlink, sha256sum, stat, tail, tr",
+      "purl": "pkg:deb/debian/coreutils"
+    },
+    {
+      "type": "library",
+      "name": "util-linux",
+      "version": "2.41",
+      "description": "flock (the plugin's lock)",
+      "purl": "pkg:deb/debian/util-linux"
+    },
+    {
+      "type": "library",
+      "name": "iproute2",
+      "version": "6.15",
+      "description": "ip -o addr/link/route (management interfaces, MACs in use)",
+      "purl": "pkg:deb/debian/iproute2"
+    },
+    {
+      "type": "library",
+      "name": "gawk",
+      "version": "1:5.2",
+      "description": "awk (any POSIX awk; mawk in a base Debian)",
+      "purl": "pkg:deb/debian/gawk"
+    },
+    {
+      "type": "library",
+      "name": "grep",
+      "version": "3.11",
+      "description": "grep",
+      "purl": "pkg:deb/debian/grep"
+    },
+    {
+      "type": "library",
+      "name": "sed",
+      "version": "4.9",
+      "description": "sed",
+      "purl": "pkg:deb/debian/sed"
+    },
+    {
+      "type": "library",
+      "name": "libvirt-clients",
+      "version": "11.3.0",
+      "description": "virsh",
+      "purl": "pkg:deb/debian/libvirt-clients"
+    },
+    {
+      "type": "library",
+      "name": "libvirt-daemon-system",
+      "version": "11.3.0",
+      "description": "libvirtd / virtqemud (qemu:///system)",
+      "purl": "pkg:deb/debian/libvirt-daemon-system"
+    },
+    {
+      "type": "library",
+      "name": "qemu-system-x86",
+      "version": "1:10.0",
+      "description": "QEMU",
+      "purl": "pkg:deb/debian/qemu-system-x86"
+    },
+    {
+      "type": "library",
+      "name": "ovmf",
+      "version": "2025.02",
+      "description": "UEFI firmware for firmware=uefi guests",
+      "purl": "pkg:deb/debian/ovmf"
+    },
+    {
+      "type": "library",
+      "name": "pciutils",
+      "version": "1:3.13",
+      "description": "lspci -mm for device names (optional)",
+      "purl": "pkg:deb/debian/pciutils"
+    }
+  ]
+}

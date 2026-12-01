@@ -1,0 +1,143 @@
+{
+  "version": "1",
+  "description": "Define a libvirt guest from checked values (action define) or again from its stored record (action from-record, with record_name). The values become the guest's record; the domain XML is generated from it (never taken as input). Devices are self-tagged tokens: disk=byid:ID[,bus=virtio|scsi|sata][,boot=N], nic=BRIDGE,mac=MAC[,model=virtio|e1000e][,mtu=N][,boot=N] (MTU defaults to the bridge's), hostdev=ADDR. The same values again is NO CHANGE; a changed record needs the guest shut off. Refused: a name used by a guest kvm-vm did not define, a guest not shut off, a definition that differs from its record, memory or vCPUs beyond the host, uefi without OVMF, kvm without /dev/kvm, itco on pc, a partition or a disk in use on the host or in another guest, a MAC in use, an MTU above the bridge's, a PCI device that may not be passed through. Exit 0 done or no change, 1 failed, 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "define",
+          "from-record"
+        ],
+        "description": "define: from the values below; from-record: from the stored record of record_name."
+      },
+      "record_name": {
+        "type": "string",
+        "description": "from-record only: the guest whose stored record is defined again.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "name": {
+        "type": "string",
+        "description": "define only: the guest name.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "memory": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 999999999,
+        "description": "define only: memory in MiB."
+      },
+      "vcpus": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9999,
+        "description": "define only: virtual CPUs."
+      },
+      "firmware": {
+        "type": "string",
+        "enum": [
+          "uefi",
+          "bios"
+        ],
+        "description": "define only: UEFI (OVMF, no secure boot) or BIOS (SeaBIOS)."
+      },
+      "machine": {
+        "type": "string",
+        "enum": [
+          "q35",
+          "pc"
+        ],
+        "description": "define only: the machine type (default q35)."
+      },
+      "accel": {
+        "type": "string",
+        "enum": [
+          "kvm",
+          "tcg"
+        ],
+        "description": "define only: kvm (default) or tcg (a test bench without /dev/kvm)."
+      },
+      "autostart": {
+        "type": "string",
+        "enum": [
+          "on",
+          "off"
+        ],
+        "description": "define only: start with the host (default off)."
+      },
+      "watchdog": {
+        "type": "string",
+        "pattern": "^(i6300esb|itco),(reset|poweroff|pause|none)$",
+        "description": "define only: MODEL,ACTION (itco needs q35)."
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Run every check and print the plan; change nothing (exit 10)."
+      },
+      "devices": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "define only: the guest's devices, in order.",
+        "items": {
+          "type": "string",
+          "pattern": "^(disk|nic|hostdev)=[A-Za-z0-9_.,:=@+-]{1,256}$"
+        }
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "record_name"
+    },
+    {
+      "arg": "name",
+      "flag": "--name"
+    },
+    {
+      "arg": "memory",
+      "flag": "--memory"
+    },
+    {
+      "arg": "vcpus",
+      "flag": "--vcpus"
+    },
+    {
+      "arg": "firmware",
+      "flag": "--firmware"
+    },
+    {
+      "arg": "machine",
+      "flag": "--machine"
+    },
+    {
+      "arg": "accel",
+      "flag": "--accel"
+    },
+    {
+      "arg": "autostart",
+      "flag": "--autostart"
+    },
+    {
+      "arg": "watchdog",
+      "flag": "--watchdog"
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    },
+    {
+      "arg": "devices",
+      "repeat": true
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "version": "1",
+  "description": "Pass host PCI functions through to a guest kvm-vm defined (attach) or take them back (detach), as managed hostdevs. The guest must be shut off and match its record. Every function of an IOMMU group is named in one call. Refused: the IOMMU off, vfio-pci not available, a bridge, a reserved function (management interface, controller of a disk in use, boot VGA, reserve_pci), a function in another guest, a group not wholly free. Attach of functions already on the guest is NO CHANGE; detach of one it does not have is exit 4. Exit 0 done or no change, 1 failed, 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "attach",
+          "detach"
+        ],
+        "description": "attach or detach the functions."
+      },
+      "name": {
+        "type": "string",
+        "description": "The libvirt guest (domain) name, such as guest-01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "addresses": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 8,
+        "description": "PCI addresses, 0000:03:00.0 or 03:00.0.",
+        "items": {
+          "type": "string",
+          "pattern": "^([0-9A-Fa-f]{4}:)?[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\\.[0-7]$"
+        }
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Run every check and print the plan; change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "action",
+      "name",
+      "addresses"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "name"
+    },
+    {
+      "arg": "addresses",
+      "repeat": true
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}

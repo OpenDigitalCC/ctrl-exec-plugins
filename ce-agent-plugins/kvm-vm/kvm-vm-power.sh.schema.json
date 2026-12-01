@@ -1,0 +1,57 @@
+{
+  "version": "1",
+  "description": "Start, shut down, power off or reboot a guest. start: virsh start (a guest kvm-vm defined is checked again against the host's reserved disks and devices; running is NO CHANGE). shutdown: ACPI, then waits up to timeout seconds (10-600, default 120); exit 1 when the guest did not stop. poweroff: virsh destroy (shut off is NO CHANGE). reboot: ACPI request, refused unless running. Exit 0 done or no change, 1 failed, 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "start",
+          "shutdown",
+          "poweroff",
+          "reboot"
+        ],
+        "description": "What to do with the guest."
+      },
+      "name": {
+        "type": "string",
+        "description": "The libvirt guest (domain) name, such as guest-01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "timeout": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 600,
+        "description": "shutdown only: seconds to wait for the guest to stop (default 120)."
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Run every check and print the plan; change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "action",
+      "name"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "name"
+    },
+    {
+      "arg": "timeout",
+      "flag": "--timeout"
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}

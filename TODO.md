@@ -106,6 +106,16 @@ linux-sysadmin
   to a service account). The natural high-value pairing with the already-shipped
   read-only audit plugin.
 
+kvm-vm phases 2 and 3
+: The rest of `ce-agent-plugins/kvm-vm/DESIGN.md` after phase 1 (T-127):
+  `kvm-vm-undefine`, `kvm-vm-nic-change` (attach, detach, link, mtu),
+  `vol:` disks with `kvm-vm-volume-list`/`-change` (one `dir` pool, qcow2),
+  `kvm-vm-snapshot-list`/`-change` (internal qcow2 snapshots plus the NVRAM
+  copy), then `kvm-vm-suspend`, `kvm-vm-stats` and `kvm-vm-confinement`; and
+  the `kvm-net-vlan-port-list`/`-change` pair in `kvm-host-network`.
+  Build on: the kvm-vm library (record, checks, `kv_define_values` path) and
+  its stub `virsh` in `test/run.sh`.
+
 ## Web servers
 
 nginx
