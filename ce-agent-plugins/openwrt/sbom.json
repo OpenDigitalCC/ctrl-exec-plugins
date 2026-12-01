@@ -169,6 +169,18 @@
     },
     {
       "type": "application",
+      "name": "openwrt-dns-host-list",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the local DNS host records (dhcp domain sections), as text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dns-host-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add or remove a local DNS host record (IPv4 or IPv6), staged in an rpcd session and applied at once; --preview changes nothing"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"

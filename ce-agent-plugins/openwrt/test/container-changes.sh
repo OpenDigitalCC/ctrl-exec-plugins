@@ -173,6 +173,36 @@ check "remove again: not found (exit 4)" 4 "$RC"
 cp /tmp/dhcp.base /etc/config/dhcp
 same base "dhcp-static: back to the base config"
 
+# --- dns-host -----------------------------------------------------------------------
+r openwrt-dns-host-list list
+check "dns-host list: the hand-made record" "host printer address=192.0.2.30 section=@domain[0] ours=no|ok: 1 records|" "$(printf '%s\n' "$OUT" | tr '\n' '|')"
+r openwrt-dns-host-change add --name nas.lan --address 2001:db8::20 --preview
+check "dns-host add --preview exits 10" 10 "$RC"
+same base "dns-host add --preview changed nothing"
+r openwrt-dns-host-change add --name nas.lan --address 2001:db8::20
+check "dns-host add (IPv6) exits 0" 0 "$RC"
+check "committed: name and address" "nas.lan 2001:db8::20 openwrt-dns-host" "$(uci -q get dhcp.cedns_nas_lan.name) $(uci -q get dhcp.cedns_nas_lan.ip) $(uci -q get dhcp.cedns_nas_lan.ce_managed)"
+r openwrt-dns-host-change add --name nas.lan --address 192.0.2.20
+check "an IPv4 record beside it exits 0" 0 "$RC"
+check "  in the next free section" 192.0.2.20 "$(uci -q get dhcp.cedns_nas_lan_2.ip)"
+r openwrt-dns-host-change add --name nas.lan --address 192.0.2.20
+check "the same again: NO CHANGE" "0 NO CHANGE - nas.lan has address 192.0.2.20 already (section cedns_nas_lan_2)" "$RC $OUT"
+r openwrt-dns-host-change add --name nas.lan --address 192.0.2.21
+check "another IPv4 address for it refused" 3 "$RC"
+r openwrt-dns-host-list list --json
+check "dns-host list --json parses: three records" 3 "$(jsonfilter -s "$OUT" -e '@.records[*].section' | wc -l)"
+r openwrt-dns-host-change remove --name printer
+check "remove the hand-made record exits 0" 0 "$RC"
+check "  it is gone" "" "$(uci -q show dhcp | grep "name='printer'")"
+r openwrt-dns-host-change remove --name nas.lan
+check "remove both of ours exits 0" 0 "$RC"
+check "  both gone" "" "$(uci -q show dhcp | grep cedns_)"
+r openwrt-dns-host-change remove --name nas.lan
+check "remove again: not found (exit 4)" 4 "$RC"
+check "nothing left staged in /tmp/.uci" "" "$(uci changes)"
+cp /tmp/dhcp.base /etc/config/dhcp
+same base "dns-host: back to the base config"
+
 # --- end -------------------------------------------------------------------------
 kill "$RPCD" 2> /dev/null
 for c in network dhcp firewall; do cp "/tmp/image.$c" "/etc/config/$c"; done

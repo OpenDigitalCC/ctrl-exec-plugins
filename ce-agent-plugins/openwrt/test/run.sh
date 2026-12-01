@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -1240,6 +1240,57 @@ expect_eq "a staging failure: exit 1" 1 "$RC"
 expect_has "  says which" "$ERR" "staging change 3"
 done
 
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns-host-list ($SH)"
+chg_router
+run "$SH" openwrt-dns-host-list list
+expect_eq "list: a record by hand, one of ours, the result line" "host nas address=192.0.2.20 section=@domain[0] ours=no|host nas address=2001:db8::20 section=cedns_nas6 ours=yes|ok: 2 records" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-host-list list --json
+expect_eq "--json" '{"records":[{"section":"@domain[0]","name":"nas","address":"192.0.2.20","family":"ipv4","ours":false},{"section":"cedns_nas6","name":"nas","address":"2001:db8::20","family":"ipv6","ours":true}]}' "$OUT"
+run "$SH" openwrt-dns-host-list list extra
+expect_eq "an extra argument refused" 2 "$RC"
+
+heading "openwrt-dns-host-change ($SH)"
+chg_router
+: > "$STUB_LOG"
+for bad in "add --name Nas --address 192.0.2.30" "add --name nas..lan --address 192.0.2.30" "add --name .nas --address 192.0.2.30" \
+    "add --name nas. --address 192.0.2.30" "add --name -nas --address 192.0.2.30" "add --name nas-.lan --address 192.0.2.30" \
+    "add --name na_s --address 192.0.2.30" "add --name a234567890123456789012345678901234567890123456789012345678901234.lan --address 192.0.2.30" \
+    "add --name nas --address 192.0.2.300" "add --name nas --address 2001:db8::/64" "add --name nas --address nas" \
+    "add --name nas" "remove --address 192.0.2.20" "remove --name nas --bogus" "list"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-host-change $bad
+    expect_eq "dns-host '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30 --preview
+expect_eq "add preview" "PREVIEW - nothing changed|uci set dhcp.cedns_printer_lan=domain|uci set dhcp.cedns_printer_lan.name='printer.lan'|uci set dhcp.cedns_printer_lan.ip='192.0.2.30'|uci set dhcp.cedns_printer_lan.ce_managed='openwrt-dns-host'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  exit 10, no ubus call" "10 0" "$RC $(calls ubus)"
+run "$SH" openwrt-dns-host-change add --name nas6 --address 192.0.2.40 --preview
+expect_has "a section name taken: the next free one" "$OUT" "uci set dhcp.cedns_nas6_2=domain"
+run "$SH" openwrt-dns-host-change add --name nas --address 192.0.2.20
+expect_eq "the same record again: NO CHANGE, exit 0" "0|NO CHANGE - nas has address 192.0.2.20 already (section @domain[0])" "$RC|$OUT"
+run "$SH" openwrt-dns-host-change add --name nas --address 2001:DB8::20
+expect_eq "  the same in upper case too" "0|NO CHANGE - nas has address 2001:db8::20 already (section cedns_nas6)" "$RC|$OUT"
+chg_refused "another IPv4 address for the name" "nas has IPv4 address 192.0.2.20 already (dhcp.@domain[0]); remove that first" openwrt-dns-host-change add --name nas --address 192.0.2.21
+chg_refused "another IPv6 address for the name" "nas has IPv6 address 2001:db8::20 already (dhcp.cedns_nas6)" openwrt-dns-host-change add --name nas --address 2001:db8::21
+: > "$STUB_LOG"
+run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
+expect_eq "add: exit 0" 0 "$RC"
+expect_eq "  heading, changes, the record, the reload" "APPLIED - dns-host add printer.lan|uci set dhcp.cedns_printer_lan=domain|uci set dhcp.cedns_printer_lan.name='printer.lan'|uci set dhcp.cedns_printer_lan.ip='192.0.2.30'|uci set dhcp.cedns_printer_lan.ce_managed='openwrt-dns-host'|host printer.lan address=192.0.2.30 section=cedns_printer_lan ours=yes|dnsmasq: reloaded" "$(paste -sd '|' <<< "$OUT")"
+expect_has "  without rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":false'
+expect_eq "  call order" "confirm create grant stage apply destroy" "$(order)"
+run "$SH" openwrt-dns-host-change remove --name nas --preview
+expect_eq "remove both records of a name (one by hand: its real name)" "PREVIEW - nothing changed|uci delete dhcp.cfg040004|uci delete dhcp.cedns_nas6" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-host-change remove --name nas --address 2001:db8::20
+expect_eq "remove one record by address" "APPLIED - dns-host remove nas|uci delete dhcp.cedns_nas6|removed: host nas address=2001:db8::20 section=cedns_nas6 ours=yes|dnsmasq: reloaded" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-host-change remove --name nas --address 192.0.2.99
+expect_eq "remove of no such record: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no host record nas with address 192.0.2.99"
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "an add while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
+done
+
 # --- the network changes fail closed ---------------------------------------------
 # An awk that fails (here: one that exits 2 at once) must stop the add and the
 # remove before anything is staged: a check that cannot run is no check.
@@ -1970,6 +2021,9 @@ EOF
     check_render openwrt-dhcp-static-change '{"action": "pin-current", "mac": "aa:bb:cc:00:00:03", "preview": true}' 10
     check_render openwrt-dhcp-static-change '{"action": "remove", "name": "nas-01", "preview": true}' 10
     check_render openwrt-dhcp-static-change '{"action": "remove", "mac": "aa:bb:cc:00:00:09"}' 4
+    check_render openwrt-dns-host-list '{"json": true}' 0
+    check_render openwrt-dns-host-change '{"action": "add", "name": "printer.lan", "address": "2001:db8::30", "preview": true}' 10
+    check_render openwrt-dns-host-change '{"action": "remove", "name": "nas", "address": "192.0.2.20", "preview": true}' 10
     read_router
     printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' > "$D/nslookup.out"
     printf '%s\n' '3 packets transmitted, 1 packets received, 66% packet loss' > "$D/ping.out"

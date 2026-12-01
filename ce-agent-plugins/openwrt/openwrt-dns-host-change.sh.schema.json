@@ -1,0 +1,37 @@
+{
+  "version": "1",
+  "description": "Add or remove a local DNS host record (dnsmasq answers the name with the address). add: name and address (IPv4 or IPv6). remove: by name, optionally only the record with address; removes any record, also one made by LuCI or by hand. Refused (exit 3, nothing changed) when the name has another address of the same family already, or an apply with rollback is pending. An identical record that exists is 'NO CHANGE' (exit 0). Applied at once without rollback (a host record cannot cut the router off), then dnsmasq is reloaded; prints 'APPLIED - dns-host ...', the uci changes and the resulting or removed records. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (remove), 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "add or remove.",
+        "enum": ["add", "remove"]
+      },
+      "name": {
+        "type": "string",
+        "description": "The DNS name in lower case, such as nas.lan.",
+        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+        "maxLength": 253
+      },
+      "address": {
+        "type": "string",
+        "description": "IPv4 or IPv6 address, such as 192.0.2.20 or 2001:db8::20. Required for add; for remove, only the record with this address.",
+        "pattern": "^[0-9A-Fa-f:.]{2,45}$"
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": ["action", "name"]
+  },
+  "argv": [ { "arg": "action" },
+    { "arg": "name", "flag": "--name" },
+    { "arg": "address", "flag": "--address" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

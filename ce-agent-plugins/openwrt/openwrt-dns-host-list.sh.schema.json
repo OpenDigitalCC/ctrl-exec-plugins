@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "The local DNS host records dnsmasq answers for (uci dhcp domain sections, made by this plugin, LuCI or by hand): name, address, family, and whether this plugin made it (ours). Text by default (one line per record, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [ "list",
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

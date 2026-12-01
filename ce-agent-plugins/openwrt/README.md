@@ -40,6 +40,8 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-packages` | the installed packages, and the upgradable ones when the lists exist | no |
 | `openwrt-dhcp-static-list` | the static DHCP leases (pins), and whether each is held now | no |
 | `openwrt-dhcp-static-change` | pin a device to an address (by MAC, or as it holds now), remove a pin | yes |
+| `openwrt-dns-host-list` | the local DNS host records | no |
+| `openwrt-dns-host-change` | add or remove a local DNS host record (IPv4 or IPv6) | yes |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -290,6 +292,8 @@ openwrt-wifi = /opt/ctrl-exec-scripts/openwrt-wifi.sh profile=openwrt
 openwrt-packages = /opt/ctrl-exec-scripts/openwrt-packages.sh profile=openwrt
 openwrt-dhcp-static-list = /opt/ctrl-exec-scripts/openwrt-dhcp-static-list.sh profile=openwrt
 openwrt-dhcp-static-change = /opt/ctrl-exec-scripts/openwrt-dhcp-static-change.sh profile=openwrt
+openwrt-dns-host-list = /opt/ctrl-exec-scripts/openwrt-dns-host-list.sh profile=openwrt
+openwrt-dns-host-change = /opt/ctrl-exec-scripts/openwrt-dns-host-change.sh profile=openwrt
 ```
 
 Leave out the lines for the operations a router should not offer. The
@@ -642,9 +646,9 @@ uci set firewall.ce_vlan201_dhcp=rule
 
 ## The change scripts of 0.3.16
 
-DHCP pins (`openwrt-dhcp-static-*`) follow the rules of the network
-scripts, with a list script of their own so a grant can allow reading
-alone:
+DHCP pins (`openwrt-dhcp-static-*`) and DNS host records
+(`openwrt-dns-host-*`) follow the rules of the network scripts, each with a
+list script of its own so a grant can allow reading alone:
 
 - The caller names what to change; the script owns every `uci` change, and
   there is no generic `uci set`. Arguments are plain tokens.
@@ -655,8 +659,9 @@ alone:
   one unit, so a change another tool staged in `/tmp/.uci` (and has not
   committed) is neither committed with it nor lost. `APPLIED - ...` heads
   the output, then the uci changes, then the result.
-- Repeating a change is safe: a pin that is there already, identical, is
-  `NO CHANGE - ...` (exit 0); a remove of what is not there is exit 4.
+- Repeating a change is safe: a pin or record that is there already,
+  identical, is `NO CHANGE - ...` (exit 0); a remove of what is not there
+  is exit 4.
 - Exit 0 done, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found,
   10 preview.
 - While an apply with rollback is pending (a network change waiting for its
@@ -664,9 +669,10 @@ alone:
   rollback when another apply runs in its window.
 
 Whether a change uses rollback depends on whether it can cut the router
-off from its dispatcher. A pin cannot: it changes no address of the router
-and no route, so it is applied at once, without rollback and without a
-confirm.
+off from its dispatcher. A pin or a host record cannot: neither changes an
+address of the router, a route or the firewall, and the dispatcher reaches
+the router by address, never by a local name. So they are applied at once,
+without rollback and without a confirm, and dnsmasq is reloaded.
 
 ### DHCP pins
 
@@ -703,6 +709,31 @@ confirm.
   also one made by LuCI or by hand (what the request asked: "remove a
   pin"); the output names the removed pin and says whether it was ours.
   More than one match is refused; none is exit 4.
+
+### DNS host records
+
+`openwrt-dns-host-list.sh list [--json]`
+: Every `dhcp` `domain` section (LuCI's "Hostnames": dnsmasq answers its
+  name with its address), made by this plugin, LuCI or by hand: name,
+  address, family and `ours` (option `ce_managed 'openwrt-dns-host'`). The
+  names of DHCP pins resolve too; `openwrt-dhcp-static-list` lists those.
+  Text: one `host ...` line each, `ok: N records` last. `--json`:
+  `{"records":[{"section","name","address","family","ours"}]}`. Exit 0, 2
+  usage.
+
+`openwrt-dns-host-change.sh add --name NAME --address ADDRESS [--preview]`
+: Adds `dhcp.cedns_<NAME>` (`.` and `-` as `_`; `_2`, `_3` ... when taken):
+  `name`, `ip`, `ce_managed 'openwrt-dns-host'`. NAME is a DNS name in lower
+  case (labels of `a-z 0-9 -`, joined by `.`); ADDRESS is IPv4 or IPv6, so
+  a name can have one of each. Refused when the name has an address of the
+  same family already (remove it first: dnsmasq would answer both). IPv6
+  addresses are compared as written (lower case), not expanded.
+
+`openwrt-dns-host-change.sh remove --name NAME [--address ADDRESS] [--preview]`
+: Removes every record named NAME, or only the one with ADDRESS: any
+  `domain` section, also one made by LuCI or by hand (the request asked for
+  "remove a host record"); each removed record is printed with `ours=yes`
+  or `ours=no`. None: exit 4.
 
 ## Examples
 
@@ -748,6 +779,9 @@ ced run router-01 openwrt-dhcp-static-change -- pin --name sw-01 --mac aa:bb:cc:
     --address 192.0.2.50 --preview
 ced run router-01 openwrt-dhcp-static-change -- pin-current --mac aa:bb:cc:00:00:03
 ced run router-01 openwrt-dhcp-static-change -- remove --name sw-01
+ced run router-01 openwrt-dns-host-list -- list
+ced run router-01 openwrt-dns-host-change -- add --name nas.lan --address 2001:db8::20
+ced run router-01 openwrt-dns-host-change -- remove --name nas.lan --address 2001:db8::20
 ```
 
 `openwrt-status -- show` on a router:
