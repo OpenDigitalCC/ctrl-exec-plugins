@@ -196,13 +196,9 @@ transfer up, not the stream. What identifies the receiver on the stream is its
   receive the archive, and the stream is encrypted.
 - `ce-push-blob` runs on the dispatcher host. It opens its TLS connection to
   the run's `addr` itself, outside the dispatcher's agent identity check, and
-  pins the fingerprint the run returned. It reads the receiver's certificate on
-  a probe connection and then streams on a second connection that it does not
-  check again, so its pin is weaker than the sender's: an attacker on the
-  network path who relays the probe to the real receiver and takes the second
-  connection would receive the archive. Only the sender's single-connection
-  check closes that gap; for a push from the dispatcher host, keep the path to
-  the agent trusted.
+  pins the fingerprint the run returned in the same way as the sender: one
+  connection, the certificate compared after the handshake, the file written
+  to that connection only on a match, nothing sent on a mismatch.
 
 What the pin does not give: the receiver does not authenticate the sender (any
 host that reaches the port first can send an archive; the receiver keeps the

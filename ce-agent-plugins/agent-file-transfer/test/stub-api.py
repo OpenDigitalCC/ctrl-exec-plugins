@@ -19,6 +19,8 @@ reqid only and serves the result from GET /status/<reqid>.
 Environment:
   STUB_ADDR    when set, every per-host result carries "addr": <value>, as a
                0.14.8 dispatcher does (unset: no addr, like an older one)
+  STUB_FAKE_FP when set, agent-file-receive runs nothing and reports this
+               fingerprint (status calls answer pending)
   STUB_SENDER  when set, agent-file-transfer runs this script (the real sender)
                with the request's args instead of the built-in stand-in
   STUB_SOCKET  when set, listen on this unix socket instead of loopback TCP
@@ -43,6 +45,12 @@ def log(line):
 
 
 def run_script(script, args):
+    if script == "agent-file-receive" and os.environ.get("STUB_FAKE_FP"):
+        # a receiver that reports a fingerprint but runs nothing: the
+        # certificate that answers on the port is then somebody else's
+        if "--status" in args:
+            return 0, "pending\n", ""
+        return 0, "fingerprint:%s\nid:deadbeef00000000\n" % os.environ["STUB_FAKE_FP"], ""
     if script == "agent-file-receive":
         p = subprocess.run([RECV] + args, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=60)

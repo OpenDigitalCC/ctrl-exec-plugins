@@ -388,7 +388,7 @@ if [ "$have_all" = 1 ]; then
   mkdir "$W/x1"; tar -xzf "$W/rec.got" -C "$W/x1"
   [ -L "$W/x1/tree/link-out" ] && [ ! -e "$W/x1/tree/other" ] && ! grep -rq "secret $$" "$W/x1" && r=link-kept || r=followed
   ok "sender: a link inside a permitted tree is archived as a link, not followed" link-kept "$r"
-  kill "$RPID" 2>/dev/null; exec 7>&-
+  kill "$RPID" 2>/dev/null
 
   # a single permitted file
   printf '%s\n%s\n' "$W/s/tree" "$W/s/other/secret.txt" > "$W/s/map"
@@ -495,6 +495,22 @@ PY
   ok "sender handed another receiver's fingerprint fails against the real receiver" 1 $?
   ok "the real receiver is still waiting: it was sent nothing" pending "$(status_of "$ID2" "$O")"
   unset AGENT_FILE_TRANSFER_MAP AGENT_FILE_TRANSFER_ALLOW_NONROOT
+
+  # === ce-push-blob pins the receiver on the connection it sends on =========
+  # The receiver reported WRONG; the certificate answering on the port is
+  # rec.crt. A recording server must receive no byte.
+  openssl s_server -cert "$W/rec.crt" -key "$W/rec.key" -accept "127.0.0.1:$RP" -quiet <&7 >"$W/rec2.got" 2>/dev/null & RPID=$!
+  for _ in $(seq 1 50); do ss -tlnH "sport = :$RP" | grep -q . && break; sleep 0.1; done
+  export STUB_FAKE_FP="$WRONG"; start_stub sync; unset STUB_FAKE_FP
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-push-blob" \
+      --host 127.0.0.1 --file "$W/a.tar.gz" --output "$W/pp/x.tar.gz" --port "$RP" --timeout 30 2>&1)"; rc=$?
+  stop_stub
+  ok "ce-push-blob: a receiver with the wrong certificate -> exit 1" 1 "$rc"
+  case "$out" in *"fingerprint mismatch - nothing sent"*) r=named;; *) r="$out";; esac
+  ok "ce-push-blob: the mismatch is named" named "$r"
+  sleep 0.5
+  ok "ce-push-blob: the wrong-certificate receiver was sent 0 bytes" 0 "$(stat -c %s "$W/rec2.got")"
+  kill "$RPID" 2>/dev/null; exec 7>&-
 fi
 
 echo

@@ -262,16 +262,42 @@ echo "==> Sending $SOURCE_FILE to ${AGENT_ADDR}:${TRANSFER_PORT} ..."
 
 FILE_SIZE=$(stat -c '%s' "$SOURCE_FILE")
 
-# Probe fingerprint first
-PROBE_LOG="$TMPDIR_COORD/probe.log"
-# (Send nothing on the probe connection: the receiver would take any byte as
-# the start of the archive.)
-SERVER_FP=$(timeout 10 openssl s_client \
-    -connect "${AGENT_ADDR}:${TRANSFER_PORT}" \
-    -no_ign_eof \
-    2>"$PROBE_LOG" </dev/null \
-    | openssl x509 -fingerprint -sha256 -noout 2>/dev/null \
-    | sed 's/.*Fingerprint=//' | tr -d ':' | tr '[:lower:]' '[:upper:]') || true
+# One connection throughout. s_client prints the peer certificate once the
+# handshake is done and sends the file only from its stdin, so nothing has
+# gone out until this script has compared the fingerprint and writes to it. A
+# mismatch closes the connection having sent no byte. (The receiver would take
+# any byte as the start of the archive, so nothing may be sent before the check.)
+# -no_ign_eof closes the connection at end of input; -nocommands stops s_client
+# treating a line "R" or "Q" in the binary data as a command.
+PROBE_LOG="$TMPDIR_COORD/connection.log"
+coproc SC {
+    exec openssl s_client -connect "${AGENT_ADDR}:${TRANSFER_PORT}" \
+        -showcerts -no_ign_eof -nocommands 2>"$PROBE_LOG"
+}
+# shellcheck disable=SC2153  # SC_PID is set by coproc
+S_PID="$SC_PID"
+# bash closes a coproc's descriptors in subshells; work on duplicates.
+ORIG_OUT="${SC[0]}"
+ORIG_IN="${SC[1]}"
+exec {SC_OUT}<&"$ORIG_OUT" {SC_IN}>&"$ORIG_IN"
+exec {ORIG_OUT}<&- {ORIG_IN}>&-
+trap 'kill "$S_PID" 2>/dev/null || true; cleanup' EXIT
+
+CERT=''
+in_cert=0
+while IFS= read -r -t 15 line <&"$SC_OUT"; do
+    [[ "$line" != "-----BEGIN CERTIFICATE-----" ]] || in_cert=1
+    if (( in_cert )); then
+        CERT+="${line}"$'\n'
+        [[ "$line" == "-----END CERTIFICATE-----" ]] && break
+    fi
+done
+
+SERVER_FP=''
+if [[ "$CERT" == *"-----END CERTIFICATE-----"* ]]; then
+    SERVER_FP=$(printf '%s' "$CERT" | openssl x509 -fingerprint -sha256 -noout 2>/dev/null \
+        | sed 's/.*Fingerprint=//' | tr -d ':' | tr '[:lower:]' '[:upper:]') || true
+fi
 
 if [[ -z "$SERVER_FP" ]]; then
     echo "Error: Could not retrieve agent certificate fingerprint" >&2
@@ -282,20 +308,23 @@ fi
 FP_NORMALISED=$(echo "$FINGERPRINT" | tr -d ':' | tr '[:lower:]' '[:upper:]')
 
 if [[ "$SERVER_FP" != "$FP_NORMALISED" ]]; then
-    echo "Error: Agent cert fingerprint mismatch" >&2
+    echo "Error: Agent cert fingerprint mismatch - nothing sent" >&2
     echo "  Expected: $FP_NORMALISED" >&2
     echo "  Got:      $SERVER_FP" >&2
     exit 1
 fi
 
-# Stream. -no_ign_eof closes the connection at end of file (-quiet alone
-# would leave it open); -nocommands stops s_client treating a line "R" or "Q"
-# in the binary data as a command.
-if ! openssl s_client \
-    -connect "${AGENT_ADDR}:${TRANSFER_PORT}" \
-    -quiet -no_ign_eof -nocommands \
-    2>/dev/null \
-    < "$SOURCE_FILE"; then
+# Keep draining the connection's output so s_client never blocks on it.
+cat <&"$SC_OUT" >/dev/null 2>&1 {SC_IN}>&- &
+DRAIN_PID=$!
+
+# Stream, then close our side so s_client ends the connection.
+rc=0
+cat -- "$SOURCE_FILE" >&"$SC_IN" || rc=$?
+exec {SC_IN}>&-
+wait "$DRAIN_PID" 2>/dev/null || true
+wait "$S_PID" 2>/dev/null || true
+if (( rc != 0 )); then
     echo "Error: Transfer failed" >&2
     exit 1
 fi

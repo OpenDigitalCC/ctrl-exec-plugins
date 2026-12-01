@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-01T10:41:04Z
+Generated: 2026-12-01T10:43:29Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -151,6 +151,9 @@ Generated: 2026-12-01T10:41:04Z
   PASS  ce-collect-blob --api-url with --socket is refused (exit 2)
   PASS  sender handed another receiver's fingerprint fails against the real receiver
   PASS  the real receiver is still waiting: it was sent nothing
+  PASS  ce-push-blob: a receiver with the wrong certificate -> exit 1
+  PASS  ce-push-blob: the mismatch is named
+  PASS  ce-push-blob: the wrong-certificate receiver was sent 0 bytes
 
-Results: 150 passed, 0 failed
+Results: 153 passed, 0 failed
 VERDICT: PASS
