@@ -1,8 +1,14 @@
 #!/bin/sh
 # openwrt-network-confirm - keep, undo or look at the change applied with
 # rollback by openwrt-network-add, openwrt-network-remove,
-# openwrt-port-forward-change or openwrt-firewall-rule-change (one confirm
-# for every kind: rpcd holds one pending apply at a time, whoever made it).
+# openwrt-port-forward-change, openwrt-firewall-rule-change,
+# openwrt-interface-change, openwrt-vpn-change, openwrt-vpn-psk or
+# openwrt-config-restore (one confirm for every kind: rpcd holds one pending
+# apply at a time, whoever made it, and a pending restore refuses the rest).
+#
+# A config restore (NAME config) has a rollback of its own, not rpcd's: the
+# files it replaced are put back by a timer. confirm stops the timer and
+# drops the copies; rollback puts the files back now.
 #
 #   openwrt-network-confirm.sh confirm NAME
 #   openwrt-network-confirm.sh rollback NAME
@@ -14,8 +20,8 @@
 # rollback  undoes the pending change to NAME now.
 # status    what is pending: ours (op, name, seconds left), another tool's
 #           (LuCI), or nothing.
-# NAME must be the network, port forward or rule the pending change is
-# about (the APPLIED line names it), so a confirm meant for one change never
+# NAME must be the network, port forward, rule, interface, WireGuard
+# interface (or config, for a restore) the pending change is about (the APPLIED line names it), so a confirm meant for one change never
 # keeps another.
 #
 # When rpcd has nothing pending any more, confirm says what became of the
@@ -66,6 +72,13 @@ name="${2:-}"
 # file from 0.3.15) network.NAME there after an add, gone after a remove
 in_place() {
     case "$CHECK" in
+        *==*)
+            # one or more config.section.option==value, space-separated (an
+            # empty value: the option is unset)
+            for ck in $CHECK; do
+                [ "$(uci -q get "${ck%%==*}")" = "${ck#*==}" ] || return 1
+            done
+            return 0 ;;
         *=present) uci_has "${CHECK%%.*}" "$(cs="${CHECK#*.}"; echo "${cs%=*}")"; return ;;
         *=absent) ! uci_has "${CHECK%%.*}" "$(cs="${CHECK#*.}"; echo "${cs%=*}")"; return ;;
     esac
@@ -73,6 +86,42 @@ in_place() {
 }
 
 now="$(date +%s)"
+# a config restore: its own timer, not rpcd
+if state_read && [ "$OP" = config-restore ]; then
+    left=$((STARTED + WINDOW - now))
+    if [ "$action" = status ]; then
+        if [ -f "$RESTORE_PREV" ]; then
+            echo "PENDING $OP $NAME_S: rollback in $left s unless confirmed"
+        else
+            echo "NONE pending; the last change ($OP $NAME_S) was rolled back"
+        fi
+        exit 0
+    fi
+    if [ "$NAME_S" != "$name" ]; then
+        echo "refused: the pending change is $OP $NAME_S, not $name" >&2
+        exit 3
+    fi
+    if [ ! -f "$RESTORE_PREV" ]; then
+        rm -f "$STATE"
+        echo "ROLLED BACK $OP $name: the timer restored the files when the window closed"
+        [ "$action" = rollback ]
+        exit $?
+    fi
+    if [ "$action" = confirm ]; then
+        restore_disarm
+        log "$OP $name confirmed"
+        echo "CONFIRMED $OP $name: kept"
+        exit 0
+    fi
+    restore_timer_stop
+    if restore_undo; then
+        log "$OP $name rolled back on request"
+        echo "ROLLED BACK $OP $name: the files are as they were before it"
+        exit 0
+    fi
+    echo "failed: the files could not be put back; the copies are kept in $RESTORE_PREV" >&2
+    exit 1
+fi
 if [ "$action" = status ]; then
     rpcd_pending
     rp=$?
@@ -125,6 +174,11 @@ case "$rc" in
         else
             log "$OP $name rolled back on request"
             echo "ROLLED BACK $OP $name: the configs are as they were before it"
+            # a WireGuard peer change: the live peers follow the config only
+            # when the interface is set up again
+            case "$OP" in
+                vpn-peer-*|vpn-psk*) wg_apply "$name"; echo "$WG_NOTE" ;;
+            esac
         fi
         exit 0 ;;
     "$UBUS_NODATA"|"$UBUS_DENIED")

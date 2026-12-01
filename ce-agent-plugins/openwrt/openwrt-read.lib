@@ -95,6 +95,15 @@ host_ok() {
     [ "${#1}" -le 253 ]
 }
 
+# cidr_any_ok VALUE: an IPv4 or IPv6 address, or one with a prefix length
+# (/0-32, /0-128)
+cidr_any_ok() {
+    case "$1" in
+        */*) { ip4_ok "${1%/*}" && num_ok "${1#*/}" 0 32; } || { ip6_ok "${1%/*}" && num_ok "${1#*/}" 0 128; } ;;
+        *) ip4_ok "$1" || ip6_ok "$1" ;;
+    esac
+}
+
 # target_ok VALUE: an IPv4 or IPv6 address or a host name
 target_ok() { ip4_ok "$1" || ip6_ok "$1" || host_ok "$1"; }
 

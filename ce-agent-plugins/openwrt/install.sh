@@ -36,13 +36,25 @@ while [ $# -gt 0 ]; do
 done
 SCRIPT_DIR="$ROOT$SCRIPT_DIR_HOST"
 AGENT_DIR="$ROOT/etc/ctrl-exec-agent"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot openwrt-vpn-change openwrt-vpn-psk openwrt-interface-config openwrt-interface-change openwrt-config-backup openwrt-config-restore openwrt-package-install openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush"
 # sourced by the scripts from their own folder (644, no scripts.conf entry:
 # they are not run): openwrt-network.lib by the network scripts and some
 # reads, openwrt-read.lib by the reads
 LIBS="openwrt-network.lib openwrt-read.lib"
 PROFILE=openwrt
 CAPS="CAP_NET_ADMIN, CAP_NET_RAW, CAP_SYSLOG"
+
+# entry_opts NAME: the scripts.conf options a script needs beside its
+# profile: confidential input on stdin (input=raw: a secret or an archive
+# that must never be an argument) or confidential output (never stored on
+# the dispatcher)
+entry_opts() {
+    case "$1" in
+        openwrt-vpn-psk|openwrt-config-restore) echo "input=raw" ;;
+        openwrt-config-backup) echo "output=confidential" ;;
+        *) echo "" ;;
+    esac
+}
 
 CHANGED=0 WARNED=0 FAILED=0
 say() { printf '%s %s\n' "$1" "$2"; }
@@ -201,14 +213,22 @@ else
                 *profile=$PROFILE*) ;;
                 *) warn "the scripts.conf entry for $s has no profile=$PROFILE: it runs under the default profile and may lack root" ;;
             esac
+            opts="$(entry_opts "$s")"
+            if [ -n "$opts" ]; then
+                case " $line " in
+                    *" $opts "*) ;;
+                    *) warn "the scripts.conf entry for $s has no $opts: add it (see README), or the script refuses or its output is stored" ;;
+                esac
+            fi
         elif [ -n "$have" ]; then
             warn "scripts.conf has $s = $have, left as is (this install is at $want)"
         else
+            opts="$(entry_opts "$s")"
             if [ "$DRY" = 0 ]; then
                 [ -n "$(tail -c 1 "$SC")" ] && echo >> "$SC"
-                echo "$s = $want profile=$PROFILE" >> "$SC"
+                echo "$s = $want profile=$PROFILE${opts:+ $opts}" >> "$SC"
             fi
-            changed "added $s = $want profile=$PROFILE to scripts.conf"
+            changed "added $s = $want profile=$PROFILE${opts:+ $opts} to scripts.conf"
         fi
     done
 fi

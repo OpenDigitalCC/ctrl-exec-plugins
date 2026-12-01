@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "description": "The MTU, the address and the MAC of one logical interface, as configured (uci network) and as live (the device's MTU, MAC and IPv4 addresses), and whether the dispatcher of this run arrives on it (yes, no, or unknown when it cannot be told). Text by default (key value lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage, 4 no such interface.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "interface": {
+        "type": "string",
+        "description": "The logical interface, such as wan.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}$"
+      }
+    },
+    "required": ["interface"]
+  },
+  "argv": [ "show",
+    { "arg": "interface", "flag": "--interface" },
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

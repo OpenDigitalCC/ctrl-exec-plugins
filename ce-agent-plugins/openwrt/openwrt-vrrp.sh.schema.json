@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "The keepalived (VRRP) state: each vrrp_instance with its interface, configured state, priority and virtual router id, its virtual addresses and which of them this router holds now, and the role read from that (master: holds all; backup: holds none and keepalived runs; partial; stopped). Without keepalived (package keepalived), or with no instance, says so (exit 0). Text by default (one line per instance and per address, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [ "status",
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

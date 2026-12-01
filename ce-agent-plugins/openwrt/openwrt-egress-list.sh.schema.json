@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "The timed egress entries made by openwrt-egress-change (firewall rules ceeg_NAME): name, inner zone, outer zone, host, family, protocol, port, the end (local time and epoch), seconds left, and expired once the end has passed; and each inner zone that forwards to the outer zone anyway. Text by default (one line per entry, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [ "list",
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

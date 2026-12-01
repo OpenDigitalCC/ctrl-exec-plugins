@@ -308,15 +308,34 @@ openwrt-firewall-rule-change = /opt/ctrl-exec-scripts/openwrt-firewall-rule-chan
 openwrt-block-list = /opt/ctrl-exec-scripts/openwrt-block-list.sh profile=openwrt
 openwrt-block-change = /opt/ctrl-exec-scripts/openwrt-block-change.sh profile=openwrt
 openwrt-reboot = /opt/ctrl-exec-scripts/openwrt-reboot.sh profile=openwrt
+openwrt-vpn-change = /opt/ctrl-exec-scripts/openwrt-vpn-change.sh profile=openwrt
+openwrt-vpn-psk = /opt/ctrl-exec-scripts/openwrt-vpn-psk.sh profile=openwrt input=raw
+openwrt-interface-config = /opt/ctrl-exec-scripts/openwrt-interface-config.sh profile=openwrt
+openwrt-interface-change = /opt/ctrl-exec-scripts/openwrt-interface-change.sh profile=openwrt
+openwrt-config-backup = /opt/ctrl-exec-scripts/openwrt-config-backup.sh profile=openwrt output=confidential
+openwrt-config-restore = /opt/ctrl-exec-scripts/openwrt-config-restore.sh profile=openwrt input=raw
+openwrt-package-install = /opt/ctrl-exec-scripts/openwrt-package-install.sh profile=openwrt
+openwrt-egress-list = /opt/ctrl-exec-scripts/openwrt-egress-list.sh profile=openwrt
+openwrt-egress-change = /opt/ctrl-exec-scripts/openwrt-egress-change.sh profile=openwrt
+openwrt-traffic = /opt/ctrl-exec-scripts/openwrt-traffic.sh profile=openwrt
+openwrt-vrrp = /opt/ctrl-exec-scripts/openwrt-vrrp.sh profile=openwrt
+openwrt-conntrack-flush = /opt/ctrl-exec-scripts/openwrt-conntrack-flush.sh profile=openwrt
 ```
+
+`input=raw` (the pre-shared key, the backup to restore) and
+`output=confidential` (the backup) are part of those entries: without
+them the agent refuses to send the input, or the dispatcher stores the
+backup. install.sh warns about an existing entry that lacks them.
 
 Leave out the lines for the operations a router should not offer. The
 scripts that change nothing are `openwrt-clients`, `openwrt-log`,
 `openwrt-network-show` and the fourteen from `openwrt-status` on: a caller
 allowed only those can read the router and change nothing; each
 `*-list` script of 0.3.16 is a read as well. A caller allowed
-`openwrt-network-add`, `-remove`, `openwrt-port-forward-change` or
-`openwrt-firewall-rule-change` must also be allowed
+`openwrt-network-add`, `-remove`, `openwrt-port-forward-change`,
+`openwrt-firewall-rule-change`, `openwrt-interface-change`,
+`openwrt-vpn-change`, `openwrt-vpn-psk` or `openwrt-config-restore` must
+also be allowed
 `openwrt-network-confirm`, or every change it makes rolls back. Each
 script has a schema sidecar (`<script>.sh.schema.json`) giving it typed
 arguments in `/openapi-live.json` and the MCP bridge.
@@ -887,6 +906,167 @@ Both apply with rollback, as port forwards do.
   rollback in memory, so a reboot inside the window would keep the change
   unconfirmed. `--preview` prints `PREVIEW - nothing changed: the router
   would reboot in N s (uptime U s)` and exits 10.
+
+## The scripts of 0.3.17
+
+WireGuard changes (`openwrt-vpn-change`, `openwrt-vpn-psk`; `openwrt-vpn`
+is their read), interface MTU, address and MAC (`openwrt-interface-config`,
+`openwrt-interface-change`), configuration backup and restore
+(`openwrt-config-backup`, `openwrt-config-restore`), installing a
+transferred package file (`openwrt-package-install`; `openwrt-packages`
+is its read), timed egress (`openwrt-egress-list`, `openwrt-egress-change`),
+traffic per client (`openwrt-traffic`), the VRRP state (`openwrt-vrrp`) and
+flushing one address's connection tracking (`openwrt-conntrack-flush`;
+`openwrt-conntrack` is its read). The rules of the 0.3.16 change scripts
+hold (checks first, exit 3 with every reason, `--preview` exit 10, `NO
+CHANGE` on a repeat, exit 4 for what is not there, one rpcd session of the
+script's own).
+
+Two inputs are confidential and never arguments. The pre-shared key of a
+WireGuard peer and a backup to restore arrive on stdin as the run's input:
+their scripts.conf entries say `input=raw` (install.sh writes it), and the
+caller sends the input field (`ced run r1 openwrt-vpn-psk --input-file
+./psk.txt -- set --interface vpn --name laptop`). The key is never printed,
+logged or put on a command line on the router: uci reads it on stdin into
+the rpcd session that applies it. The backup's output holds the router's
+secrets: its entry says `output=confidential`, so the dispatcher hands it
+to the caller and never stores it (it cannot run `--async`).
+
+Where the dispatcher arrives decides the rollback. The run's context
+(stdin under `input=context`, `CTRL_EXEC_CONTEXT` under `input=raw`) names
+the dispatcher's address; the device the router reaches it by (`ip route
+get`) and the interface on that device are the dispatcher's. A run by hand
+carries no context: then it cannot be told, and the scripts act as if the
+change were on the dispatcher's path.
+
+### WireGuard
+
+`openwrt-vpn-change.sh up|down --interface NAME [--window S] [--preview]`
+: Persistent: `down` sets the interface's `disabled 1`, `up` deletes it.
+
+`openwrt-vpn-change.sh peer-add --interface NAME --name PEER --public-key KEY --allowed-ips CIDR[,..] [--endpoint HOST:PORT] [--keepalive S] [--route] [--window S] [--preview]`
+: Makes `network.cewg_PEER` (type `wireguard_NAME`, description PEER). KEY
+  in the standard or the URL-safe base64 alphabet (for callers whose
+  arguments cannot carry `/`). `peer-remove` deletes only `cewg_` peers;
+  `psk-clear` deletes a peer's pre-shared key.
+
+`openwrt-vpn-psk.sh set --interface NAME --name PEER [--window S] [--preview]`
+: The key on stdin (`input=raw`), one line as `wg genpsk` prints it. The
+  same key set already is `NO CHANGE`, compared on the router.
+
+Both are applied with rpcd's rollback (`openwrt-network-confirm confirm
+NAME`) when the dispatcher arrives through that WireGuard interface or that
+cannot be told; otherwise at once (`APPLIED (the dispatcher ... arrives on
+..., not through NAME)`).
+
+netifd's reload compares interface sections only, so a change to a peer
+section leaves the live peers as they were. After a peer change (add,
+remove, pre-shared key) the script sets the interface up again (`ifup`:
+the tunnel drops for a moment) and says so on a `wireguard:` line; so does
+`openwrt-network-confirm rollback NAME`. When rpcd rolls such a change back
+by itself (no confirm in the window), a detached job started with the
+change sets the interface up again just after the window, so the live
+peers follow the restored config.
+
+### Interface MTU, address and MAC
+
+`openwrt-interface-config.sh show --interface NAME [--json]`
+: MTU, address and MAC as configured and live, and `dispatcher_arrives`
+  (yes, no, unknown).
+
+`openwrt-interface-change.sh mtu --interface NAME --mtu N` (68-9000)
+`openwrt-interface-change.sh address --interface NAME --static A.B.C.D/P [--gateway G] | --dhcp`
+`openwrt-interface-change.sh mac --interface NAME --mac MAC | --reset`
+: Each with `[--window S] [--preview]`, each applied with rpcd's rollback
+  and confirmed with `openwrt-network-confirm confirm NAME` (which checks
+  the value in place when rpcd has nothing pending any more). The MAC is
+  set on the interface device's own `config device` section, else on one
+  of ours, `cemac_NAME`; `--reset` goes back to the device's own MAC. An
+  address change takes a static or dhcp interface only and refuses an
+  address that overlaps another network.
+
+The rule for the dispatcher's interface: a change to the interface the
+dispatcher arrives on, or to any interface when that cannot be told, is
+refused (exit 3) unless `--window` is given. The caller states the window
+and must reach the router within it to confirm (at the new address after
+an address change); otherwise the change rolls back.
+
+### Configuration backup and restore
+
+`openwrt-config-backup.sh backup [--json]`
+: The files `sysupgrade -l` lists, as a gzip tar archive in base64 (76
+  characters a line; busybox has no base64, so hexdump and awk encode it),
+  with target, board, release, hostname, sha256 and size. The agent's own
+  identity and state (`/etc/ctrl-exec-agent`, `/var/lib/ctrl-exec-agent`)
+  are left out and named under `left_out`. The list of services disabled at
+  boot that `sysupgrade -b` generates is not carried.
+
+`openwrt-config-restore.sh restore [--window S] [--preview]`
+: The backup, text or JSON form, on stdin (`input=raw`, at most 8 MiB).
+  Refused when the format, target (`DISTRIB_TARGET`) or board
+  (`board_name`) differs from this router's, the archive does not match
+  its sha256, or it holds an absolute path or `..`; the agent's own files
+  are never written. The place for remapping devices between boards is
+  marked in the script; today a backup applies to its own kind of router.
+  rpcd's rollback covers uci configs only, so a restore has its own: the
+  files it replaces are copied to `/var/run`, the files it adds listed, the
+  files put in place (one that exists is written over in place and keeps
+  its owner and mode) and `reload_config` run; a detached
+  timer (default 120 s, 10-600) puts the copies back, deletes the added
+  files and reloads again unless `openwrt-network-confirm confirm config`
+  runs first (`rollback config` undoes it at once). Every other change
+  script refuses while it is pending.
+
+### Packages
+
+`openwrt-package-install.sh install --file NAME [--deps local|feeds] [--preview]`
+: NAME is an `.ipk` file name in the fixed incoming folder
+  `/tmp/ctrl-exec-incoming` (a transfer lands it there, for example
+  `ce-push-blob --output /tmp/ctrl-exec-incoming/NAME`). Dependencies come
+  from installed packages and the package files beside it, followed
+  through; `--deps local` (default) refuses with the list when one is
+  missing, `--deps feeds` leaves the rest to opkg's feed lists. One `opkg
+  install`, applied at once without rollback (a package changes no network
+  configuration). A package for another architecture is refused, the same
+  version installed is `NO CHANGE`. A kernel module package's install
+  script needs `CAP_SYS_MODULE`, which the profile does not grant: add it
+  only on a router that should load modules this way. apk (25.12+) is not
+  supported yet.
+
+### Timed egress
+
+`openwrt-egress-change.sh add-timed --name NAME --zone ZONE --host ADDR[/P] --minutes M [--to-zone ZONE] [--proto tcp|udp|tcpudp|any] [--port P[-P]] [--preview]`
+`openwrt-egress-change.sh remove --name NAME [--preview]`
+`openwrt-egress-list.sh list [--json]`
+: An entry is a firewall rule `ceeg_NAME` from ZONE to the outer zone
+  (default `wan`) for one host, ACCEPT, with fw4's `stop_date`. How expiry
+  runs: in the kernel. fw4 writes the end as an nftables `meta time <=`
+  match, so from that moment the rule matches nothing, with no timer, cron
+  job or process, across firewall reloads and reboots. The end is in the
+  router's local time and needs a set clock (add-timed refuses before 2025).
+  The expired section stays, listed as expired, until the next add-timed or
+  remove deletes every expired entry of ours. A repeat with the same values
+  renews it. Applied at once without rollback (it only accepts forwarded
+  traffic), then the firewall is reloaded. A zone that forwards to the
+  outer zone anyway is noted in the list: its entries open nothing more.
+
+### Traffic, VRRP, connection tracking
+
+`openwrt-traffic.sh clients [--period YYYY-MM-DD] [--limit N] [--json]` and `periods [--json]`
+: From nlbwmon (`nlbw -c json -g mac,ip`), busiest first; without nlbwmon
+  `absent` (`sources.nlbwmon` in JSON, exit 0).
+
+`openwrt-vrrp.sh status [--json]`
+: keepalived's `vrrp_instance` sections with their virtual addresses, which
+  of them the router holds now (`ip addr`), and the role read from that:
+  master (all held), backup (none, keepalived running), partial, stopped.
+  Without keepalived: absent.
+
+`openwrt-conntrack-flush.sh flush-host ADDR [--preview]`
+: `conntrack -D` for ADDR as original and reply source and destination
+  (package `conntrack`; needs `CAP_NET_ADMIN`, in the profile). Refused for
+  an address of the router itself and for the dispatcher's address. No
+  rollback: no configuration changes. `--preview` counts the entries.
 
 ## Examples
 

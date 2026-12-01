@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "description": "Delete the connection tracking entries of one address (source or destination, original or reply side), so its connections are tracked afresh: conntrack -D (package conntrack). Refused (exit 3, nothing changed) for an address of the router itself and for the address the dispatcher of this run comes from. No rollback: no configuration changes. With preview, counts the entries in /proc/net/nf_conntrack, prints 'PREVIEW - nothing changed' and exits 10. Output 'FLUSHED - ADDR: N entries deleted'. Exit 0 done (also 0 entries), 1 failed (no conntrack, or it failed), 2 usage, 3 refused, 10 preview. Needs root and CAP_NET_ADMIN.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "address": {
+        "type": "string",
+        "description": "The IPv4 or IPv6 address whose entries go, such as 192.0.2.20.",
+        "pattern": "^[0-9A-Fa-f:.]{2,45}$"
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Count the entries and delete nothing (exit 10)."
+      }
+    },
+    "required": ["address"]
+  },
+  "argv": [ "flush-host",
+    { "arg": "address" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

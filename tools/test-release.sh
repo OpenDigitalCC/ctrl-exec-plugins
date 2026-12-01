@@ -93,8 +93,9 @@ else
         [ "$(field Architecture)" = all ] && ok "ipk Architecture all" || bad "ipk Architecture is '$(field Architecture)'"
         [ "$(field Depends)" = "busybox, ubus, uci, logd, rpcd" ] && ok "ipk Depends on OpenWrt packages only (rpcd for the network scripts)" || bad "ipk Depends is '$(field Depends)'"
         grep -q 'network' "$ctl" && ok "ipk description names the network scripts" || bad "ipk description does not name the network scripts"
-        grep -q 'Thirty-three' "$ctl" && grep -q 'WireGuard' "$ctl" && ok "ipk description names the read scripts" || bad "ipk description does not name the read scripts"
+        grep -q 'Forty-five' "$ctl" && grep -q 'WireGuard' "$ctl" && ok "ipk description names the read scripts" || bad "ipk description does not name the read scripts"
         grep -q 'port forwards and firewall rules' "$ctl" && grep -q 'DHCP pins' "$ctl" && ok "ipk description names the 0.3.16 change scripts" || bad "ipk description does not name the 0.3.16 change scripts"
+        grep -q 'WireGuard up/down' "$ctl" && grep -q 'configuration backup' "$ctl" && grep -q 'timed egress' "$ctl" && ok "ipk description names the 0.3.17 scripts" || bad "ipk description does not name the 0.3.17 scripts"
         [ -x "$T/ipk/control/postinst" ] && ok "ipk postinst executable" || bad "ipk postinst"
         bad_owner="$(tar -tvzf "$T/ipk/outer/data.tar.gz" | awk '$2 != "0/0"' | head -n 1)"
         [ -z "$bad_owner" ] && ok "ipk data owned 0/0" || bad "ipk data not root-owned: $bad_owner"
@@ -106,7 +107,10 @@ else
             openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages \
             openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change \
             openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list \
-            openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot; do
+            openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot \
+            openwrt-vpn-change openwrt-vpn-psk openwrt-interface-config openwrt-interface-change \
+            openwrt-config-backup openwrt-config-restore openwrt-package-install \
+            openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush; do
             if [ -x "$share/$s.sh" ] && cmp -s "$share/$s.sh" "$REPO/ce-agent-plugins/openwrt/$s.sh"; then
                 ok "ipk carries the tree's $s.sh, executable"
             else

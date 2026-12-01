@@ -109,6 +109,22 @@ mac_ok() {
     return 1
 }
 
+# wg_key_ok VALUE: a WireGuard key (public or pre-shared): 32 bytes in
+# base64, 43 characters and "=", the 43rd one of those that leave the two
+# spare bits zero; the URL-safe alphabet (- and _ for + and /) is taken too
+wg_key_ok() {
+    case "$1" in ''|*[!A-Za-z0-9+/_=-]*) return 1 ;; esac
+    [ "${#1}" -eq 44 ] || return 1
+    case "$1" in *=) ;; *) return 1 ;; esac
+    wk_k="${1%=}"
+    case "$wk_k" in *=*) return 1 ;; esac
+    case "$wk_k" in *[AEIMQUYcgkosw048]) return 0 ;; esac
+    return 1
+}
+
+# wg_key_std VALUE: a key from wg_key_ok in the standard base64 alphabet
+wg_key_std() { printf '%s' "$1" | tr '_-' '/+'; }
+
 # NET_AWK: awk functions for IPv4 arithmetic and the router's networks, put
 # before a program that reads uci_rows of network prefixed "network<TAB>":
 #   ip2n(a) n2ip(n) p2(e) m2p(mask)   address <-> number, 2^e, mask -> prefix
@@ -192,6 +208,7 @@ state_read() {
 #                                                  separated by one space; one
 #                                                  list line per option)
 #   del  <config> <section>
+#   delopt <config> <section> <option>          (one option of a section)
 # The preview prints it and the apply stages exactly it: one source for both.
 
 # plan_print FILE: the plan as the uci commands it amounts to
@@ -200,7 +217,10 @@ plan_print() {
     $1 == "add"  { printf "uci set %s.%s=%s\n", $2, $4, $3 }
     $1 == "set"  { printf "uci set %s.%s.%s=%s%s%s\n", $2, $3, $4, q, $5, q }
     $1 == "list" { k = split($5, it, " "); for (i = 1; i <= k; i++) printf "uci add_list %s.%s.%s=%s%s%s\n", $2, $3, $4, q, it[i], q }
-    $1 == "del"  { printf "uci delete %s.%s\n", $2, $3 }' "$1"
+    $1 == "del"  { printf "uci delete %s.%s\n", $2, $3 }
+    $1 == "delopt" { printf "uci delete %s.%s.%s\n", $2, $3, $4 }' "$1"
+    # a secret staged beside the plan (PLAN_SECRET) is named, never shown
+    [ -z "${PLAN_SECRET:-}" ] || sed -n 's/^set \([^=]*\)=.*/uci set \1=(left out: secret)/p' "$PLAN_SECRET"
 }
 
 # json_list ITEMS: space-separated ITEMS as a JSON array of strings
@@ -247,6 +267,7 @@ stage_plan() {
             set)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"values\":{$(json_str "$d"):$(json_str "$e")}}"; m="set" ;;
             list) msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"values\":{$(json_str "$d"):$(json_list "$e")}}"; m="set" ;;
             del)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c")}"; m=delete ;;
+            delopt) msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"option\":$(json_str "$d")}"; m=delete ;;
             *) FAIL_WHY="plan line $n is not a uci change"; session_drop "$sid"; return 1 ;;
         esac
         if ! out="$(ubus call uci "$m" "$msg" 2>&1)"; then
@@ -255,7 +276,31 @@ stage_plan() {
             return 1
         fi
     done < "$plan"
+    if [ -n "${PLAN_SECRET:-}" ] && ! stage_secret "$sid" "$PLAN_SECRET"; then
+        session_drop "$sid"
+        return 1
+    fi
     SID_NEW="$sid"
+    return 0
+}
+
+# stage_secret SID FILE: stage the uci batch lines of FILE ("set
+# config.section.option='value'") in session SID without the value ever
+# being a command argument: uci reads them on stdin and writes them to the
+# session's own change folder (rpcd's savedir, RPCD_SAVE/uci-SID), which
+# rpcd's apply commits with the rest of the plan. 0 staged; 1 failed with
+# FAIL_WHY set (never naming the value).
+RPCD_SAVE="$ROOT/var/run/rpcd"
+stage_secret() {
+    sd="$RPCD_SAVE/uci-$1"
+    if ! { mkdir -p "$sd" && chmod 700 "$sd"; } 2> /dev/null; then
+        FAIL_WHY="cannot make the session's change folder $sd"
+        return 1
+    fi
+    if ! uci -q -t "$sd" batch < "$2" > /dev/null 2>&1; then
+        FAIL_WHY="staging the secret in the session failed (uci batch)"
+        return 1
+    fi
     return 0
 }
 
@@ -313,6 +358,168 @@ apply_plan() {
     return 0
 }
 
+# --- the dispatcher ----------------------------------------------------------
+
+# disp_detect: where the dispatcher that started this run arrives. The run's
+# context (CTRL_EXEC_CONTEXT under input=raw|fields, else CTX, the stdin
+# context a script read with ctx_read) names its address (peer_ip). Sets
+# DISP_IP (the address), DISP_DEV (the device the router reaches it by, from
+# `ip route get`) and DISP_IFACE (the logical interface on that device).
+# 1 when it cannot be told (no context: the script was run by hand), with
+# all three empty.
+CTX=''
+disp_detect() {
+    DISP_IP='' DISP_DEV='' DISP_IFACE=''
+    dd_c="${CTRL_EXEC_CONTEXT:-$CTX}"
+    DISP_IP="$(printf '%s\n' "$dd_c" | sed -n 's/.*"peer_ip"[[:space:]]*:[[:space:]]*"\([0-9A-Fa-f:.]*\)".*/\1/p' | head -n 1)"
+    DISP_IP="${DISP_IP#::ffff:}"
+    [ -n "$DISP_IP" ] || return 1
+    DISP_DEV="$(ip route get "$DISP_IP" 2> /dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)"
+    [ -n "$DISP_DEV" ] || return 0
+    DISP_IFACE="$(ubus call network.interface dump 2> /dev/null | jflat | awk -F "$TAB" -v dev="$DISP_DEV" '
+        { split($1, p, "/") }
+        p[1] == "interface" && p[3] == "interface" { n[p[2]] = $2 }
+        p[1] == "interface" && (p[3] == "l3_device" || p[3] == "device") && $2 == dev { hit[p[2]] = 1 }
+        END { for (i in hit) if (i in n) { print n[i]; exit } }')"
+    return 0
+}
+
+# ctx_read: CTX = the context JSON on stdin (input=context, the default),
+# at most 64 KiB; nothing when CTRL_EXEC_CONTEXT is set (the input modes put
+# the context there and stdin is the input) or stdin is a terminal
+ctx_read() {
+    [ -z "${CTRL_EXEC_CONTEXT:-}" ] || return 0
+    [ -t 0 ] && return 0
+    CTX="$(head -c 65536 2> /dev/null)"
+}
+
+# --- WireGuard peers ---------------------------------------------------------------
+# netifd's reload (what procd runs on config.change) compares interface
+# sections only: a change to a peer section (wireguard_<iface>) leaves the
+# live interface as it was. The peers are applied by setting the interface
+# up again (ifup: down, then up; the tunnel drops for a moment).
+
+# wg_apply IFACE: set IFACE up again so its peers are the configured ones.
+# Sets WG_NOTE to one line. Never fails: the config change stands.
+wg_apply() {
+    if command -v ifup > /dev/null 2>&1 && ifup "$1" > /dev/null 2>&1; then
+        WG_NOTE="wireguard: $1 set up again, its peers are the configured ones"
+    elif ubus call "network.interface.$1" down > /dev/null 2>&1 && ubus call "network.interface.$1" up > /dev/null 2>&1; then
+        WG_NOTE="wireguard: $1 set up again, its peers are the configured ones"
+    else
+        WG_NOTE="wireguard: setting $1 up again failed; the peers change takes effect at its next ifup"
+    fi
+}
+
+# wg_followup IFACE: after a peer change applied with rollback. rpcd's own
+# rollback (the window passing without a confirm) restores the config and
+# reloads, which again leaves the peers live as they were; so a detached
+# job waits until the window has passed and, when the change was neither
+# confirmed nor rolled back on request (the state file is still this
+# change's) and rpcd has nothing pending, sets IFACE up again.
+wg_followup() {
+    state_read || return 0
+    # shellcheck disable=SC2016  # expanded by the job's own shell, from its arguments
+    wf_job='sleep "$1"; . "$2/openwrt-network.lib"; state_read || exit 0; [ "$STARTED" = "$3" ] && [ "$NAME_S" = "$4" ] || exit 0; rpcd_pending; [ $? = 1 ] || exit 0; wg_apply "$4"; log "$OP $4 was not confirmed: rolled back by rpcd, $4 set up again"'
+    if command -v setsid > /dev/null 2>&1; then
+        setsid sh -c "$wf_job" wg-followup "$((WINDOW + 5))" "$HERE" "$STARTED" "$1" < /dev/null > /dev/null 2>&1 &
+    else
+        (trap '' HUP; exec sh -c "$wf_job" wg-followup "$((WINDOW + 5))" "$HERE" "$STARTED" "$1") < /dev/null > /dev/null 2>&1 &
+    fi
+}
+
+# --- config restore: the pending state ------------------------------------------
+# openwrt-config-restore applies with a rollback of its own (rpcd's covers
+# uci configs only, a backup has more): the files it replaced are kept in
+# RESTORE_PREV, the files it added are listed in RESTORE_NEW, and a detached
+# timer (pid in RESTORE_TIMER) puts them back unless confirmed. The STATE
+# file says op=config-restore, so one confirm script serves both kinds.
+RESTORE_PREV="$ROOT/var/run/openwrt-restore.prev.tar.gz"
+RESTORE_NEW="$ROOT/var/run/openwrt-restore.new"
+RESTORE_TIMER="$ROOT/var/run/openwrt-restore.timer"
+
+# restore_pending: 0 when a config restore waits for its confirm
+restore_pending() {
+    state_read || return 1
+    [ "$OP" = config-restore ] && [ -f "$RESTORE_PREV" ]
+}
+
+# restore_undo: put back what the pending restore replaced, delete what it
+# added, reload what reads the configs, drop the pending state. Used by the
+# timer and by openwrt-network-confirm rollback. 0 undone; 1 failed (the
+# state is kept so it can be tried again).
+restore_undo() {
+    [ -f "$RESTORE_PREV" ] || return 1
+    ru_d="${TMPDIR:-/tmp}/openwrt-restore-undo.$$"
+    rm -rf "$ru_d"
+    mkdir -p "$ru_d" || return 1
+    if ! tar -xzof "$RESTORE_PREV" -C "$ru_d" 2> /dev/null || ! tar -tzf "$RESTORE_PREV" > "$ru_d.list" 2> /dev/null ||
+        ! restore_put "$ru_d" "$ru_d.list"; then
+        rm -rf "$ru_d" "$ru_d.list"
+        return 1
+    fi
+    rm -rf "$ru_d" "$ru_d.list"
+    if [ -f "$RESTORE_NEW" ]; then
+        while IFS= read -r ru_f; do
+            case "$ru_f" in ''|/*|*..*) continue ;; esac
+            rm -f "$ROOT/$ru_f"
+        done < "$RESTORE_NEW"
+    fi
+    restore_reload
+    rm -f "$RESTORE_PREV" "$RESTORE_NEW" "$RESTORE_TIMER" "$STATE"
+    log "config-restore rolled back: the files it replaced are back"
+    return 0
+}
+
+# restore_put DIR LIST: put the files of LIST (relative paths, as unpacked
+# under DIR) in place under ROOT. A file that exists is written over in
+# place (cat), so it keeps its inode, owner and mode (a file the system
+# holds open or mounts, /etc/hosts in a container, stays usable); a new one
+# is copied with the mode it had in the archive. 1 at the first file that
+# cannot be written.
+restore_put() {
+    while IFS= read -r rp_m; do
+        rp_f="${rp_m#./}"
+        case "$rp_f" in ''|*/) continue ;; esac
+        [ -f "$1/$rp_m" ] || continue
+        if [ -f "$ROOT/$rp_f" ]; then
+            cat "$1/$rp_m" > "$ROOT/$rp_f" || return 1
+        else
+            mkdir -p "$ROOT/${rp_f%/*}" && cp -p "$1/$rp_m" "$ROOT/$rp_f" || return 1
+        fi
+    done < "$2"
+    return 0
+}
+
+# restore_reload: services pick up the configs now on disk (procd's
+# reload_config: a reload for each config that changed). Never fails.
+restore_reload() {
+    if command -v reload_config > /dev/null 2>&1; then
+        reload_config > /dev/null 2>&1 || true
+    fi
+}
+
+# restore_timer_stop: stop the pending restore's timer, its sleep too (the
+# timer leads a session of its own under setsid, so its process group);
+# the timer also checks the state before it undoes anything, so a timer
+# left running does no harm
+restore_timer_stop() {
+    [ -f "$RESTORE_TIMER" ] || return 0
+    rt_p="$(cat "$RESTORE_TIMER" 2> /dev/null)"
+    case "$rt_p" in
+        ''|*[!0-9]*) ;;
+        *) kill -TERM "-$rt_p" 2> /dev/null || kill "$rt_p" 2> /dev/null ;;
+    esac
+    rm -f "$RESTORE_TIMER"
+}
+
+# restore_disarm: keep the pending restore (confirm): stop its timer, drop
+# the copies and the state
+restore_disarm() {
+    restore_timer_stop
+    rm -f "$RESTORE_PREV" "$RESTORE_NEW" "$STATE"
+}
+
 # session_drop SID: destroy the session; rpcd deletes its staged changes
 session_drop() {
     ubus call session destroy "{\"ubus_rpc_session\":\"$1\"}" > /dev/null 2>&1 || true
@@ -321,6 +528,10 @@ session_drop() {
 # refuse_if_pending: exit 3 when an apply with rollback is pending, 1 when
 # rpcd cannot be asked
 refuse_if_pending() {
+    if restore_pending; then
+        echo "refused: config-restore is still waiting for its confirm (openwrt-network-confirm status)" >&2
+        exit 3
+    fi
     rpcd_pending
     case "$?" in
         0)

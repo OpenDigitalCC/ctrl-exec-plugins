@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "description": "Put a configuration archive from openwrt-config-backup back on the router. The backup (text or JSON form, whole) is confidential input, never an argument: declare the script input=raw in scripts.conf (install.sh does) and send it as the run's one input field. Refused (exit 3, nothing changed) when the format, the target or the board differs from this router's, or the archive does not match its sha256 or holds an absolute path or '..'. The agent's own identity and state are never written. The files it replaces are copied first and a timer puts them back (and deletes the files it added) after the window unless openwrt-network-confirm confirm config runs first; returns at once with 'APPLIED - rollback in N s unless confirmed' and one line per changed or new file. Every other change script refuses while it is pending. A backup identical to the router is 'NO CHANGE' (exit 0). With preview, lists what would change, prints 'PREVIEW - nothing changed' and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage (also no backup on stdin), 3 refused, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "window": {
+        "type": "integer",
+        "description": "Seconds until the timer puts the files back unless the restore is confirmed. Default 120.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Check the backup and list what would change; change nothing (exit 10)."
+      }
+    }
+  },
+  "argv": [ "restore",
+    { "arg": "window", "flag": "--window" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

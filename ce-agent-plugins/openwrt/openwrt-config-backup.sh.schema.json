@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "The router's configuration archive (the files sysupgrade -b saves: /etc/config, sysupgrade.conf and keep.d files, changed package config files) as base64 with its target, board, release, hostname, sha256 and size, for openwrt-config-restore. The ctrl-exec agent's own identity and state (/etc/ctrl-exec-agent, /var/lib/ctrl-exec-agent) are left out and named so. The archive holds the router's secrets: declare the script output=confidential in scripts.conf (install.sh does) so the dispatcher never stores the output; it is written on the router only to a private temporary folder, removed when the run ends. Text by default (key value lines, the base64 between 'archive' and 'end'); with json one JSON object. Makes no changes. Exit 0 ok, 1 failed, 2 usage. Needs root.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [ "backup",
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

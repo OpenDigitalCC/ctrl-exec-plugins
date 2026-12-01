@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot openwrt-vpn-change openwrt-vpn-psk openwrt-interface-config openwrt-interface-change openwrt-config-backup openwrt-config-restore openwrt-package-install openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -55,6 +55,13 @@ cat > "$B/uci" <<'EOF'
 echo "uci $*" >> "$STUB_LOG"
 [ "$1" = -q ] && shift
 [ "$1" = -X ] && shift
+# -t DIR batch: stage what stdin says in DIR (a secret: logged nowhere)
+if [ "$1" = -t ]; then
+    echo "$2" > "$STUB_DATA/uci.savedir"
+    [ "$3" = batch ] || exit 1
+    cat >> "$STUB_DATA/secret.staged"
+    exit 0
+fi
 case "$1" in
     show)
         [ -f "$STUB_DATA/uci.export.$2" ] || exit 1
@@ -211,6 +218,8 @@ echo "opkg $*" >> "$STUB_LOG"
 case "$1" in
     list-installed) cat "$STUB_DATA/opkg.installed" 2> /dev/null ;;
     list-upgradable) cat "$STUB_DATA/opkg.upgradable" 2> /dev/null ;;
+    print-architecture) printf 'arch all 1\narch noarch 1\narch x86_64 10\n' ;;
+    install) [ -f "$STUB_DATA/opkg.install.fail" ] && { echo " * pkg_run_script: package postinst script returned status 1." >&2; exit 255; }; echo "Installing (stub)" ;;
     *) exit 1 ;;
 esac
 EOF
@@ -2295,6 +2304,10 @@ run "$SH" openwrt-packages list
 expect_eq "packages: unknown subcommand refused" 2 "$RC"
 done
 
+# --- the 0.3.17 scripts (T-122) ----------------------------------------------------
+# shellcheck source=run-0317.sh
+. "$DIR/test/run-0317.sh"
+
 # --- schema sidecars ---------------------------------------------------------
 heading "Schema sidecars"
 if command -v python3 > /dev/null 2>&1; then
@@ -2378,6 +2391,23 @@ EOF
     check_render openwrt-block-list '{}' 0
     check_render openwrt-block-change '{"action": "block", "mac": "aa:bb:cc:00:00:05", "zone": "wan", "preview": true}' 10
     check_render openwrt-block-change '{"action": "lift", "address": "192.0.2.10"}' 4
+    # the 0.3.17 scripts (no stdin: the input scripts stop at usage)
+    check_render openwrt-vpn-change '{"action": "peer-remove", "interface": "nope", "name": "lap"}' 4
+    check_render openwrt-vpn-change '{"action": "peer-add", "interface": "nope", "name": "lap", "public_key": "xTIBA5rboUvnH4ht_djb6e697QjLERt1NAB4mZqp8Dg=", "allowed_ips": "10.99.0.2/32,fd00::2/128", "endpoint": "vpn.example.com:51820", "keepalive": 25, "route": true, "window": 30, "preview": true}' 4
+    check_render openwrt-vpn-psk '{"action": "set", "interface": "wg0", "name": "lap", "window": 30, "preview": true}' 2
+    check_render openwrt-interface-config '{"interface": "nope", "json": true}' 4
+    check_render openwrt-interface-change '{"action": "mtu", "interface": "nope", "mtu": 1450, "window": 30, "preview": true}' 4
+    check_render openwrt-interface-change '{"action": "address", "interface": "nope", "static": "192.0.2.10/24", "gateway": "192.0.2.1", "window": 30}' 4
+    check_render openwrt-interface-change '{"action": "mac", "interface": "nope", "reset": true, "window": 30}' 4
+    check_render openwrt-config-restore '{"window": 30, "preview": true}' 2
+    check_render openwrt-package-install '{"file": "nope_1.0_all.ipk", "deps": "feeds", "preview": true}' 4
+    check_render openwrt-egress-list '{"json": true}' 0
+    check_render openwrt-egress-change '{"action": "remove", "name": "nope", "preview": true}' 4
+    check_render openwrt-egress-change '{"action": "add-timed", "name": "upd", "zone": "nope", "host": "203.0.113.7", "minutes": 30, "to_zone": "wan", "proto": "tcp", "port": "443", "preview": true}' 3
+    check_render openwrt-traffic '{"action": "clients", "period": "2026-11-01", "limit": 5, "json": true}' 0
+    check_render openwrt-traffic '{"action": "periods"}' 0
+    check_render openwrt-vrrp '{"json": true}' 0
+    check_render openwrt-conntrack-flush '{"address": "192.0.2.20"}' 1
     check_render openwrt-reboot '{"delay": 10, "preview": true}' 10
     expect_eq "port-forward schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-port-forward-change.sh.schema.json")"
     read_router
@@ -2419,7 +2449,7 @@ EOF
     expect_eq "kernel-log schema lines bounds = script bounds" "1 1000" "$(bounds openwrt-kernel-log lines)"
     # every script that reports offers json, first among its options
     for s in $SCRIPTS; do
-        case "$s" in openwrt-firewall-reload|openwrt-service-restart|openwrt-network-add|openwrt-network-remove|openwrt-network-confirm|*-change|openwrt-reboot) continue ;; esac
+        case "$s" in openwrt-firewall-reload|openwrt-service-restart|openwrt-network-add|openwrt-network-remove|openwrt-network-confirm|*-change|openwrt-reboot|openwrt-vpn-psk|openwrt-config-restore|openwrt-package-install|openwrt-conntrack-flush) continue ;; esac
         expect_eq "$s schema: json is the first property" json "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]; k=[x for x in p if x not in ("action","name","host","port","address","interface")]; print(k[0] if k else "-")' "$DIR/$s.sh.schema.json")"
     done 2> /dev/null
     expect_eq "add schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-network-add.sh.schema.json")"
@@ -2459,7 +2489,8 @@ for s in $SCRIPTS; do
 done
 expect_lacks "no scripts.conf entry for a sidecar" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "schema.json"
 expect_has "a sidecar install reported" "$OUT" "changed installed /opt/ctrl-exec-scripts/openwrt-dns.sh.schema.json"
-expect_eq "an entry per script appended, each once" "$(wc -w <<< "$SCRIPTS")" "$(grep -c '^openwrt-.* profile=openwrt$' "$I/etc/ctrl-exec-agent/scripts.conf")"
+expect_eq "an entry per script appended, each once" "$(wc -w <<< "$SCRIPTS")" "$(grep -cE '^openwrt-.* profile=openwrt( input=raw| output=confidential)?$' "$I/etc/ctrl-exec-agent/scripts.conf")"
+expect_eq "the psk script takes confidential input" 1 "$(grep -c '^openwrt-vpn-psk = /opt/ctrl-exec-scripts/openwrt-vpn-psk.sh profile=openwrt input=raw$' "$I/etc/ctrl-exec-agent/scripts.conf")"
 expect_eq "the scripts install.sh installs are the ones tested" "$SCRIPTS" "$(sed -n 's/^SCRIPTS="\(.*\)"$/\1/p' "$DIR/install.sh")"
 [ -f "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && cmp -s "$DIR/openwrt-read.lib" "$I/opt/ctrl-exec-scripts/openwrt-read.lib" && pass "openwrt-read.lib installed beside the scripts, not executable" || fail "openwrt-read.lib installed beside the scripts, not executable"
 [ -f "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && cmp -s "$DIR/openwrt-network.lib" "$I/opt/ctrl-exec-scripts/openwrt-network.lib" && pass "openwrt-network.lib installed beside the scripts, not executable" || fail "openwrt-network.lib installed beside the scripts, not executable"

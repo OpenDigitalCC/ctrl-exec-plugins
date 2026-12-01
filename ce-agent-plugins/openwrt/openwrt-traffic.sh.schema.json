@@ -1,0 +1,41 @@
+{
+  "version": "1",
+  "description": "Traffic per client from nlbwmon where it is installed: clients gives per MAC and address the connections, bytes and packets received and sent over the current accounting period or the one starting on period, busiest first; periods lists the periods nlbwmon holds. Without nlbwmon (package nlbwmon) the answer is sources.nlbwmon absent, exit 0. Text by default (one line each, a result line last); with json one JSON object. Makes no changes. Exit 0 ok (also absent), 1 nlbw failed, 2 usage. Needs root.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "action": {
+        "type": "string",
+        "description": "clients or periods.",
+        "enum": ["clients", "periods"]
+      },
+      "period": {
+        "type": "string",
+        "description": "The start date of a period, as periods lists it (clients). Default: the current period.",
+        "pattern": "^[12][0-9]{3}-[01][0-9]-[0-3][0-9]$"
+      },
+      "limit": {
+        "type": "integer",
+        "description": "At most this many clients (clients). Default 100.",
+        "minimum": 1,
+        "maximum": 1000
+      }
+    },
+    "required": ["action"]
+  },
+  "argv": [ { "arg": "action" },
+    { "arg": "period", "flag": "--period" },
+    { "arg": "limit", "flag": "--limit" },
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

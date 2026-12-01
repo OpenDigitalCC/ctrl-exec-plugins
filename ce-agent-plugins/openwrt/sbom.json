@@ -223,6 +223,78 @@
     },
     {
       "type": "application",
+      "name": "openwrt-vpn-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): WireGuard interface up/down and peers add/remove, pre-shared key clear; rpcd rollback when the dispatcher arrives through the interface"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-vpn-psk",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): set a peer's pre-shared key from confidential input (input=raw), staged on stdin, never an argument or printed"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-interface-config",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): an interface's MTU, address and MAC, configured and live, and whether the dispatcher arrives on it"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-interface-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): set an interface's MTU, address (static or DHCP) or device MAC with rpcd rollback and confirm"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-config-backup",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the configuration archive (sysupgrade -l files, the agent's own left out) in base64, output=confidential"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-config-restore",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): restore a backup from confidential input (input=raw), same target and board only, with a rollback timer of its own"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-package-install",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): install one transferred .ipk from the incoming folder with its dependencies offline or from the feeds"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-egress-list",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the timed egress entries, their end and whether expired"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-egress-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add or remove a timed egress entry: a firewall rule with fw4's stop_date (a kernel time match)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-traffic",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): traffic per client and the accounting periods from nlbwmon, absent without it"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-vrrp",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): keepalived VRRP instances, their virtual addresses held, the role read from them"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-conntrack-flush",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): delete one address's connection tracking entries (conntrack -D), the router's and the dispatcher's own refused"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"

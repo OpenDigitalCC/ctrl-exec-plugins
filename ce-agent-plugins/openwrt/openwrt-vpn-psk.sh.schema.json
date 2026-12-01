@@ -1,0 +1,44 @@
+{
+  "version": "1",
+  "description": "Set the pre-shared key of a WireGuard peer this plugin made (openwrt-vpn-change peer-add). The key is confidential input, never an argument: the script is declared input=raw in scripts.conf and reads the key (one line, as wg genpsk prints it) on stdin; it is never printed, logged or put on a command line on the router, and the output names it as left out. The same key already set is 'NO CHANGE' (exit 0). Refused (exit 3) when the interface is not WireGuard, the peer was not made by this plugin, or an apply with rollback is pending. Applied as openwrt-vpn-change applies: with rollback (confirm with openwrt-network-confirm confirm INTERFACE) when the dispatcher arrives through the interface or that cannot be told, else at once. With preview, exits 10 after the checks. Exit 0 applied or no change, 1 failed (nothing changed), 2 usage (also no key or not a key on stdin), 3 refused, 4 not found, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "set.",
+        "enum": ["set"]
+      },
+      "interface": {
+        "type": "string",
+        "description": "The WireGuard interface, such as vpn.",
+        "pattern": "^[a-z][a-z0-9_]{0,19}$"
+      },
+      "name": {
+        "type": "string",
+        "description": "Name of the peer, as given to openwrt-vpn-change peer-add.",
+        "pattern": "^[a-z](_?[a-z0-9])*$",
+        "maxLength": 20
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed, when it is applied with rollback. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Check the key and the peer and change nothing (exit 10)."
+      }
+    },
+    "required": ["action", "interface", "name"]
+  },
+  "argv": [ { "arg": "action" },
+    { "arg": "interface", "flag": "--interface" },
+    { "arg": "name", "flag": "--name" },
+    { "arg": "window", "flag": "--window" },
+    { "arg": "preview", "flag": "--preview" } ]
+}
