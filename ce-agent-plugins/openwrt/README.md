@@ -147,17 +147,20 @@ The plugins release ships an OpenWrt package of this plugin alone:
 | Release | Package manager | File |
 |---|---|---|
 | OpenWrt 24.10 and earlier | opkg | `ctrl-exec-plugin-openwrt_<version>_all.ipk` |
+| OpenWrt 25.12 and later | apk (apk-tools 3) | `ctrl-exec-plugin-openwrt_<version>_all.apk` |
 
-It is architecture independent (`all`), so the same file serves every target.
-Install the ctrl-exec agent first: from core 0.14.10 on, it comes as an
-OpenWrt package too (`ctrl-exec-agent_<version>_x86_64.ipk`, see the core
-`INSTALL.md`, "OpenWrt package"); an older router may have it from the
-tarball.
+Both hold the same files. They are architecture independent (`all`; the
+`.apk` says `noarch`), so the same file serves every target. Install the
+ctrl-exec agent first: from core 0.14.10 on, it comes as an OpenWrt package
+too (`ctrl-exec-agent_<version>_x86_64.ipk`, and from core 0.14.15
+`ctrl-exec-agent_<version>_x86_64.apk` for 25.12; see the core `INSTALL.md`,
+"OpenWrt package"); an older router may have it from the tarball.
 
 Before either package:
 
-- Run `opkg update` (or, in LuCI, System - Software - "Update lists...")
-  first, so opkg can fetch the agent's dependencies from the release's feeds.
+- Run `opkg update` (or, in LuCI, System - Software - "Update lists...";
+  on 25.12, `apk update`) first, so the package manager can fetch the agent's
+  dependencies from the release's feeds.
 - Have about 25 MB free on the root filesystem for the agent and its Perl
   dependencies (`df -h /overlay` or `df -h /`); this plugin itself is small.
 - On a VM made from the stock x86/64 image the root partition is small:
@@ -176,15 +179,32 @@ sha256sum -c ctrl-exec-plugin-openwrt_0.3.15_all.ipk.sha256
 opkg install ./ctrl-exec-plugin-openwrt_0.3.15_all.ipk
 ```
 
+On OpenWrt 25.12 and later, copy the `.apk` and its `.sha256` the same way,
+then:
+
+```sh
+cd /tmp
+sha256sum -c ctrl-exec-plugin-openwrt_<version>_all.apk.sha256
+apk add --allow-untrusted ./ctrl-exec-plugin-openwrt_<version>_all.apk
+```
+
+The package is not signed with a key the router trusts, so apk refuses it
+(`UNTRUSTED signature`) without `--allow-untrusted`; the `.sha256` check is
+what vouches for the file. `apk del ctrl-exec-plugin-openwrt` removes it.
+
 The package only stages this folder, read-only, in
 `/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt/`; nothing is active
-until `install.sh` runs. It does not declare `Depends: ctrl-exec-agent`: an
-agent installed from the tarball has no opkg package, and opkg would then
-refuse the plugin. `install.sh` checks for the agent instead (its
-`scripts.conf`). Without the package, copy this folder to the router.
+until `install.sh` runs. It does not declare a dependency on the
+`ctrl-exec-agent` package: an agent installed from the tarball has no
+package, and the package manager would then refuse the plugin. `install.sh`
+checks for the agent instead (its `scripts.conf`). Without the package, copy
+this folder to the router.
 
-An `.apk` for OpenWrt 25.12 and later (apk-tools 3) is planned; see "Adding a
-variant" below.
+A router moved from 24.10 to 25.12 by a sysupgrade that keeps its settings
+keeps the installed scripts in `/opt/ctrl-exec-scripts` and their
+`scripts.conf` entries (the agent package lists both for sysupgrade), but not
+the opkg packages: install the agent's `.apk` (core `INSTALL.md`, "Upgrading
+a router from OpenWrt 24.10 to 25.12") and then this `.apk`.
 
 ### install.sh
 
@@ -1211,7 +1231,7 @@ A variant is an OpenWrt release, target and package format:
 
 1. Add a line to `VARIANTS` in `test/container.sh`: name, image
    (`openwrt/rootfs:<target>-<release>`), package format.
-2. If the format is new (for example `apk` for 25.12+), add a builder
+2. If the format is new, add a builder
    `build_openwrt_<fmt>` to `make-release.sh` (contract in its "OPENWRT
    PACKAGES" section), list it in `OPENWRT_FORMATS` and `OPENWRT_GLOBS`, and
    give `test/container.sh` its install and remove commands.
@@ -1236,7 +1256,17 @@ a new target needs no code change.
   file or a remote syslog server is not read.
 - `openwrt-service-restart` cannot report the result of an action that cuts
   the agent's own connection (`network`, the agent itself).
-- The `.apk` package for OpenWrt 25.12+ is not built yet.
+- On OpenWrt 25.12 the `.apk` installs, stages the plugin and removes
+  cleanly (checked in an OpenWrt 25.12.6 x86/64 container, where 501 of the 515
+  container checks pass), but the scripts are not yet tested there as a
+  variant. That run found: `openwrt-packages` reports `manager` `apk` and
+  `upgradable` `unsupported`, and `openwrt-package-install` refuses (both as
+  documented above); `openwrt-vpn-psk set` with a rollback window failed
+  because rpcd's `uci apply` gave no response in the container; and the
+  checks that expect 24.10's release string and busybox version.
+- The `.apk` for OpenWrt 25.12+ is built only where docker and its builder
+  image (`alpine:3.24`, apk-tools 3) are present; without them
+  `make-release.sh` skips it with a warning and ships the `.ipk` alone.
 - rpcd keeps a pending apply with rollback in memory, and its snapshot in
   `/var/run/rpcd`. The rollback is lost, and the change stays, if within the
   window rpcd restarts, the router reboots, or any other tool runs `uci

@@ -38,6 +38,19 @@ case "$FMT" in
         has "postinst says nothing is active yet" "$out" "Nothing is active yet"
         check "opkg lists the package" "ctrl-exec-plugin-openwrt" "$(opkg list-installed | sed -n 's/^\(ctrl-exec-plugin-openwrt\) - .*/\1/p')"
         ;;
+    apk)
+        # Unsigned: apk refuses it without --allow-untrusted. The container has
+        # no network, so apk's index refresh only warns; the dependencies are
+        # in the image already.
+        out="$(apk add "$PKG" 2>&1)"
+        has "apk refuses the unsigned package without --allow-untrusted" "$out" "UNTRUSTED signature"
+        out="$(apk add --allow-untrusted "$PKG" 2>&1)"
+        rc=$?
+        check "apk add --allow-untrusted exits 0" 0 "$rc"
+        has "post-install says nothing is active yet" "$out" "Nothing is active yet"
+        check "apk lists the package" "ctrl-exec-plugin-openwrt" "$(apk info -e ctrl-exec-plugin-openwrt 2> /dev/null)"
+        [ -f /lib/apk/packages/ctrl-exec-plugin-openwrt.list ] && pass "OpenWrt's file list is installed" || fail "OpenWrt's file list is installed"
+        ;;
     *) fail "unknown package format $FMT"; exit 1 ;;
 esac
 for f in README.md LICENSE sbom.json install.sh; do
@@ -139,6 +152,7 @@ fi
 # --- remove the package -------------------------------------------------------
 case "$FMT" in
     ipk) opkg remove ctrl-exec-plugin-openwrt > /dev/null 2>&1; check "opkg remove exits 0" 0 "$?" ;;
+    apk) apk del ctrl-exec-plugin-openwrt > /dev/null 2>&1; check "apk del exits 0" 0 "$?" ;;
 esac
-check "package files removed (opkg leaves empty folders)" "" "$(find "$SHARE" -type f 2> /dev/null)"
+check "package files removed (the package manager may leave empty folders)" "" "$(find "$SHARE" -type f 2> /dev/null)"
 [ -x "$SD/openwrt-log.sh" ] && pass "installed scripts stay (operator's to remove)" || fail "installed scripts stay"

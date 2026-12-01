@@ -10,6 +10,7 @@
 # and, with ce-agent-plugins, one OpenWrt package of the openwrt plugin per
 # format in OPENWRT_FORMATS (see OPENWRT PACKAGES below):
 #   ctrl-exec-plugin-openwrt_<version>_all.ipk  (+ .sha256)  OpenWrt 24.10 (opkg)
+#   ctrl-exec-plugin-openwrt_<version>_all.apk  (+ .sha256)  OpenWrt 25.12+ (apk)
 #
 # The three bundles:
 #   ce-agent-plugins   -> ctrl-exec-agent-plugins
@@ -42,6 +43,8 @@
 #                    Single-category builds do not touch VERSION or git
 #   --no-deb         Skip Debian package builds
 #   --no-openwrt     Skip the OpenWrt packages of the openwrt plugin
+#                    (the .apk is also skipped, with a warning, when docker
+#                    or its builder image is not here)
 #
 # Environment:
 #   DIST_DIR         Output directory (default: <repo>/dist). The release test
@@ -290,7 +293,7 @@ STAMPED=(
 #     rpm      build_rpm       all bundles            [todo]
 #     apk      build_apk       all bundles (alpine)   [todo]
 #     ipk      build_openwrt_ipk  openwrt plugin only [implemented, OpenWrt 24.10]
-#     apk      build_openwrt_apk  openwrt plugin only [todo, OpenWrt 25.12+]
+#     apk      build_openwrt_apk  openwrt plugin only [implemented, OpenWrt 25.12+]
 #
 # Each builder takes (category, version) and writes its artefact + .sha256 into
 # dist/, echoing the artefact path on stdout. Add a new format by writing a
@@ -420,22 +423,28 @@ EOF
 # read-only under /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt/,
 # without test/. Installing it activates nothing; the operator runs its
 # install.sh. The scripts are POSIX sh, so every package is architecture
-# independent ("all"). No dependency on a ctrl-exec core package is declared:
-# core is installed on OpenWrt from its tarball, and no OpenWrt package of it
-# exists.
+# independent ("all"; apk calls it "noarch"). No dependency on the
+# ctrl-exec-agent package is declared: an agent installed from the core
+# tarball has no package, and the package manager would then refuse the plugin.
 #
 # One builder per format, listed in OPENWRT_FORMATS; each takes
 # (payload-root, version), writes <artefact> and <artefact>.sha256 into
-# DIST_DIR and echoes the artefact path. To add a format (apk for OpenWrt
-# 25.12+): write build_openwrt_<fmt> with that contract, add <fmt> here and its
-# file glob to OPENWRT_GLOBS, and add the variant to the plugin's
-# test/container.sh VARIANTS list.
+# DIST_DIR and echoes the artefact path. A builder whose tooling is not on this
+# host returns 3 and the format is skipped with a warning. To add a format:
+# write build_openwrt_<fmt> with that contract, add <fmt> here and its file
+# glob to OPENWRT_GLOBS, and add the variant to the plugin's test/container.sh
+# VARIANTS list.
 OPENWRT_PLUGIN=openwrt
 OPENWRT_PKG=ctrl-exec-plugin-openwrt
-OPENWRT_FORMATS=(ipk)
+OPENWRT_FORMATS=(ipk apk)
 declare -A OPENWRT_GLOBS=(
     [ipk]="${OPENWRT_PKG}_*_all.ipk"
+    [apk]="${OPENWRT_PKG}_*_all.apk"
 )
+# The .apk is written by apk-tools 3's `apk mkpkg`, which OpenWrt's own apk is
+# built without; Alpine 3.24 ships apk-tools 3.0.8 (as core's
+# openwrt/target.conf, OWRT_APK_BUILD_IMAGE). Nothing is pulled from here.
+OPENWRT_APK_BUILD_IMAGE=alpine:3.24
 OPENWRT_DEPENDS="busybox, ubus, uci, logd, rpcd"
 OPENWRT_SYNOPSIS="ctrl-exec agent scripts for OpenWrt (network, firewall and VPN changes with rollback, backup and restore, status and diagnostics)"
 OPENWRT_DESCRIPTION="Forty-five ctrl-exec agent scripts for an OpenWrt router: firewall
@@ -482,6 +491,18 @@ owrt_tar() {
         -cf - -C "$dir" "$@" | gzip -9n > "$out"
 }
 
+# openwrt_postinst: the post-install script of both packages. It only says
+# where the plugin is; installing activates nothing.
+openwrt_postinst() {
+    cat <<'EOF'
+#!/bin/sh
+[ -n "$IPKG_INSTROOT" ] && exit 0
+echo "ctrl-exec openwrt plugin staged in /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt"
+echo "Nothing is active yet: run its install.sh (see README.md there)."
+exit 0
+EOF
+}
+
 # build_openwrt_ipk <payload-root> <version>  ->  echoes the .ipk path
 # The OpenWrt opkg format (24.10 and earlier), as ipkg-build writes it: a
 # gzip tar holding ./debian-binary, ./control.tar.gz and ./data.tar.gz.
@@ -507,13 +528,7 @@ build_openwrt_ipk() {
         printf 'Description: %s\n'    "$OPENWRT_SYNOPSIS"
         while IFS= read -r line; do printf ' %s\n' "$line"; done <<< "$OPENWRT_DESCRIPTION"
     } > "$w/control/control"
-    cat > "$w/control/postinst" <<'EOF'
-#!/bin/sh
-[ -n "$IPKG_INSTROOT" ] && exit 0
-echo "ctrl-exec openwrt plugin staged in /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt"
-echo "Nothing is active yet: run its install.sh (see README.md there)."
-exit 0
-EOF
+    openwrt_postinst > "$w/control/postinst"
     chmod 0644 "$w/control/control"
     chmod 0755 "$w/control/postinst"
     owrt_tar "$w/control.tar.gz" "$w/control" ./control ./postinst
@@ -526,14 +541,81 @@ EOF
     echo "$dest"
 }
 
+# build_openwrt_apk <payload-root> <version>  ->  echoes the .apk path
+# The OpenWrt apk-tools 3 format (25.12 and later), written by `apk mkpkg` in
+# OPENWRT_APK_BUILD_IMAGE: the same payload, plus the file list OpenWrt's own
+# packages carry in /lib/apk/packages, and the same post-install script.
+# Unsigned: it installs with apk add --allow-untrusted. Returns 3, with the
+# reason on stderr, when docker or the image is not here.
+build_openwrt_apk() {
+    local payload="$1" version="$2"
+    local apk="${OPENWRT_PKG}_${version}_all.apk"
+    local dest="$DIST_DIR/$apk" w="$BUILD_TMP/apk"
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        echo "docker is not here (or its daemon is not reachable)" >&2
+        return 3
+    fi
+    if ! docker image inspect "$OPENWRT_APK_BUILD_IMAGE" >/dev/null 2>&1; then
+        echo "image $OPENWRT_APK_BUILD_IMAGE is not present; pull it first: docker pull $OPENWRT_APK_BUILD_IMAGE" >&2
+        return 3
+    fi
+    rm -rf "$w"
+    mkdir -p "$w/out" "$w/scripts"
+    cp -a "$payload" "$w/root"
+    mkdir -p "$w/root/lib/apk/packages"
+    find "$w/root" ! -type d -printf '/%P\n' | LC_ALL=C sort > "$w/list"
+    mv "$w/list" "$w/root/lib/apk/packages/$OPENWRT_PKG.list"
+    find "$w/root/lib" -type d -exec chmod 0755 {} +
+    chmod 0644 "$w/root/lib/apk/packages/$OPENWRT_PKG.list"
+    openwrt_postinst > "$w/scripts/post-install"
+    chmod 0755 "$w/scripts/post-install"
+    # The tree is copied inside the container and given to root there, so the
+    # package records root:root without root or fakeroot on the host.
+    # shellcheck disable=SC2016  # the sh -c script expands its own variables
+    docker run --rm --pull never --network none --cpus 1 --memory 256m \
+        -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+        -v "$w/root:/in/root:ro" -v "$w/scripts:/in/scripts:ro" -v "$w/out:/out" \
+        "$OPENWRT_APK_BUILD_IMAGE" sh -c '
+            set -e
+            cp -a /in/root /tmp/root
+            chown -R 0:0 /tmp/root
+            apk mkpkg "$@" --files /tmp/root --output /out/pkg.apk
+            chown "$HOST_UID:$HOST_GID" /out/pkg.apk' sh \
+        --info "name:$OPENWRT_PKG" \
+        --info "version:$version" \
+        --info "arch:noarch" \
+        --info "description:$OPENWRT_SYNOPSIS" \
+        --info "license:MIT" \
+        --info "origin:$OPENWRT_PKG" \
+        --info "url:$DEB_HOMEPAGE" \
+        --info "maintainer:$DEB_MAINTAINER" \
+        --info "depends:${OPENWRT_DEPENDS//,/}" \
+        --script post-install:/in/scripts/post-install \
+        >&2 || die "apk mkpkg failed for $apk"
+    [[ -s "$w/out/pkg.apk" ]] || die "apk mkpkg wrote no $apk"
+    cp "$w/out/pkg.apk" "$dest"
+    chmod 0644 "$dest"
+    write_sha256 "$dest"
+    rm -rf "$w"
+    echo "$dest"
+}
+
 # build_openwrt_packages <version>: stage once, then each format's builder.
+# A format whose tooling is not here (builder exit 3) is skipped with a
+# warning; any other failure stops the release.
 build_openwrt_packages() {
-    local version="$1" fmt path payload="$BUILD_TMP/openwrt-payload"
+    local version="$1" fmt path rc payload="$BUILD_TMP/openwrt-payload"
     [[ -d "$SRC_ROOT/ce-agent-plugins/$OPENWRT_PLUGIN" ]] || return 0
     rm -rf "$payload"
     stage_openwrt_payload "$payload"
     for fmt in "${OPENWRT_FORMATS[@]}"; do
-        path="$("build_openwrt_$fmt" "$payload" "$version")"
+        rc=0
+        path="$("build_openwrt_$fmt" "$payload" "$version")" || rc=$?
+        if [[ $rc -eq 3 ]]; then
+            warn "openwrt: the .$fmt package NOT built: its build tooling is not here (see above)."
+            continue
+        fi
+        [[ $rc -eq 0 ]] || die "openwrt: the .$fmt package build failed (exit $rc)."
         BUILT_PKGS+=("$path")
         info "openwrt -> $(basename "$path")  ($(du -h "$path" | cut -f1))"
     done

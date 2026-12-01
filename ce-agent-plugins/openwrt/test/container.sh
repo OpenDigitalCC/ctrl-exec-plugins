@@ -18,6 +18,9 @@ set -u
 VARIANTS="
 24.10.4-x86-64 openwrt/rootfs:x86-64-24.10.4 ipk
 "
+# 25.12.6-x86-64 openwrt/rootfs:x86-64-25.12.6 apk is not listed yet: the
+# .apk installs and removes there (container-check.sh has its commands), but
+# some scripts' checks still assume 24.10 (README, Limitations).
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$DIR/../.." && pwd)"

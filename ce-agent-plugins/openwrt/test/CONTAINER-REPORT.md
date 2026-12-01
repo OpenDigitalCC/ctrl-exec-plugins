@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T14:49:09Z
+Generated: 2026-12-01T19:10:04Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -77,6 +77,30 @@ Generated: 2026-12-01T14:49:09Z
   PASS  package has openwrt-block-change.sh.schema.json
   PASS  package has openwrt-reboot.sh, executable
   PASS  package has openwrt-reboot.sh.schema.json
+  PASS  package has openwrt-vpn-change.sh, executable
+  PASS  package has openwrt-vpn-change.sh.schema.json
+  PASS  package has openwrt-vpn-psk.sh, executable
+  PASS  package has openwrt-vpn-psk.sh.schema.json
+  PASS  package has openwrt-interface-config.sh, executable
+  PASS  package has openwrt-interface-config.sh.schema.json
+  PASS  package has openwrt-interface-change.sh, executable
+  PASS  package has openwrt-interface-change.sh.schema.json
+  PASS  package has openwrt-config-backup.sh, executable
+  PASS  package has openwrt-config-backup.sh.schema.json
+  PASS  package has openwrt-config-restore.sh, executable
+  PASS  package has openwrt-config-restore.sh.schema.json
+  PASS  package has openwrt-package-install.sh, executable
+  PASS  package has openwrt-package-install.sh.schema.json
+  PASS  package has openwrt-egress-list.sh, executable
+  PASS  package has openwrt-egress-list.sh.schema.json
+  PASS  package has openwrt-egress-change.sh, executable
+  PASS  package has openwrt-egress-change.sh.schema.json
+  PASS  package has openwrt-traffic.sh, executable
+  PASS  package has openwrt-traffic.sh.schema.json
+  PASS  package has openwrt-vrrp.sh, executable
+  PASS  package has openwrt-vrrp.sh.schema.json
+  PASS  package has openwrt-conntrack-flush.sh, executable
+  PASS  package has openwrt-conntrack-flush.sh.schema.json
   PASS  package has openwrt-network.lib, not executable
   PASS  package has openwrt-read.lib, not executable
   PASS  package has no test/
@@ -90,6 +114,8 @@ Generated: 2026-12-01T14:49:09Z
   PASS  dry-run left scripts.conf
   PASS  install.sh exits 0
   PASS  a scripts.conf entry per script
+  PASS  the backup's entry: output=confidential
+  PASS  the restore's entry: input=raw
   PASS  agent.conf untouched
   PASS  installed scripts pass sh -n
   PASS  second run changes nothing
@@ -126,6 +152,18 @@ Generated: 2026-12-01T14:49:09Z
   PASS  openwrt-block-list: no args exits 2
   PASS  openwrt-block-change: no args exits 2
   PASS  openwrt-reboot: no args exits 2
+  PASS  openwrt-vpn-change: no args exits 2
+  PASS  openwrt-vpn-psk: no args exits 2
+  PASS  openwrt-interface-config: no args exits 2
+  PASS  openwrt-interface-change: no args exits 2
+  PASS  openwrt-config-backup: no args exits 2
+  PASS  openwrt-config-restore: no args exits 2
+  PASS  openwrt-package-install: no args exits 2
+  PASS  openwrt-egress-list: no args exits 2
+  PASS  openwrt-egress-change: no args exits 2
+  PASS  openwrt-traffic: no args exits 2
+  PASS  openwrt-vrrp: no args exits 2
+  PASS  openwrt-conntrack-flush: no args exits 2
   PASS  service name '-x' refused
   PASS  service name '..' refused
   PASS  service name '../network' refused
@@ -406,9 +444,82 @@ Generated: 2026-12-01T14:49:09Z
   PASS  packages --json: manager opkg
   PASS  packages --json: more than 100 packages
   PASS  packages upgradable without lists: missing, not none
+  PASS  vpn peer-add (no context: rollback) exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS    the key in the standard alphabet, committed
+  PASS    its type
+  PASS  vpn peer-add again: NO CHANGE
+  PASS  psk set exits 0
+  PASS    the key left out of the output
+  PASS    never printed
+  PASS    confirmed
+  PASS    rpcd committed the key staged on stdin
+  PASS    network-show leaves it out
+  PASS    vpn status leaves it out
+  PASS  psk set again: NO CHANGE
+  PASS  psk-clear: gone
+  PASS  down, rolled back on request
+  PASS    disabled not set
+  PASS  down, confirmed: disabled 1
+  PASS  up, confirmed: disabled gone
+  PASS  peer-remove: the section gone
+  PASS  mtu without context and --window: refused
+  PASS  mtu with --window exits 0
+  PASS    committed while pending
+  PASS    rolled back
+  PASS    the MTU gone again
+  PASS  mac: our device section
+  PASS    interface-config shows it
+  PASS  mac reset: our section gone
+  PASS  static address committed
+  PASS  back to dhcp, the static options deleted
+  PASS  a second change while one is pending: refused
+  PASS    rolled back: lan as before
+  PASS  backup exits 0
+  PASS    the target
+  PASS    the agent named as left out
+  PASS    json: the same sha256 field
+  PASS  restore of an identical router: NO CHANGE
+  PASS  restore preview exits 10
+  PASS    lists the network config
+  PASS  restore (JSON form) exits 0
+  PASS    the backup's address back
+  PASS    the agent's file untouched
+  PASS    another change refused while it is pending
+  PASS    rolled back on request
+  PASS    the changed address again
+  PASS  restore with a 10 s window exits 0
+  PASS    applied
+  PASS    the timer put the file back when the window closed
+  PASS    status: nothing pending
+  PASS  restore confirmed
+  PASS    kept
+  PASS    the copies dropped
+  PASS  another board: refused
+  PASS  package preview
+  PASS  package install exits 0 (offline)
+  PASS    installed by opkg
+  PASS    again: NO CHANGE
+  PASS  a dependency nowhere: refused
+  PASS    named
+  PASS  egress add-timed exits 0
+  PASS    heading
+  PASS    committed
+  PASS    fw4 writes the end as a time match
+  PASS    for the host and port
+  PASS  egress list
+  PASS    again: renewed
+  PASS    an end in the past: expired
+  PASS  egress remove exits 0
+  PASS    gone
+  PASS  traffic without nlbwmon: absent, exit 0
+  PASS  vrrp without keepalived: absent
+  PASS  conntrack-flush without conntrack: failed (1)
+  PASS    names the package
   PASS  opkg remove exits 0
-  PASS  package files removed (opkg leaves empty folders)
+  PASS  package files removed (the package manager may leave empty folders)
   PASS  installed scripts stay (operator's to remove)
 
-Results: 402 passed, 0 failed, 0 skipped
+Results: 513 passed, 0 failed, 0 skipped
 VERDICT: PASS
