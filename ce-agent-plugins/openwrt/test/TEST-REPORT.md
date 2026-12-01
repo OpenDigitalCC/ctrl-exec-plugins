@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T13:31:34Z
+Generated: 2026-12-01T14:51:02Z
 
 ## Static checks
 
@@ -113,6 +113,61 @@ Generated: 2026-12-01T13:31:34Z
   PASS  openwrt-packages.sh parses (sh -n)
   PASS  openwrt-packages.sh has no bashisms
   PASS  openwrt-packages.sh shellcheck -s sh clean
+  PASS  openwrt-dhcp-static-list.sh is executable
+  PASS  openwrt-dhcp-static-list.sh shebang is #!/bin/sh
+  PASS  openwrt-dhcp-static-list.sh parses (sh -n)
+  PASS  openwrt-dhcp-static-list.sh has no bashisms
+  PASS  openwrt-dhcp-static-list.sh shellcheck -s sh clean
+  PASS  openwrt-dhcp-static-change.sh is executable
+  PASS  openwrt-dhcp-static-change.sh shebang is #!/bin/sh
+  PASS  openwrt-dhcp-static-change.sh parses (sh -n)
+  PASS  openwrt-dhcp-static-change.sh has no bashisms
+  PASS  openwrt-dhcp-static-change.sh shellcheck -s sh clean
+  PASS  openwrt-dns-host-list.sh is executable
+  PASS  openwrt-dns-host-list.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-host-list.sh parses (sh -n)
+  PASS  openwrt-dns-host-list.sh has no bashisms
+  PASS  openwrt-dns-host-list.sh shellcheck -s sh clean
+  PASS  openwrt-dns-host-change.sh is executable
+  PASS  openwrt-dns-host-change.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-host-change.sh parses (sh -n)
+  PASS  openwrt-dns-host-change.sh has no bashisms
+  PASS  openwrt-dns-host-change.sh shellcheck -s sh clean
+  PASS  openwrt-port-forward-list.sh is executable
+  PASS  openwrt-port-forward-list.sh shebang is #!/bin/sh
+  PASS  openwrt-port-forward-list.sh parses (sh -n)
+  PASS  openwrt-port-forward-list.sh has no bashisms
+  PASS  openwrt-port-forward-list.sh shellcheck -s sh clean
+  PASS  openwrt-port-forward-change.sh is executable
+  PASS  openwrt-port-forward-change.sh shebang is #!/bin/sh
+  PASS  openwrt-port-forward-change.sh parses (sh -n)
+  PASS  openwrt-port-forward-change.sh has no bashisms
+  PASS  openwrt-port-forward-change.sh shellcheck -s sh clean
+  PASS  openwrt-firewall-rule-list.sh is executable
+  PASS  openwrt-firewall-rule-list.sh shebang is #!/bin/sh
+  PASS  openwrt-firewall-rule-list.sh parses (sh -n)
+  PASS  openwrt-firewall-rule-list.sh has no bashisms
+  PASS  openwrt-firewall-rule-list.sh shellcheck -s sh clean
+  PASS  openwrt-firewall-rule-change.sh is executable
+  PASS  openwrt-firewall-rule-change.sh shebang is #!/bin/sh
+  PASS  openwrt-firewall-rule-change.sh parses (sh -n)
+  PASS  openwrt-firewall-rule-change.sh has no bashisms
+  PASS  openwrt-firewall-rule-change.sh shellcheck -s sh clean
+  PASS  openwrt-block-list.sh is executable
+  PASS  openwrt-block-list.sh shebang is #!/bin/sh
+  PASS  openwrt-block-list.sh parses (sh -n)
+  PASS  openwrt-block-list.sh has no bashisms
+  PASS  openwrt-block-list.sh shellcheck -s sh clean
+  PASS  openwrt-block-change.sh is executable
+  PASS  openwrt-block-change.sh shebang is #!/bin/sh
+  PASS  openwrt-block-change.sh parses (sh -n)
+  PASS  openwrt-block-change.sh has no bashisms
+  PASS  openwrt-block-change.sh shellcheck -s sh clean
+  PASS  openwrt-reboot.sh is executable
+  PASS  openwrt-reboot.sh shebang is #!/bin/sh
+  PASS  openwrt-reboot.sh parses (sh -n)
+  PASS  openwrt-reboot.sh has no bashisms
+  PASS  openwrt-reboot.sh shellcheck -s sh clean
   PASS  openwrt-network.lib parses (sh -n)
   PASS  openwrt-network.lib shellcheck -s sh clean
   PASS  openwrt-read.lib parses (sh -n)
@@ -190,6 +245,39 @@ Generated: 2026-12-01T13:31:34Z
   PASS  openwrt-packages: no args exits 2
   PASS  openwrt-packages: no args prints usage on stderr
   PASS  openwrt-packages: unknown subcommand refused
+  PASS  openwrt-dhcp-static-list: no args exits 2
+  PASS  openwrt-dhcp-static-list: no args prints usage on stderr
+  PASS  openwrt-dhcp-static-list: unknown subcommand refused
+  PASS  openwrt-dhcp-static-change: no args exits 2
+  PASS  openwrt-dhcp-static-change: no args prints usage on stderr
+  PASS  openwrt-dhcp-static-change: unknown subcommand refused
+  PASS  openwrt-dns-host-list: no args exits 2
+  PASS  openwrt-dns-host-list: no args prints usage on stderr
+  PASS  openwrt-dns-host-list: unknown subcommand refused
+  PASS  openwrt-dns-host-change: no args exits 2
+  PASS  openwrt-dns-host-change: no args prints usage on stderr
+  PASS  openwrt-dns-host-change: unknown subcommand refused
+  PASS  openwrt-port-forward-list: no args exits 2
+  PASS  openwrt-port-forward-list: no args prints usage on stderr
+  PASS  openwrt-port-forward-list: unknown subcommand refused
+  PASS  openwrt-port-forward-change: no args exits 2
+  PASS  openwrt-port-forward-change: no args prints usage on stderr
+  PASS  openwrt-port-forward-change: unknown subcommand refused
+  PASS  openwrt-firewall-rule-list: no args exits 2
+  PASS  openwrt-firewall-rule-list: no args prints usage on stderr
+  PASS  openwrt-firewall-rule-list: unknown subcommand refused
+  PASS  openwrt-firewall-rule-change: no args exits 2
+  PASS  openwrt-firewall-rule-change: no args prints usage on stderr
+  PASS  openwrt-firewall-rule-change: unknown subcommand refused
+  PASS  openwrt-block-list: no args exits 2
+  PASS  openwrt-block-list: no args prints usage on stderr
+  PASS  openwrt-block-list: unknown subcommand refused
+  PASS  openwrt-block-change: no args exits 2
+  PASS  openwrt-block-change: no args prints usage on stderr
+  PASS  openwrt-block-change: unknown subcommand refused
+  PASS  openwrt-reboot: no args exits 2
+  PASS  openwrt-reboot: no args prints usage on stderr
+  PASS  openwrt-reboot: unknown subcommand refused
 
 ## openwrt-firewall-reload (sh)
 
@@ -362,6 +450,39 @@ Generated: 2026-12-01T13:31:34Z
   PASS  openwrt-packages: no args exits 2
   PASS  openwrt-packages: no args prints usage on stderr
   PASS  openwrt-packages: unknown subcommand refused
+  PASS  openwrt-dhcp-static-list: no args exits 2
+  PASS  openwrt-dhcp-static-list: no args prints usage on stderr
+  PASS  openwrt-dhcp-static-list: unknown subcommand refused
+  PASS  openwrt-dhcp-static-change: no args exits 2
+  PASS  openwrt-dhcp-static-change: no args prints usage on stderr
+  PASS  openwrt-dhcp-static-change: unknown subcommand refused
+  PASS  openwrt-dns-host-list: no args exits 2
+  PASS  openwrt-dns-host-list: no args prints usage on stderr
+  PASS  openwrt-dns-host-list: unknown subcommand refused
+  PASS  openwrt-dns-host-change: no args exits 2
+  PASS  openwrt-dns-host-change: no args prints usage on stderr
+  PASS  openwrt-dns-host-change: unknown subcommand refused
+  PASS  openwrt-port-forward-list: no args exits 2
+  PASS  openwrt-port-forward-list: no args prints usage on stderr
+  PASS  openwrt-port-forward-list: unknown subcommand refused
+  PASS  openwrt-port-forward-change: no args exits 2
+  PASS  openwrt-port-forward-change: no args prints usage on stderr
+  PASS  openwrt-port-forward-change: unknown subcommand refused
+  PASS  openwrt-firewall-rule-list: no args exits 2
+  PASS  openwrt-firewall-rule-list: no args prints usage on stderr
+  PASS  openwrt-firewall-rule-list: unknown subcommand refused
+  PASS  openwrt-firewall-rule-change: no args exits 2
+  PASS  openwrt-firewall-rule-change: no args prints usage on stderr
+  PASS  openwrt-firewall-rule-change: unknown subcommand refused
+  PASS  openwrt-block-list: no args exits 2
+  PASS  openwrt-block-list: no args prints usage on stderr
+  PASS  openwrt-block-list: unknown subcommand refused
+  PASS  openwrt-block-change: no args exits 2
+  PASS  openwrt-block-change: no args prints usage on stderr
+  PASS  openwrt-block-change: unknown subcommand refused
+  PASS  openwrt-reboot: no args exits 2
+  PASS  openwrt-reboot: no args prints usage on stderr
+  PASS  openwrt-reboot: unknown subcommand refused
 
 ## openwrt-firewall-reload (busybox ash)
 
@@ -935,6 +1056,774 @@ Generated: 2026-12-01T13:31:34Z
   PASS  nothing pending: no fw4 reload
   PASS  confirm for another name (refused): no fw4 reload
   PASS  status: no fw4 reload
+
+## openwrt-dhcp-static-list (sh)
+
+  PASS  list exits 0
+  PASS  a pin made by hand: anonymous, held now, MAC in lower case
+  PASS  our pin: not held, the device still on its old lease
+  PASS  result line last
+  PASS  --json parses
+  PASS  no lease file: said so
+  PASS    and the pins still listed, held=no
+  PASS  unknown option refused
+
+## openwrt-dhcp-static-change: arguments (sh)
+
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03' refused (exit 2)
+  PASS  dhcp-static 'pin --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name Sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name -sw --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw- --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw_01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name abcdefghijabcdefghijabcdefghijabc --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa-bb-cc-00-00-03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.256' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.0/24' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.050' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address' refused (exit 2)
+  PASS  dhcp-static 'pin-current' refused (exit 2)
+  PASS  dhcp-static 'pin-current --mac aa:bb:cc:00:00:03 --address 192.0.2.233' refused (exit 2)
+  PASS  dhcp-static 'remove' refused (exit 2)
+  PASS  dhcp-static 'remove --name sw-01 --mac aa:bb:cc:00:00:03' refused (exit 2)
+  PASS  dhcp-static 'remove --address 192.0.2.20' refused (exit 2)
+  PASS  dhcp-static 'add --name sw-01' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50 --bogus' refused (exit 2)
+  PASS  no ubus call for any usage error
+
+## openwrt-dhcp-static-change: preview and refusals (sh)
+
+  PASS  preview exits 10
+  PASS  preview: heading and the uci changes
+  PASS  preview made no ubus call
+  PASS  an address in a /16 network (old) passes
+  PASS  a name pinned already: refused (exit 3)
+  PASS  a name pinned already: reason given
+  PASS  a MAC pinned already (any case): refused (exit 3)
+  PASS  a MAC pinned already (any case): reason given
+  PASS  an address pinned already: refused (exit 3)
+  PASS  an address pinned already: reason given
+  PASS  an address outside every network: refused (exit 3)
+  PASS  an address outside every network: reason given
+  PASS  a loopback address: refused (exit 3)
+  PASS  a loopback address: reason given
+  PASS  the network address: refused (exit 3)
+  PASS  the network address: reason given
+  PASS  the broadcast address: refused (exit 3)
+  PASS  the broadcast address: reason given
+  PASS  the router's lan address: refused (exit 3)
+  PASS  the router's lan address: reason given
+  PASS  the router's mgmt address (CIDR ipaddr): refused (exit 3)
+  PASS  the router's mgmt address (CIDR ipaddr): reason given
+  PASS  several reasons: refused (exit 3)
+  PASS  several reasons: reason given
+  PASS    all listed
+  PASS  no change staged for any refusal
+  PASS  the same pin again: exit 0
+  PASS    NO CHANGE, naming it
+  PASS    nothing staged or applied
+
+## openwrt-dhcp-static-change: apply (sh)
+
+  PASS  pin exits 0
+  PASS  heading
+  PASS  the applied changes are the preview's
+  PASS  then the resulting pin and the reload
+  PASS  call order: pending probe, session, grant, stage, apply, destroy
+  PASS  applied without rollback
+  PASS  nothing left pending, no state file
+  PASS  dnsmasq reloaded once
+  PASS  logged
+  PASS  a failing dnsmasq reload: still exit 0 (the pin is committed)
+  PASS    and said
+  PASS  pin-current by MAC: preview
+  PASS    the lease's address and host name
+  PASS    the MAC in lower case
+  PASS  pin-current by address, --name given
+  PASS  pin-current: a lease without a host name: refused (exit 3)
+  PASS  pin-current: a lease without a host name: reason given
+  PASS    with --name: preview
+  PASS  pin-current: no lease: exit 4
+  PASS    said
+  PASS  pin-current of a device pinned to its lease: NO CHANGE, exit 0
+  PASS  pin-current under another name: refused (exit 3)
+  PASS  pin-current under another name: reason given
+  PASS  pin-current applied
+  PASS    the resulting pin
+
+## openwrt-dhcp-static-change: remove (sh)
+
+  PASS  remove a pin made by hand, by name: preview, by its real section name
+  PASS  remove ours by MAC: exit 0
+  PASS    heading, change, the removed pin, reload
+  PASS    staged as a delete
+  PASS  remove of no such pin: exit 4
+  PASS    said
+  PASS  remove: a name two pins have: refused (exit 3)
+  PASS  remove: a name two pins have: reason given
+
+## openwrt-dhcp-static-change: pending and failures (sh)
+
+  PASS  a pin while an apply with rollback is pending: refused (exit 3)
+  PASS  a pin while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  an apply failure: exit 1
+  PASS    says nothing changed
+  PASS    no reload
+  PASS  a staging failure: exit 1
+  PASS    says which
+
+## openwrt-dhcp-static-list (busybox ash)
+
+  PASS  list exits 0
+  PASS  a pin made by hand: anonymous, held now, MAC in lower case
+  PASS  our pin: not held, the device still on its old lease
+  PASS  result line last
+  PASS  --json parses
+  PASS  no lease file: said so
+  PASS    and the pins still listed, held=no
+  PASS  unknown option refused
+
+## openwrt-dhcp-static-change: arguments (busybox ash)
+
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03' refused (exit 2)
+  PASS  dhcp-static 'pin --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name Sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name -sw --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw- --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw_01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name abcdefghijabcdefghijabcdefghijabc --mac aa:bb:cc:00:00:03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa-bb-cc-00-00-03 --address 192.0.2.50' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.256' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.0/24' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.050' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address' refused (exit 2)
+  PASS  dhcp-static 'pin-current' refused (exit 2)
+  PASS  dhcp-static 'pin-current --mac aa:bb:cc:00:00:03 --address 192.0.2.233' refused (exit 2)
+  PASS  dhcp-static 'remove' refused (exit 2)
+  PASS  dhcp-static 'remove --name sw-01 --mac aa:bb:cc:00:00:03' refused (exit 2)
+  PASS  dhcp-static 'remove --address 192.0.2.20' refused (exit 2)
+  PASS  dhcp-static 'add --name sw-01' refused (exit 2)
+  PASS  dhcp-static 'pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50 --bogus' refused (exit 2)
+  PASS  no ubus call for any usage error
+
+## openwrt-dhcp-static-change: preview and refusals (busybox ash)
+
+  PASS  preview exits 10
+  PASS  preview: heading and the uci changes
+  PASS  preview made no ubus call
+  PASS  an address in a /16 network (old) passes
+  PASS  a name pinned already: refused (exit 3)
+  PASS  a name pinned already: reason given
+  PASS  a MAC pinned already (any case): refused (exit 3)
+  PASS  a MAC pinned already (any case): reason given
+  PASS  an address pinned already: refused (exit 3)
+  PASS  an address pinned already: reason given
+  PASS  an address outside every network: refused (exit 3)
+  PASS  an address outside every network: reason given
+  PASS  a loopback address: refused (exit 3)
+  PASS  a loopback address: reason given
+  PASS  the network address: refused (exit 3)
+  PASS  the network address: reason given
+  PASS  the broadcast address: refused (exit 3)
+  PASS  the broadcast address: reason given
+  PASS  the router's lan address: refused (exit 3)
+  PASS  the router's lan address: reason given
+  PASS  the router's mgmt address (CIDR ipaddr): refused (exit 3)
+  PASS  the router's mgmt address (CIDR ipaddr): reason given
+  PASS  several reasons: refused (exit 3)
+  PASS  several reasons: reason given
+  PASS    all listed
+  PASS  no change staged for any refusal
+  PASS  the same pin again: exit 0
+  PASS    NO CHANGE, naming it
+  PASS    nothing staged or applied
+
+## openwrt-dhcp-static-change: apply (busybox ash)
+
+  PASS  pin exits 0
+  PASS  heading
+  PASS  the applied changes are the preview's
+  PASS  then the resulting pin and the reload
+  PASS  call order: pending probe, session, grant, stage, apply, destroy
+  PASS  applied without rollback
+  PASS  nothing left pending, no state file
+  PASS  dnsmasq reloaded once
+  PASS  logged
+  PASS  a failing dnsmasq reload: still exit 0 (the pin is committed)
+  PASS    and said
+  PASS  pin-current by MAC: preview
+  PASS    the lease's address and host name
+  PASS    the MAC in lower case
+  PASS  pin-current by address, --name given
+  PASS  pin-current: a lease without a host name: refused (exit 3)
+  PASS  pin-current: a lease without a host name: reason given
+  PASS    with --name: preview
+  PASS  pin-current: no lease: exit 4
+  PASS    said
+  PASS  pin-current of a device pinned to its lease: NO CHANGE, exit 0
+  PASS  pin-current under another name: refused (exit 3)
+  PASS  pin-current under another name: reason given
+  PASS  pin-current applied
+  PASS    the resulting pin
+
+## openwrt-dhcp-static-change: remove (busybox ash)
+
+  PASS  remove a pin made by hand, by name: preview, by its real section name
+  PASS  remove ours by MAC: exit 0
+  PASS    heading, change, the removed pin, reload
+  PASS    staged as a delete
+  PASS  remove of no such pin: exit 4
+  PASS    said
+  PASS  remove: a name two pins have: refused (exit 3)
+  PASS  remove: a name two pins have: reason given
+
+## openwrt-dhcp-static-change: pending and failures (busybox ash)
+
+  PASS  a pin while an apply with rollback is pending: refused (exit 3)
+  PASS  a pin while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  an apply failure: exit 1
+  PASS    says nothing changed
+  PASS    no reload
+  PASS  a staging failure: exit 1
+  PASS    says which
+
+## openwrt-dns-host-list (sh)
+
+  PASS  list: a record by hand, one of ours, the result line
+  PASS  --json
+  PASS  an extra argument refused
+
+## openwrt-dns-host-change (sh)
+
+  PASS  dns-host 'add --name Nas --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas..lan --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name .nas --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas. --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name -nas --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas-.lan --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name na_s --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name a234567890123456789012345678901234567890123456789012345678901234.lan --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas --address 192.0.2.300' refused (exit 2)
+  PASS  dns-host 'add --name nas --address 2001:db8::/64' refused (exit 2)
+  PASS  dns-host 'add --name nas --address nas' refused (exit 2)
+  PASS  dns-host 'add --name nas' refused (exit 2)
+  PASS  dns-host 'remove --address 192.0.2.20' refused (exit 2)
+  PASS  dns-host 'remove --name nas --bogus' refused (exit 2)
+  PASS  dns-host 'list' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  add preview
+  PASS    exit 10, no ubus call
+  PASS  a section name taken: the next free one
+  PASS  the same record again: NO CHANGE, exit 0
+  PASS    the same in upper case too
+  PASS  another IPv4 address for the name: refused (exit 3)
+  PASS  another IPv4 address for the name: reason given
+  PASS  another IPv6 address for the name: refused (exit 3)
+  PASS  another IPv6 address for the name: reason given
+  PASS  add: exit 0
+  PASS    heading, changes, the record, the reload
+  PASS    without rollback
+  PASS    call order
+  PASS  remove both records of a name (one by hand: its real name)
+  PASS  remove one record by address
+  PASS  remove of no such record: exit 4
+  PASS    said
+  PASS  an add while an apply with rollback is pending: refused (exit 3)
+  PASS  an add while an apply with rollback is pending: reason given
+
+## openwrt-dns-host-list (busybox ash)
+
+  PASS  list: a record by hand, one of ours, the result line
+  PASS  --json
+  PASS  an extra argument refused
+
+## openwrt-dns-host-change (busybox ash)
+
+  PASS  dns-host 'add --name Nas --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas..lan --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name .nas --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas. --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name -nas --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas-.lan --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name na_s --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name a234567890123456789012345678901234567890123456789012345678901234.lan --address 192.0.2.30' refused (exit 2)
+  PASS  dns-host 'add --name nas --address 192.0.2.300' refused (exit 2)
+  PASS  dns-host 'add --name nas --address 2001:db8::/64' refused (exit 2)
+  PASS  dns-host 'add --name nas --address nas' refused (exit 2)
+  PASS  dns-host 'add --name nas' refused (exit 2)
+  PASS  dns-host 'remove --address 192.0.2.20' refused (exit 2)
+  PASS  dns-host 'remove --name nas --bogus' refused (exit 2)
+  PASS  dns-host 'list' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  add preview
+  PASS    exit 10, no ubus call
+  PASS  a section name taken: the next free one
+  PASS  the same record again: NO CHANGE, exit 0
+  PASS    the same in upper case too
+  PASS  another IPv4 address for the name: refused (exit 3)
+  PASS  another IPv4 address for the name: reason given
+  PASS  another IPv6 address for the name: refused (exit 3)
+  PASS  another IPv6 address for the name: reason given
+  PASS  add: exit 0
+  PASS    heading, changes, the record, the reload
+  PASS    without rollback
+  PASS    call order
+  PASS  remove both records of a name (one by hand: its real name)
+  PASS  remove one record by address
+  PASS  remove of no such record: exit 4
+  PASS    said
+  PASS  an add while an apply with rollback is pending: refused (exit 3)
+  PASS  an add while an apply with rollback is pending: reason given
+
+## openwrt-port-forward-list (sh)
+
+  PASS  list: by hand, ours (proto list joined by ,); SNAT left out
+  PASS  --json
+
+## openwrt-port-forward-change: arguments (sh)
+
+  PASS  port-forward add --name Web refused (exit 2)
+  PASS  port-forward add --name web_ refused (exit 2)
+  PASS  port-forward add --name a__b refused (exit 2)
+  PASS  port-forward add --name abcdefghijabcdefghijk refused (exit 2)
+  PASS  port-forward add --zone w-an refused (exit 2)
+  PASS  port-forward add --zone abcdefghijkl refused (exit 2)
+  PASS  port-forward add --proto sctp refused (exit 2)
+  PASS  port-forward add --proto all refused (exit 2)
+  PASS  port-forward add --port 0 refused (exit 2)
+  PASS  port-forward add --port 65536 refused (exit 2)
+  PASS  port-forward add --port 10-5 refused (exit 2)
+  PASS  port-forward add --port 5-5 refused (exit 2)
+  PASS  port-forward add --port 8080- refused (exit 2)
+  PASS  port-forward add --to 192.0.2 refused (exit 2)
+  PASS  port-forward add --to 2001:db8::1 refused (exit 2)
+  PASS  port-forward add --to-port 0 refused (exit 2)
+  PASS  port-forward add --from 203.0.113.0/33 refused (exit 2)
+  PASS  port-forward add --from 203.0.113.5,203.0.113.5 refused (exit 2)
+  PASS  port-forward add --from 203.0.113.5,,203.0.113.6 refused (exit 2)
+  PASS  port-forward add --from 1.0.0.1,1.0.0.2,1.0.0.3,1.0.0.4,1.0.0.5,1.0.0.6,1.0.0.7,1.0.0.8,1.0.0.9 refused (exit 2)
+  PASS  port-forward add --from 2001:db8::/48 refused (exit 2)
+  PASS  port-forward add --window 9 refused (exit 2)
+  PASS  port-forward add --bogus x refused (exit 2)
+  PASS  --to-port with a port range refused
+  PASS  add without --port refused
+  PASS  remove with --zone refused
+  PASS  no ubus call for any usage error
+
+## openwrt-port-forward-change: preview and refusals (sh)
+
+  PASS  preview exits 10
+  PASS  preview: one section per source, the inner zone found
+  PASS  preview made no ubus call
+  PASS  a range, tcpudp, no --to-port: inner ports = outer
+  PASS    proto as fw4 writes it
+  PASS    no src_ip without --from
+  PASS  udp over a tcp forward's port: no conflict
+  PASS  a zone that does not exist: refused (exit 3)
+  PASS  a zone that does not exist: reason given
+  PASS  an inner address in no network (a live address only): refused (exit 3)
+  PASS  an inner address in no network (a live address only): reason given
+  PASS  the router's own address: refused (exit 3)
+  PASS  the router's own address: reason given
+  PASS  a broadcast address: refused (exit 3)
+  PASS  a broadcast address: reason given
+  PASS  a network in no zone: refused (exit 3)
+  PASS  a network in no zone: reason given
+  PASS  an inner address in the outer zone: refused (exit 3)
+  PASS  an inner address in the outer zone: reason given
+  PASS  a port a hand-made forward has: refused (exit 3)
+  PASS  a port a hand-made forward has: reason given
+  PASS  a port another forward of ours has (tcpudp): refused (exit 3)
+  PASS  a port another forward of ours has (tcpudp): reason given
+  PASS  a forward of that name, made otherwise: refused (exit 3)
+  PASS  a forward of that name, made otherwise: reason given
+  PASS  no change staged for any refusal
+  PASS  the same forward again: NO CHANGE, exit 0
+  PASS    says so and shows it
+  PASS    nothing staged or applied
+
+## openwrt-port-forward-change: apply, confirm, remove (sh)
+
+  PASS  add exits 0
+  PASS  heading names the confirm
+  PASS  call order
+  PASS  applied with rollback
+  PASS  state: kind, name, check
+  PASS  status names it
+  PASS  a second change while it is pending: refused
+  PASS    naming it
+  PASS    so is a change without rollback
+  PASS  confirm web
+  PASS  rpcd's window passed, no cepf_web in the config: too late
+  PASS  rpcd lost it, cepf_web in the config: KEPT (the state's check)
+  PASS  remove preview
+  PASS  remove applied
+  PASS    state check: gone
+  PASS  rollback dns
+  PASS  remove of a hand-made forward: refused (exit 3)
+  PASS  remove of a hand-made forward: reason given
+  PASS  remove of no such forward: exit 4
+  PASS    said
+  PASS  an apply failure: exit 1, no state
+
+## openwrt-port-forward-list (busybox ash)
+
+  PASS  list: by hand, ours (proto list joined by ,); SNAT left out
+  PASS  --json
+
+## openwrt-port-forward-change: arguments (busybox ash)
+
+  PASS  port-forward add --name Web refused (exit 2)
+  PASS  port-forward add --name web_ refused (exit 2)
+  PASS  port-forward add --name a__b refused (exit 2)
+  PASS  port-forward add --name abcdefghijabcdefghijk refused (exit 2)
+  PASS  port-forward add --zone w-an refused (exit 2)
+  PASS  port-forward add --zone abcdefghijkl refused (exit 2)
+  PASS  port-forward add --proto sctp refused (exit 2)
+  PASS  port-forward add --proto all refused (exit 2)
+  PASS  port-forward add --port 0 refused (exit 2)
+  PASS  port-forward add --port 65536 refused (exit 2)
+  PASS  port-forward add --port 10-5 refused (exit 2)
+  PASS  port-forward add --port 5-5 refused (exit 2)
+  PASS  port-forward add --port 8080- refused (exit 2)
+  PASS  port-forward add --to 192.0.2 refused (exit 2)
+  PASS  port-forward add --to 2001:db8::1 refused (exit 2)
+  PASS  port-forward add --to-port 0 refused (exit 2)
+  PASS  port-forward add --from 203.0.113.0/33 refused (exit 2)
+  PASS  port-forward add --from 203.0.113.5,203.0.113.5 refused (exit 2)
+  PASS  port-forward add --from 203.0.113.5,,203.0.113.6 refused (exit 2)
+  PASS  port-forward add --from 1.0.0.1,1.0.0.2,1.0.0.3,1.0.0.4,1.0.0.5,1.0.0.6,1.0.0.7,1.0.0.8,1.0.0.9 refused (exit 2)
+  PASS  port-forward add --from 2001:db8::/48 refused (exit 2)
+  PASS  port-forward add --window 9 refused (exit 2)
+  PASS  port-forward add --bogus x refused (exit 2)
+  PASS  --to-port with a port range refused
+  PASS  add without --port refused
+  PASS  remove with --zone refused
+  PASS  no ubus call for any usage error
+
+## openwrt-port-forward-change: preview and refusals (busybox ash)
+
+  PASS  preview exits 10
+  PASS  preview: one section per source, the inner zone found
+  PASS  preview made no ubus call
+  PASS  a range, tcpudp, no --to-port: inner ports = outer
+  PASS    proto as fw4 writes it
+  PASS    no src_ip without --from
+  PASS  udp over a tcp forward's port: no conflict
+  PASS  a zone that does not exist: refused (exit 3)
+  PASS  a zone that does not exist: reason given
+  PASS  an inner address in no network (a live address only): refused (exit 3)
+  PASS  an inner address in no network (a live address only): reason given
+  PASS  the router's own address: refused (exit 3)
+  PASS  the router's own address: reason given
+  PASS  a broadcast address: refused (exit 3)
+  PASS  a broadcast address: reason given
+  PASS  a network in no zone: refused (exit 3)
+  PASS  a network in no zone: reason given
+  PASS  an inner address in the outer zone: refused (exit 3)
+  PASS  an inner address in the outer zone: reason given
+  PASS  a port a hand-made forward has: refused (exit 3)
+  PASS  a port a hand-made forward has: reason given
+  PASS  a port another forward of ours has (tcpudp): refused (exit 3)
+  PASS  a port another forward of ours has (tcpudp): reason given
+  PASS  a forward of that name, made otherwise: refused (exit 3)
+  PASS  a forward of that name, made otherwise: reason given
+  PASS  no change staged for any refusal
+  PASS  the same forward again: NO CHANGE, exit 0
+  PASS    says so and shows it
+  PASS    nothing staged or applied
+
+## openwrt-port-forward-change: apply, confirm, remove (busybox ash)
+
+  PASS  add exits 0
+  PASS  heading names the confirm
+  PASS  call order
+  PASS  applied with rollback
+  PASS  state: kind, name, check
+  PASS  status names it
+  PASS  a second change while it is pending: refused
+  PASS    naming it
+  PASS    so is a change without rollback
+  PASS  confirm web
+  PASS  rpcd's window passed, no cepf_web in the config: too late
+  PASS  rpcd lost it, cepf_web in the config: KEPT (the state's check)
+  PASS  remove preview
+  PASS  remove applied
+  PASS    state check: gone
+  PASS  rollback dns
+  PASS  remove of a hand-made forward: refused (exit 3)
+  PASS  remove of a hand-made forward: reason given
+  PASS  remove of no such forward: exit 4
+  PASS    said
+  PASS  an apply failure: exit 1, no state
+
+## openwrt-firewall-rule-list (sh)
+
+  PASS  list: by hand (to the router), ours (IPv6), a block
+  PASS  --json: lists as arrays
+  PASS  --json parses
+
+## openwrt-firewall-rule-change: arguments (sh)
+
+  PASS  rule add --name Ssh6 refused (exit 2)
+  PASS  rule add --name ssh__6 refused (exit 2)
+  PASS  rule add --src a-b refused (exit 2)
+  PASS  rule add --dest a-b refused (exit 2)
+  PASS  rule add --target allow refused (exit 2)
+  PASS  rule add --proto sctp refused (exit 2)
+  PASS  rule add --port 0 refused (exit 2)
+  PASS  rule add --port 22-22 refused (exit 2)
+  PASS  rule add --src-ip 2001:db8::/129 refused (exit 2)
+  PASS  rule add --src-ip 192.0.2.0/33 refused (exit 2)
+  PASS  rule add --src-ip host.example refused (exit 2)
+  PASS  rule add --src-ip 2001:db8:5::/48,2001:db8:5::/48 refused (exit 2)
+  PASS  rule add --src-ip 192.0.2.1/24/1 refused (exit 2)
+  PASS  rule add --dest-ip 192.0.2.20 refused (exit 2)
+  PASS  rule add --family 5 refused (exit 2)
+  PASS  rule add --family 4 refused (exit 2)
+  PASS  rule add --window 601 refused (exit 2)
+  PASS  rule add --bogus x refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --target accept' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --port 22' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --proto icmp --port 22' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 1.0.0.1,1.0.0.2,1.0.0.3,1.0.0.4,1.0.0.5,1.0.0.6,1.0.0.7,1.0.0.8,1.0.0.9,1.0.0.10,1.0.0.11,1.0.0.12,1.0.0.13,1.0.0.14,1.0.0.15,1.0.0.16,1.0.0.17' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 203.0.113.5 --dest-ip 2001:db8::20' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4' refused (exit 2)
+  PASS  rule 'remove --name r1 --src wan' refused (exit 2)
+  PASS  rule 'remove' refused (exit 2)
+  PASS  no ubus call for any usage error
+
+## openwrt-firewall-rule-change: preview and refusals (sh)
+
+  PASS  an inbound IPv6 rule naming the outside hosts
+  PASS    exit 10, no ubus call
+  PASS  a rule to the router: no dest, no family
+  PASS  mixed families: no family option
+  PASS    proto any
+  PASS  --family 6 without addresses
+  PASS  IPv4 addresses: family ipv4, tcpudp, a range
+  PASS    tcp udp
+  PASS  a source zone that does not exist: refused (exit 3)
+  PASS  a source zone that does not exist: reason given
+  PASS  a destination zone that does not exist: refused (exit 3)
+  PASS  a destination zone that does not exist: reason given
+  PASS  a rule of that name, made otherwise: refused (exit 3)
+  PASS  a rule of that name, made otherwise: reason given
+  PASS  no change staged for any refusal
+  PASS  the same rule again: NO CHANGE, exit 0
+  PASS    nothing staged or applied
+
+## openwrt-firewall-rule-change: apply, confirm, remove (sh)
+
+  PASS  add exits 0
+  PASS  heading names the confirm
+  PASS  a list staged as one array
+  PASS  applied with rollback
+  PASS  state
+  PASS  confirm
+  PASS  remove ours
+  PASS    state check: gone
+  PASS  rollback on request
+  PASS  remove of a hand-made rule: refused (exit 3)
+  PASS  remove of a hand-made rule: reason given
+  PASS  remove of no such rule: exit 4
+
+## openwrt-firewall-rule-list (busybox ash)
+
+  PASS  list: by hand (to the router), ours (IPv6), a block
+  PASS  --json: lists as arrays
+  PASS  --json parses
+
+## openwrt-firewall-rule-change: arguments (busybox ash)
+
+  PASS  rule add --name Ssh6 refused (exit 2)
+  PASS  rule add --name ssh__6 refused (exit 2)
+  PASS  rule add --src a-b refused (exit 2)
+  PASS  rule add --dest a-b refused (exit 2)
+  PASS  rule add --target allow refused (exit 2)
+  PASS  rule add --proto sctp refused (exit 2)
+  PASS  rule add --port 0 refused (exit 2)
+  PASS  rule add --port 22-22 refused (exit 2)
+  PASS  rule add --src-ip 2001:db8::/129 refused (exit 2)
+  PASS  rule add --src-ip 192.0.2.0/33 refused (exit 2)
+  PASS  rule add --src-ip host.example refused (exit 2)
+  PASS  rule add --src-ip 2001:db8:5::/48,2001:db8:5::/48 refused (exit 2)
+  PASS  rule add --src-ip 192.0.2.1/24/1 refused (exit 2)
+  PASS  rule add --dest-ip 192.0.2.20 refused (exit 2)
+  PASS  rule add --family 5 refused (exit 2)
+  PASS  rule add --family 4 refused (exit 2)
+  PASS  rule add --window 601 refused (exit 2)
+  PASS  rule add --bogus x refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --target accept' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --port 22' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --proto icmp --port 22' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 1.0.0.1,1.0.0.2,1.0.0.3,1.0.0.4,1.0.0.5,1.0.0.6,1.0.0.7,1.0.0.8,1.0.0.9,1.0.0.10,1.0.0.11,1.0.0.12,1.0.0.13,1.0.0.14,1.0.0.15,1.0.0.16,1.0.0.17' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 203.0.113.5 --dest-ip 2001:db8::20' refused (exit 2)
+  PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4' refused (exit 2)
+  PASS  rule 'remove --name r1 --src wan' refused (exit 2)
+  PASS  rule 'remove' refused (exit 2)
+  PASS  no ubus call for any usage error
+
+## openwrt-firewall-rule-change: preview and refusals (busybox ash)
+
+  PASS  an inbound IPv6 rule naming the outside hosts
+  PASS    exit 10, no ubus call
+  PASS  a rule to the router: no dest, no family
+  PASS  mixed families: no family option
+  PASS    proto any
+  PASS  --family 6 without addresses
+  PASS  IPv4 addresses: family ipv4, tcpudp, a range
+  PASS    tcp udp
+  PASS  a source zone that does not exist: refused (exit 3)
+  PASS  a source zone that does not exist: reason given
+  PASS  a destination zone that does not exist: refused (exit 3)
+  PASS  a destination zone that does not exist: reason given
+  PASS  a rule of that name, made otherwise: refused (exit 3)
+  PASS  a rule of that name, made otherwise: reason given
+  PASS  no change staged for any refusal
+  PASS  the same rule again: NO CHANGE, exit 0
+  PASS    nothing staged or applied
+
+## openwrt-firewall-rule-change: apply, confirm, remove (busybox ash)
+
+  PASS  add exits 0
+  PASS  heading names the confirm
+  PASS  a list staged as one array
+  PASS  applied with rollback
+  PASS  state
+  PASS  confirm
+  PASS  remove ours
+  PASS    state check: gone
+  PASS  rollback on request
+  PASS  remove of a hand-made rule: refused (exit 3)
+  PASS  remove of a hand-made rule: reason given
+  PASS  remove of no such rule: exit 4
+
+## openwrt-block-list (sh)
+
+  PASS  list: our block only
+  PASS  --json
+
+## openwrt-block-change (sh)
+
+  PASS  block 'block' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00:05 --address 192.0.2.10' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00' refused (exit 2)
+  PASS  block 'block --address 192.0.2.256' refused (exit 2)
+  PASS  block 'block --address 192.0.2.0/24' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00:05 --zone w-an' refused (exit 2)
+  PASS  block 'lift --mac aa:bb:cc:00:00:05 --zone wan' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00:05 --bogus' refused (exit 2)
+  PASS  block 'unblock --mac aa:bb:cc:00:00:05' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  block by MAC: preview
+  PASS  block by IPv4 address: its section
+  PASS    and family
+  PASS  block by IPv6 address towards another zone
+  PASS    family ipv6
+  PASS  the same block again: NO CHANGE
+  PASS  a client blocked towards another zone: refused (exit 3)
+  PASS  a client blocked towards another zone: reason given
+  PASS  a zone that does not exist: refused (exit 3)
+  PASS  a zone that does not exist: reason given
+  PASS  block: exit 0
+  PASS    heading
+  PASS    the changes are the preview's
+  PASS    the block and the reload
+  PASS    without rollback
+  PASS    fw4 reloaded
+  PASS    no state file
+  PASS  fw4 reload failing: still exit 0, said
+  PASS  lift
+  PASS  lift of a client not blocked: exit 4
+  PASS    said
+  PASS  a block while an apply with rollback is pending: refused (exit 3)
+  PASS  a block while an apply with rollback is pending: reason given
+
+## openwrt-block-list (busybox ash)
+
+  PASS  list: our block only
+  PASS  --json
+
+## openwrt-block-change (busybox ash)
+
+  PASS  block 'block' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00:05 --address 192.0.2.10' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00' refused (exit 2)
+  PASS  block 'block --address 192.0.2.256' refused (exit 2)
+  PASS  block 'block --address 192.0.2.0/24' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00:05 --zone w-an' refused (exit 2)
+  PASS  block 'lift --mac aa:bb:cc:00:00:05 --zone wan' refused (exit 2)
+  PASS  block 'block --mac aa:bb:cc:00:00:05 --bogus' refused (exit 2)
+  PASS  block 'unblock --mac aa:bb:cc:00:00:05' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  block by MAC: preview
+  PASS  block by IPv4 address: its section
+  PASS    and family
+  PASS  block by IPv6 address towards another zone
+  PASS    family ipv6
+  PASS  the same block again: NO CHANGE
+  PASS  a client blocked towards another zone: refused (exit 3)
+  PASS  a client blocked towards another zone: reason given
+  PASS  a zone that does not exist: refused (exit 3)
+  PASS  a zone that does not exist: reason given
+  PASS  block: exit 0
+  PASS    heading
+  PASS    the changes are the preview's
+  PASS    the block and the reload
+  PASS    without rollback
+  PASS    fw4 reloaded
+  PASS    no state file
+  PASS  fw4 reload failing: still exit 0, said
+  PASS  lift
+  PASS  lift of a client not blocked: exit 4
+  PASS    said
+  PASS  a block while an apply with rollback is pending: refused (exit 3)
+  PASS  a block while an apply with rollback is pending: reason given
+
+## openwrt-reboot (sh)
+
+  PASS  reboot '' refused (exit 2)
+  PASS  reboot 'now' refused (exit 2)
+  PASS  reboot 'reboot --delay 2' refused (exit 2)
+  PASS  reboot 'reboot --delay 61' refused (exit 2)
+  PASS  reboot 'reboot --delay 05' refused (exit 2)
+  PASS  reboot 'reboot --delay x' refused (exit 2)
+  PASS  reboot 'reboot --delay' refused (exit 2)
+  PASS  reboot 'reboot extra' refused (exit 2)
+  PASS  preview
+  PASS  an apply with rollback pending: refused (exit 3)
+  PASS    saying why
+  PASS  reboot: exit 0, the answer first
+  PASS    the run returned before the reboot (0 s)
+  PASS    no reboot yet
+  PASS    logged
+  PASS    the detached job rebooted once, after the delay
+
+## openwrt-reboot (busybox ash)
+
+  PASS  reboot '' refused (exit 2)
+  PASS  reboot 'now' refused (exit 2)
+  PASS  reboot 'reboot --delay 2' refused (exit 2)
+  PASS  reboot 'reboot --delay 61' refused (exit 2)
+  PASS  reboot 'reboot --delay 05' refused (exit 2)
+  PASS  reboot 'reboot --delay x' refused (exit 2)
+  PASS  reboot 'reboot --delay' refused (exit 2)
+  PASS  reboot 'reboot extra' refused (exit 2)
+  PASS  preview
+  PASS  an apply with rollback pending: refused (exit 3)
+  PASS    saying why
+  PASS  reboot: exit 0, the answer first
+  PASS    the run returned before the reboot (0 s)
+  PASS    no reboot yet
+  PASS    logged
+  PASS    the detached job rebooted once, after the delay
 
 ## openwrt-network-add and -remove: checks that cannot run
 
@@ -1539,6 +2428,17 @@ Generated: 2026-12-01T13:31:34Z
   PASS  openwrt-vpn schema: argv covers exactly the properties
   PASS  openwrt-wifi schema: argv covers exactly the properties
   PASS  openwrt-packages schema: argv covers exactly the properties
+  PASS  openwrt-dhcp-static-list schema: argv covers exactly the properties
+  PASS  openwrt-dhcp-static-change schema: argv covers exactly the properties
+  PASS  openwrt-dns-host-list schema: argv covers exactly the properties
+  PASS  openwrt-dns-host-change schema: argv covers exactly the properties
+  PASS  openwrt-port-forward-list schema: argv covers exactly the properties
+  PASS  openwrt-port-forward-change schema: argv covers exactly the properties
+  PASS  openwrt-firewall-rule-list schema: argv covers exactly the properties
+  PASS  openwrt-firewall-rule-change schema: argv covers exactly the properties
+  PASS  openwrt-block-list schema: argv covers exactly the properties
+  PASS  openwrt-block-change schema: argv covers exactly the properties
+  PASS  openwrt-reboot schema: argv covers exactly the properties
   PASS  openwrt-firewall-reload schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {"text": true} runs (exit 0)
@@ -1558,6 +2458,27 @@ Generated: 2026-12-01T13:31:34Z
   PASS  openwrt-network-remove schema argv for {"name": "lan", "preview": true} runs (exit 3)
   PASS  openwrt-network-confirm schema argv for {"action": "status"} runs (exit 0)
   PASS  openwrt-network-confirm schema argv for {"action": "confirm", "name": "vlan201"} runs (exit 1)
+  PASS  openwrt-dhcp-static-list schema argv for {} runs (exit 0)
+  PASS  openwrt-dhcp-static-list schema argv for {"json": true, "text": true} runs (exit 0)
+  PASS  openwrt-dhcp-static-change schema argv for {"action": "pin", "name": "sw-01", "mac": "aa:bb:cc:00:00:03", "address": "192.0.2.50", "preview": true} runs (exit 10)
+  PASS  openwrt-dhcp-static-change schema argv for {"action": "pin-current", "mac": "aa:bb:cc:00:00:03", "preview": true} runs (exit 10)
+  PASS  openwrt-dhcp-static-change schema argv for {"action": "remove", "name": "nas-01", "preview": true} runs (exit 10)
+  PASS  openwrt-dhcp-static-change schema argv for {"action": "remove", "mac": "aa:bb:cc:00:00:09"} runs (exit 4)
+  PASS  openwrt-dns-host-list schema argv for {"json": true} runs (exit 0)
+  PASS  openwrt-dns-host-change schema argv for {"action": "add", "name": "printer.lan", "address": "2001:db8::30", "preview": true} runs (exit 10)
+  PASS  openwrt-dns-host-change schema argv for {"action": "remove", "name": "nas", "address": "192.0.2.20", "preview": true} runs (exit 10)
+  PASS  openwrt-port-forward-list schema argv for {"json": true} runs (exit 0)
+  PASS  openwrt-port-forward-change schema argv for {"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true} runs (exit 10)
+  PASS  openwrt-port-forward-change schema argv for {"action": "remove", "name": "dns", "preview": true} runs (exit 10)
+  PASS  openwrt-firewall-rule-list schema argv for {"json": true} runs (exit 0)
+  PASS  openwrt-firewall-rule-change schema argv for {"action": "add", "name": "ssh_in", "src": "wan", "dest": "lan", "target": "accept", "proto": "tcp", "port": "22", "src_ip": "2001:db8:5::7,2001:db8:6::/48", "dest_ip": "2001:db8::20", "family": "6", "window": 30, "preview": true} runs (exit 10)
+  PASS  openwrt-firewall-rule-change schema argv for {"action": "add", "name": "icmp_in", "src": "wan", "dest": "router", "target": "drop", "proto": "icmp", "preview": true} runs (exit 10)
+  PASS  openwrt-firewall-rule-change schema argv for {"action": "remove", "name": "ssh6", "preview": true} runs (exit 10)
+  PASS  openwrt-block-list schema argv for {} runs (exit 0)
+  PASS  openwrt-block-change schema argv for {"action": "block", "mac": "aa:bb:cc:00:00:05", "zone": "wan", "preview": true} runs (exit 10)
+  PASS  openwrt-block-change schema argv for {"action": "lift", "address": "192.0.2.10"} runs (exit 4)
+  PASS  openwrt-reboot schema argv for {"delay": 10, "preview": true} runs (exit 10)
+  PASS  port-forward schema window bounds = script bounds
   PASS  openwrt-status schema argv for {} runs (exit 0)
   PASS  openwrt-status schema argv for {"json": true} runs (exit 0)
   PASS  openwrt-interfaces schema argv for {"json": true, "text": true} runs (exit 0)
@@ -1604,6 +2525,11 @@ Generated: 2026-12-01T13:31:34Z
   PASS  openwrt-vpn schema: json is the first property
   PASS  openwrt-wifi schema: json is the first property
   PASS  openwrt-packages schema: json is the first property
+  PASS  openwrt-dhcp-static-list schema: json is the first property
+  PASS  openwrt-dns-host-list schema: json is the first property
+  PASS  openwrt-port-forward-list schema: json is the first property
+  PASS  openwrt-firewall-rule-list schema: json is the first property
+  PASS  openwrt-block-list schema: json is the first property
   PASS  add schema window bounds = script bounds
   PASS  confirm schema actions = script actions
   PASS  log schema lines bounds = script bounds
@@ -1664,10 +2590,32 @@ Generated: 2026-12-01T13:31:34Z
   PASS    its sidecar beside it, 644
   PASS  installed openwrt-packages.sh
   PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dhcp-static-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dhcp-static-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-host-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-host-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-port-forward-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-port-forward-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-firewall-rule-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-firewall-rule-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-block-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-block-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-reboot.sh
+  PASS    its sidecar beside it, 644
   PASS  no scripts.conf entry for a sidecar
   PASS  a sidecar install reported
   PASS  an entry per script appended, each once
-  PASS  twenty-two scripts
+  PASS  the scripts install.sh installs are the ones tested
   PASS  openwrt-read.lib installed beside the scripts, not executable
   PASS  openwrt-network.lib installed beside the scripts, not executable
   PASS  no scripts.conf entry for the library
@@ -1706,5 +2654,5 @@ Generated: 2026-12-01T13:31:34Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 1537 passed, 0 failed, 0 skipped
+Results: 2371 passed, 0 failed, 0 skipped
 VERDICT: PASS

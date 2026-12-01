@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -1603,6 +1603,37 @@ chg_refused "a block while an apply with rollback is pending" "another apply wit
 
 done
 
+printf '#!/bin/sh\necho "reboot $*" >> "$STUB_LOG"\n' > "$B/reboot"
+chmod 755 "$B/reboot"
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-reboot ($SH)"
+net_router
+printf '3725.12 7000.00\n' > "$R/proc/uptime"
+: > "$STUB_LOG"
+for bad in "" "now" "reboot --delay 2" "reboot --delay 61" "reboot --delay 05" "reboot --delay x" "reboot --delay" "reboot extra"; do
+    # shellcheck disable=SC2086
+    run "$SH" openwrt-reboot $bad
+    expect_eq "reboot '$bad' refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-reboot reboot --preview
+expect_eq "preview" "10|PREVIEW - nothing changed: the router would reboot in 5 s (uptime 3725 s)" "$RC|$OUT"
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+run "$SH" openwrt-reboot reboot --delay 3
+expect_eq "an apply with rollback pending: refused (exit 3)" 3 "$RC"
+expect_has "  saying why" "$ERR" "a reboot now would keep it unconfirmed"
+rm -f "$D/rpcd.pending"
+: > "$STUB_LOG"
+t0="$(date +%s)"
+run "$SH" openwrt-reboot reboot --delay 3
+t1="$(date +%s)"
+expect_eq "reboot: exit 0, the answer first" "0|REBOOTING in 3 s (uptime 3725 s); the connection drops then" "$RC|$OUT"
+[ $((t1 - t0)) -lt 3 ] && pass "  the run returned before the reboot ($((t1 - t0)) s)" || fail "  the run returned before the reboot" "$((t1 - t0)) s"
+expect_eq "  no reboot yet" 0 "$(calls reboot)"
+expect_has "  logged" "$(grep '^logger' "$STUB_LOG")" "reboot requested: in 3 s (uptime 3725 s)"
+sleep 4
+expect_eq "  the detached job rebooted once, after the delay" 1 "$(calls reboot)"
+done
+
 # --- the network changes fail closed ---------------------------------------------
 # An awk that fails (here: one that exits 2 at once) must stop the add and the
 # remove before anything is staged: a check that cannot run is no check.
@@ -2347,6 +2378,7 @@ EOF
     check_render openwrt-block-list '{}' 0
     check_render openwrt-block-change '{"action": "block", "mac": "aa:bb:cc:00:00:05", "zone": "wan", "preview": true}' 10
     check_render openwrt-block-change '{"action": "lift", "address": "192.0.2.10"}' 4
+    check_render openwrt-reboot '{"delay": 10, "preview": true}' 10
     expect_eq "port-forward schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-port-forward-change.sh.schema.json")"
     read_router
     printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' > "$D/nslookup.out"

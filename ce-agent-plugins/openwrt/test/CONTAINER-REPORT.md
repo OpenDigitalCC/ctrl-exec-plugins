@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T12:29:36Z
+Generated: 2026-12-01T14:49:09Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -55,6 +55,28 @@ Generated: 2026-12-01T12:29:36Z
   PASS  package has openwrt-wifi.sh.schema.json
   PASS  package has openwrt-packages.sh, executable
   PASS  package has openwrt-packages.sh.schema.json
+  PASS  package has openwrt-dhcp-static-list.sh, executable
+  PASS  package has openwrt-dhcp-static-list.sh.schema.json
+  PASS  package has openwrt-dhcp-static-change.sh, executable
+  PASS  package has openwrt-dhcp-static-change.sh.schema.json
+  PASS  package has openwrt-dns-host-list.sh, executable
+  PASS  package has openwrt-dns-host-list.sh.schema.json
+  PASS  package has openwrt-dns-host-change.sh, executable
+  PASS  package has openwrt-dns-host-change.sh.schema.json
+  PASS  package has openwrt-port-forward-list.sh, executable
+  PASS  package has openwrt-port-forward-list.sh.schema.json
+  PASS  package has openwrt-port-forward-change.sh, executable
+  PASS  package has openwrt-port-forward-change.sh.schema.json
+  PASS  package has openwrt-firewall-rule-list.sh, executable
+  PASS  package has openwrt-firewall-rule-list.sh.schema.json
+  PASS  package has openwrt-firewall-rule-change.sh, executable
+  PASS  package has openwrt-firewall-rule-change.sh.schema.json
+  PASS  package has openwrt-block-list.sh, executable
+  PASS  package has openwrt-block-list.sh.schema.json
+  PASS  package has openwrt-block-change.sh, executable
+  PASS  package has openwrt-block-change.sh.schema.json
+  PASS  package has openwrt-reboot.sh, executable
+  PASS  package has openwrt-reboot.sh.schema.json
   PASS  package has openwrt-network.lib, not executable
   PASS  package has openwrt-read.lib, not executable
   PASS  package has no test/
@@ -67,7 +89,7 @@ Generated: 2026-12-01T12:29:36Z
   PASS  dry-run changed nothing
   PASS  dry-run left scripts.conf
   PASS  install.sh exits 0
-  PASS  a scripts.conf entry per script (22)
+  PASS  a scripts.conf entry per script
   PASS  agent.conf untouched
   PASS  installed scripts pass sh -n
   PASS  second run changes nothing
@@ -93,6 +115,17 @@ Generated: 2026-12-01T12:29:36Z
   PASS  openwrt-vpn: no args exits 2
   PASS  openwrt-wifi: no args exits 2
   PASS  openwrt-packages: no args exits 2
+  PASS  openwrt-dhcp-static-list: no args exits 2
+  PASS  openwrt-dhcp-static-change: no args exits 2
+  PASS  openwrt-dns-host-list: no args exits 2
+  PASS  openwrt-dns-host-change: no args exits 2
+  PASS  openwrt-port-forward-list: no args exits 2
+  PASS  openwrt-port-forward-change: no args exits 2
+  PASS  openwrt-firewall-rule-list: no args exits 2
+  PASS  openwrt-firewall-rule-change: no args exits 2
+  PASS  openwrt-block-list: no args exits 2
+  PASS  openwrt-block-change: no args exits 2
+  PASS  openwrt-reboot: no args exits 2
   PASS  service name '-x' refused
   PASS  service name '..' refused
   PASS  service name '../network' refused
@@ -159,6 +192,7 @@ Generated: 2026-12-01T12:29:36Z
   PASS  add again exits 0
   PASS  confirm exits 0
   PASS  confirm says so
+  PASS    then the firewall line (fw4 cannot load here)
   PASS  confirmed: the change is still there after the window
   PASS  status after confirm
   PASS  confirm with nothing pending exits 1
@@ -189,6 +223,108 @@ Generated: 2026-12-01T12:29:36Z
   PASS  and says nothing changed
   PASS  add without rpcd changed no config
   PASS  add without rpcd left no pending state
+  PASS  dhcp-static list exits 0
+  PASS  dhcp-static list: the hand-made pin, held now
+  PASS  dhcp-static list --json parses (jsonfilter)
+  PASS  pin --preview exits 10
+  PASS  pin --preview changed nothing
+  PASS  pin of a pinned MAC refused
+  PASS  pin outside every network refused
+  PASS  no refusal changed a config
+  PASS  pin-current exits 0
+  PASS  pin-current heading
+  PASS  the dnsmasq reload is reported
+  INFO  dnsmasq without procd: dnsmasq: reload failed; procd reloads it from the committed config
+  PASS  committed: the pin's address
+  PASS  committed: the MAC
+  PASS  committed: the marker
+  PASS  nothing left staged in /tmp/.uci
+  PASS  no apply with rollback pending after a pin
+  PASS  pin-current again: no change, exit 0
+  PASS  the list shows our pin
+  PASS  remove the hand-made pin by name exits 0
+  PASS  the anonymous host section is gone
+  PASS  another tool's staged change is still staged
+  PASS    and was not committed with ours
+  PASS  remove ours by MAC exits 0
+  PASS  remove again: not found (exit 4)
+  PASS  dhcp-static: back to the base config
+  PASS  dns-host list: the hand-made record
+  PASS  dns-host add --preview exits 10
+  PASS  dns-host add --preview changed nothing
+  PASS  dns-host add (IPv6) exits 0
+  PASS  committed: name and address
+  PASS  an IPv4 record beside it exits 0
+  PASS    in the next free section
+  PASS  the same again: NO CHANGE
+  PASS  another IPv4 address for it refused
+  PASS  dns-host list --json parses: three records
+  PASS  remove the hand-made record exits 0
+  PASS    it is gone
+  PASS  remove both of ours exits 0
+  PASS    both gone
+  PASS  remove again: not found (exit 4)
+  PASS  nothing left staged in /tmp/.uci
+  PASS  dns-host: back to the base config
+  PASS  port-forward add --preview exits 10
+  PASS  port-forward --preview changed nothing
+  PASS  port-forward add exits 0
+  PASS  port-forward heading
+  PASS  committed: the forward and its second source
+  PASS  fw4 has no new warning about our forward
+  PASS  fw4 makes the DNAT of the first source
+  PASS  fw4 makes the DNAT of the second source
+  PASS  status: the forward is pending
+  PASS  a pin while the forward is pending: refused
+  PASS  port-forward, no confirm: after the window the configs are as before (byte for byte)
+  PASS  a late confirm says rolled back
+  PASS  confirm the forward
+  PASS  confirmed: the forward is still there after the window
+  PASS  the same forward again: NO CHANGE
+  PASS  port-forward list --json: ours, two sections
+  PASS  remove the forward exits 0
+  PASS    both sections gone
+  PASS  confirm the remove
+  PASS  port-forward: add then remove, both confirmed: configs as at the start
+  PASS  rule add (inbound IPv6) exits 0
+  PASS  committed: the lists and the family
+  PASS  fw4 has no new warning about our rule
+  INFO  fw4 print, the rule:   ip6 saddr { 2001:db8:5::7, 2001:db8:6::/48 } ip6 daddr 2001:db8::20 tcp dport 22 counter jump accept_to_lan comment "!fw4: ssh_in"
+  PASS  fw4 makes the IPv6 rule: to the inner host's port
+  PASS    from the named outside host
+  PASS    and the outside prefix
+  PASS  confirm the rule
+  PASS  the same rule again: NO CHANGE
+  PASS  rule list: ours
+  PASS  rule list: the one by hand, to the router
+  PASS  remove and confirm
+  PASS  rule: add then remove, both confirmed: configs as at the start
+  PASS  a reject of the agent's port from mgmt: applied, pending
+  PASS  fw4 would reject it
+  PASS  never confirmed: rpcd restored the firewall config after the window
+  PASS  status: rolled back
+  PASS  the hand-made rule's name is no name of ours (usage)
+  PASS  block --preview exits 10
+  PASS  block --preview changed nothing
+  PASS  block by MAC exits 0
+  PASS  committed at once: the block rule
+  PASS  no apply with rollback pending after a block
+  PASS  fw4 has no new warning about the block
+  PASS  fw4 rejects the client's traffic to wan
+  PASS  block by address exits 0
+  PASS  fw4 rejects the address's IPv4 to wan
+  PASS  the same block again: NO CHANGE
+  PASS  block list --json: two
+  PASS  lift exits 0
+  PASS  lift the other
+  PASS  lift again: not found (exit 4)
+  PASS  block: blocked and lifted: configs as at the start
+  PASS  reboot --preview exits 10
+  PASS    says what would happen, with the uptime
+  PASS  reboot while a rule waits for its confirm: refused (exit 3)
+  PASS    naming it
+  PASS  rolled back
+  PASS  reboot: configs as at the start
   PASS  openwrt-status: no args exits 2
   PASS  openwrt-status: unknown subcommand exits 2
   PASS  openwrt-interfaces: no args exits 2
@@ -274,5 +410,5 @@ Generated: 2026-12-01T12:29:36Z
   PASS  package files removed (opkg leaves empty folders)
   PASS  installed scripts stay (operator's to remove)
 
-Results: 268 passed, 0 failed, 0 skipped
+Results: 402 passed, 0 failed, 0 skipped
 VERDICT: PASS

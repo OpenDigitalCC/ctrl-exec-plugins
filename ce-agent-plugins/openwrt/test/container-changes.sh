@@ -308,6 +308,18 @@ r openwrt-block-change lift --address 192.0.2.10
 check "lift again: not found (exit 4)" 4 "$RC"
 same base "block: blocked and lifted: configs as at the start"
 
+# --- reboot (no reboot in a container: preview and the refusal) -----------------------
+r openwrt-reboot reboot --preview
+check "reboot --preview exits 10" 10 "$RC"
+has "  says what would happen, with the uptime" "$OUT" "PREVIEW - nothing changed: the router would reboot in 5 s (uptime "
+r openwrt-firewall-rule-change add --name pend --src lan --dest router --proto icmp --target accept --window 30
+r openwrt-reboot reboot --delay 3
+check "reboot while a rule waits for its confirm: refused (exit 3)" 3 "$RC"
+has "  naming it" "$ERR" "rule-add pend is waiting for its confirm; a reboot now would keep it unconfirmed"
+r openwrt-network-confirm rollback pend
+has "rolled back" "$OUT" "ROLLED BACK rule-add pend"
+same base "reboot: configs as at the start"
+
 # --- end -------------------------------------------------------------------------
 kill "$RPCD" 2> /dev/null
 for c in network dhcp firewall; do cp "/tmp/image.$c" "/etc/config/$c"; done

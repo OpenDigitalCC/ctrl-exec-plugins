@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "description": "Restart the router. Starts a detached job that reboots after delay seconds (default 5) and answers at once, so the result ('REBOOTING in N s (uptime U s); the connection drops then') reaches the caller before the connection drops; a smaller uptime afterwards shows the restart happened. Refused (exit 3, nothing done) while an apply with rollback is pending (a reboot would keep that change unconfirmed). With preview, prints 'PREVIEW - nothing changed' and exits 10. Exit 0 reboot started, 1 failed, 2 usage, 3 refused, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "delay": {
+        "type": "integer",
+        "description": "Seconds before the reboot. Default 5.",
+        "minimum": 3,
+        "maximum": 60
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Say what would happen and change nothing (exit 10)."
+      }
+    }
+  },
+  "argv": [ "reboot",
+    { "arg": "delay", "flag": "--delay" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

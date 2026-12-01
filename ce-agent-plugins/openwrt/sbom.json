@@ -7,7 +7,7 @@
       "type": "application",
       "name": "openwrt",
       "version": "0.1.0",
-      "description": "Manage an OpenWrt router through a ctrl-exec agent: firewall reload, connected clients, service restart, system log tail, network configuration read, adding or removing a network with rollback, and the reads: status, interfaces, routes and neighbours, IPv6, firewall as applied, DHCP leases, DNS, reachability, packet capture, connection tracking, kernel log, WireGuard, Wi-Fi and packages (text by default, --json)"
+      "description": "Manage an OpenWrt router through a ctrl-exec agent: firewall reload, connected clients, service restart, system log tail, network configuration read, adding or removing a network with rollback, port forwards and firewall rules with rollback, DHCP pins, local DNS host records, client blocks and a reboot (each change with a list of its own), and the reads: status, interfaces, routes and neighbours, IPv6, firewall as applied, DHCP leases, DNS, reachability, packet capture, connection tracking, kernel log, WireGuard, Wi-Fi and packages (text by default, --json)"
     }
   },
   "components": [
@@ -214,6 +214,12 @@
       "name": "openwrt-block-change",
       "version": "0.1.0",
       "description": "Agent script (POSIX sh): block a client by MAC or address from the outward zone, or lift the block, staged in an rpcd session and applied at once; --preview changes nothing"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-reboot",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): reboot the router from a detached job after a short delay, the answer sent first; refused while an apply with rollback is pending"
     },
     {
       "type": "application",

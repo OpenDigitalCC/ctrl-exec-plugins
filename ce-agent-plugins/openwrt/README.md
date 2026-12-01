@@ -9,7 +9,7 @@ brand: odcc
 ## Purpose
 
 A ctrl-exec agent on an OpenWrt router has nothing OpenWrt-specific to run
-out of the box. This plugin adds twenty-two agent scripts, each allowlisted
+out of the box. This plugin adds thirty-three agent scripts, each allowlisted
 and profiled on its own, that use the router's own shell and tools (busybox
 `ash`, `ubus`, `uci`, `logread`, `rpcd`, `nft`). Reading and changing are
 separate scripts, so a grant by script name can allow reading alone:
@@ -48,6 +48,7 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-firewall-rule-change` | add or remove a named firewall rule (IPv4 and IPv6), with rollback | yes |
 | `openwrt-block-list` | the clients blocked from the outward zone | no |
 | `openwrt-block-change` | block a client (by MAC or address) from the outward zone, or lift it | yes |
+| `openwrt-reboot` | restart the router, the answer sent before the connection drops | yes |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -112,7 +113,7 @@ Tested on
 | busybox (`ash`, `awk`, `sed`, `grep`, `tail`, `cmp`, `ip`) | the router (default) | all scripts, `install.sh` |
 | `ubus` | the router (default) | `openwrt-clients` (hostapd) |
 | `uci` | the router (default) | `openwrt-clients` (lease file path), the network scripts (read) |
-| `rpcd` (`ubus` objects `uci`, `session`) | the router (default with LuCI) | `openwrt-network-add`, `-remove`, `-confirm` (staging, apply with rollback) |
+| `rpcd` (`ubus` objects `uci`, `session`) | the router (default with LuCI) | every change script: staging, apply with or without rollback, confirm |
 | `jsonfilter` | the router (default) | only the container test |
 | `logd` (`logread`) | the router (default) | `openwrt-log` |
 | procd init scripts, `firewall4` or `firewall` | the router (default) | firewall reload, service restart |
@@ -196,7 +197,7 @@ sh /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt/install.sh
 
 `install.sh [--script-dir DIR] [--dry-run]` (POSIX sh, runs under busybox):
 
-- puts the twenty-two scripts in the script directory (default
+- puts the thirty-three scripts in the script directory (default
   `/opt/ctrl-exec-scripts`, root:root 755) and the libraries
   `openwrt-network.lib` and `openwrt-read.lib` beside them (root:root 644;
   the scripts source them from their own folder, they are never run and have
@@ -306,6 +307,7 @@ openwrt-firewall-rule-list = /opt/ctrl-exec-scripts/openwrt-firewall-rule-list.s
 openwrt-firewall-rule-change = /opt/ctrl-exec-scripts/openwrt-firewall-rule-change.sh profile=openwrt
 openwrt-block-list = /opt/ctrl-exec-scripts/openwrt-block-list.sh profile=openwrt
 openwrt-block-change = /opt/ctrl-exec-scripts/openwrt-block-change.sh profile=openwrt
+openwrt-reboot = /opt/ctrl-exec-scripts/openwrt-reboot.sh profile=openwrt
 ```
 
 Leave out the lines for the operations a router should not offer. The
@@ -869,6 +871,20 @@ Both apply with rollback, as port forwards do.
 : Deletes the block `block` made; a client not blocked by it is exit 4.
   A block made by hand is lifted with LuCI or by hand.
 
+### Reboot
+
+`openwrt-reboot.sh reboot [--delay SECONDS] [--preview]`
+: Starts a detached job (a session of its own via busybox `setsid`, no
+  output held open) that waits SECONDS (default 5, 3-60) and runs `reboot`,
+  then prints `REBOOTING in N s (uptime U s); the connection drops then`
+  and exits 0 at once: the answer reaches the caller while the router is
+  still up. A smaller uptime from `openwrt-status` afterwards shows the
+  restart happened, and `ced ping` that the agent is back. Refused (exit
+  3) while an apply with rollback is pending, ours or LuCI's: rpcd holds the
+  rollback in memory, so a reboot inside the window would keep the change
+  unconfirmed. `--preview` prints `PREVIEW - nothing changed: the router
+  would reboot in N s (uptime U s)` and exits 10.
+
 ## Examples
 
 ```sh
@@ -931,6 +947,8 @@ ced run router-01 openwrt-firewall-rule-change -- remove --name ssh_in
 ced run router-01 openwrt-block-change -- block --mac aa:bb:cc:00:00:05
 ced run router-01 openwrt-block-list -- list
 ced run router-01 openwrt-block-change -- lift --mac aa:bb:cc:00:00:05
+ced run router-01 openwrt-reboot -- reboot --preview
+ced run router-01 openwrt-reboot -- reboot --delay 5
 ```
 
 `openwrt-status -- show` on a router:
@@ -984,6 +1002,14 @@ the image's real `uci`, `ubusd` and `rpcd` on a scratch config: show, preview,
 refusals (including the mgmt NIC), an add left to roll back (configs byte for
 byte as before), an add confirmed, a remove rolled back on request and one
 confirmed, another session's pending apply, and rpcd stopped; then
+`test/container-changes.sh` runs the 0.3.16 change scripts and their lists
+against the same real `uci`, `ubusd` and `rpcd`: previews that change
+nothing, refusals, applies read back with `uci` (and fw4's own `print` of
+the forwards, rules and blocks, without a new warning), a change another
+tool staged and did not commit left alone, repeats (`NO CHANGE`), a forward
+and a reject of the agent's port left to roll back (configs byte for byte
+as before), confirms, removes, and the reboot's refusal while a change is
+pending; then
 `test/container-reads.sh` runs the read scripts under the image's busybox,
 `uci`, `ip`, `nft` and `opkg`: real output shapes read back with
 `jsonfilter`, ping and traceroute on loopback, a TCP connect to a real
@@ -1034,7 +1060,12 @@ a new target needs no code change.
   apply` without rollback (rpcd then discards the snapshot; the container
   test shows this). A reboot inside the window keeps a change that cut the
   router off. This is LuCI's rollback with LuCI's limits. Keep other changes
-  off the router while a network change waits for its confirm.
+  off the router while a change waits for its confirm: the plugin's own
+  changes and `openwrt-reboot` refuse to run then.
+- A port forward is IPv4 (DNAT). A client block by address covers that
+  address's family only, and connections open at the block stay up until
+  they end. DNS host records compare IPv6 addresses as written (lower
+  case), not expanded.
 - A rollback restores the three configs as they were at the apply: a change
   made to `network`, `dhcp` or `firewall` by anything else during the window
   is lost with it.
