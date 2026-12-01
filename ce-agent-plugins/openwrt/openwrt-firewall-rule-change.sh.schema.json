@@ -1,0 +1,86 @@
+{
+  "version": "1",
+  "description": "Add or remove a named firewall rule, IPv4 and IPv6. add: name, source zone, destination zone or router (traffic to the router itself), target accept, reject or drop, optional protocol (default any), destination port (tcp, udp or tcpudp), source and destination addresses or prefixes (IPv4 or IPv6, an inbound IPv6 rule names the allowed outside hosts as src_ip), family (else the addresses' own). remove: by name, only a rule this plugin made. Refused (exit 3, nothing changed) when a zone does not exist, the name exists made otherwise, or an apply with rollback is pending. An identical rule that exists is 'NO CHANGE' (exit 0). A rule can cut the router off from its dispatcher, so it is applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm NAME within the window after checking the router can still be reached, or the router restores its firewall config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "add or remove.",
+        "enum": ["add", "remove"]
+      },
+      "name": {
+        "type": "string",
+        "description": "Name of the rule, such as ssh_in: a-z first, then a-z 0-9 _ (no __, no _ at the end).",
+        "pattern": "^[a-z](_?[a-z0-9])*$",
+        "maxLength": 20
+      },
+      "src": {
+        "type": "string",
+        "description": "Source firewall zone, such as wan (add).",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,10}$"
+      },
+      "dest": {
+        "type": "string",
+        "description": "Destination firewall zone, or router for traffic to the router itself (add).",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,10}$"
+      },
+      "target": {
+        "type": "string",
+        "description": "What the rule does (add).",
+        "enum": ["accept", "reject", "drop"]
+      },
+      "proto": {
+        "type": "string",
+        "description": "Protocol. Default any.",
+        "enum": ["tcp", "udp", "tcpudp", "icmp", "any"]
+      },
+      "port": {
+        "type": "string",
+        "description": "Destination port 1-65535, or a range P-P; needs proto tcp, udp or tcpudp.",
+        "pattern": "^[1-9][0-9]{0,4}(-[1-9][0-9]{0,4})?$"
+      },
+      "src_ip": {
+        "type": "string",
+        "description": "Source addresses or prefixes, IPv4 or IPv6, separated by commas, at most 16, such as 2001:db8:5::7,203.0.113.0/24.",
+        "pattern": "^[0-9A-Fa-f:./]+(,[0-9A-Fa-f:./]+){0,15}$"
+      },
+      "dest_ip": {
+        "type": "string",
+        "description": "Destination addresses or prefixes, IPv4 or IPv6, separated by commas, at most 16.",
+        "pattern": "^[0-9A-Fa-f:./]+(,[0-9A-Fa-f:./]+){0,15}$"
+      },
+      "family": {
+        "type": "string",
+        "description": "4 or 6. Default: the family of the addresses (none when they are mixed or absent).",
+        "enum": ["4", "6"]
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": ["action", "name"]
+  },
+  "argv": [ { "arg": "action" },
+    { "arg": "name", "flag": "--name" },
+    { "arg": "src", "flag": "--src" },
+    { "arg": "dest", "flag": "--dest" },
+    { "arg": "target", "flag": "--target" },
+    { "arg": "proto", "flag": "--proto" },
+    { "arg": "port", "flag": "--port" },
+    { "arg": "src_ip", "flag": "--src-ip" },
+    { "arg": "dest_ip", "flag": "--dest-ip" },
+    { "arg": "family", "flag": "--family" },
+    { "arg": "window", "flag": "--window" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

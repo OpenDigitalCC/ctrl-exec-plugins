@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -1344,7 +1344,7 @@ config rule 'cerule_ssh6'
 	option target 'ACCEPT'
 
 config rule 'ceblock_aabbcc000009'
-	option name 'ce-block aa:bb:cc:00:00:09'
+	option name 'ce-block-aa:bb:cc:00:00:09'
 	option src '*'
 	option dest 'wan'
 	option src_mac 'aa:bb:cc:00:00:09'
@@ -1464,6 +1464,88 @@ touch "$D/fail.apply"
 # shellcheck disable=SC2086
 run "$SH" openwrt-port-forward-change $PF
 expect_eq "an apply failure: exit 1, no state" "1|no" "$RC|$([ -e "$R/var/run/openwrt-network.pending" ] && echo yes || echo no)"
+done
+
+SSH6="add --name ssh6 --src wan --dest lan --src-ip 2001:db8:5::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 --target accept"
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-firewall-rule-list ($SH)"
+fw_router
+run "$SH" openwrt-firewall-rule-list list
+expect_eq "list: by hand (to the router), ours (IPv6), a block" "rule Allow-agent src=lan dest=router proto=tcp dest_port=7443 target=ACCEPT section=@rule[0] ours=no|rule ssh6 src=wan dest=lan src_ip=2001:db8:5::/48 dest_ip=2001:db8::20 proto=tcp dest_port=22 family=ipv6 target=ACCEPT section=cerule_ssh6 ours=yes|rule ce-block-aa:bb:cc:00:00:09 src=* dest=wan src_mac=aa:bb:cc:00:00:09 proto=all target=REJECT section=ceblock_aabbcc000009 ours=block|ok: 3 rules" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-firewall-rule-list list --json
+expect_has "--json: lists as arrays" "$OUT" '{"section":"cerule_ssh6","name":"ssh6","ours":true,"block":false,"src":"wan","dest":"lan","src_ip":["2001:db8:5::/48"],"dest_ip":["2001:db8::20"],"proto":["tcp"],"dest_port":"22","family":"ipv6","target":"ACCEPT"}'
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "--json parses" "3 router True" "$(python3 -c 'import json,sys; d=json.load(sys.stdin)["rules"]; print(len(d), d[0]["dest"], d[2]["block"])' <<< "$OUT" 2>&1)"
+fi
+
+heading "openwrt-firewall-rule-change: arguments ($SH)"
+fw_router
+: > "$STUB_LOG"
+for bad in "--name Ssh6" "--name ssh__6" "--src a-b" "--dest a-b" "--target allow" "--proto sctp" "--port 0" "--port 22-22" \
+    "--src-ip 2001:db8::/129" "--src-ip 192.0.2.0/33" "--src-ip host.example" "--src-ip 2001:db8:5::/48,2001:db8:5::/48" \
+    "--src-ip 192.0.2.1/24/1" "--dest-ip 192.0.2.20" "--family 5" "--family 4" "--window 601" "--bogus x"; do
+    # shellcheck disable=SC2086  # SSH6 then the bad pair, split into words
+    run "$SH" openwrt-firewall-rule-change $SSH6 $bad
+    expect_eq "rule add $bad refused (exit 2)" 2 "$RC"
+done
+for bad in "add --name r1 --src wan --dest lan" "add --name r1 --src wan --target accept" \
+    "add --name r1 --src wan --dest lan --target accept --port 22" "add --name r1 --src wan --dest lan --target accept --proto icmp --port 22" \
+    "add --name r1 --src wan --dest lan --target accept --src-ip 1.0.0.1,1.0.0.2,1.0.0.3,1.0.0.4,1.0.0.5,1.0.0.6,1.0.0.7,1.0.0.8,1.0.0.9,1.0.0.10,1.0.0.11,1.0.0.12,1.0.0.13,1.0.0.14,1.0.0.15,1.0.0.16,1.0.0.17" \
+    "add --name r1 --src wan --dest lan --target accept --src-ip 203.0.113.5 --dest-ip 2001:db8::20" \
+    "add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4" \
+    "remove --name r1 --src wan" "remove"; do
+    # shellcheck disable=SC2086
+    run "$SH" openwrt-firewall-rule-change $bad
+    expect_eq "rule '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+
+heading "openwrt-firewall-rule-change: preview and refusals ($SH)"
+fw_router
+: > "$STUB_LOG"
+run "$SH" openwrt-firewall-rule-change add --name ssh_in --src wan --dest lan --src-ip 2001:DB8:5::7,2001:db8:6::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 --target accept --preview
+expect_eq "an inbound IPv6 rule naming the outside hosts" "PREVIEW - nothing changed|uci set firewall.cerule_ssh_in=rule|uci set firewall.cerule_ssh_in.name='ssh_in'|uci set firewall.cerule_ssh_in.src='wan'|uci set firewall.cerule_ssh_in.dest='lan'|uci add_list firewall.cerule_ssh_in.src_ip='2001:db8:5::7'|uci add_list firewall.cerule_ssh_in.src_ip='2001:db8:6::/48'|uci add_list firewall.cerule_ssh_in.dest_ip='2001:db8::20'|uci set firewall.cerule_ssh_in.proto='tcp'|uci set firewall.cerule_ssh_in.dest_port='22'|uci set firewall.cerule_ssh_in.family='ipv6'|uci set firewall.cerule_ssh_in.target='ACCEPT'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  exit 10, no ubus call" "10 0" "$RC $(calls ubus)"
+run "$SH" openwrt-firewall-rule-change add --name no_agent --src lan --dest router --proto tcp --port 7443 --target reject --preview
+expect_eq "a rule to the router: no dest, no family" "PREVIEW - nothing changed|uci set firewall.cerule_no_agent=rule|uci set firewall.cerule_no_agent.name='no_agent'|uci set firewall.cerule_no_agent.src='lan'|uci set firewall.cerule_no_agent.proto='tcp'|uci set firewall.cerule_no_agent.dest_port='7443'|uci set firewall.cerule_no_agent.target='REJECT'" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-firewall-rule-change add --name mixed --src wan --dest lan --src-ip 203.0.113.5,2001:db8::5 --target drop --preview
+expect_lacks "mixed families: no family option" "$OUT" "family"
+expect_has "  proto any" "$OUT" "uci set firewall.cerule_mixed.proto='all'"
+run "$SH" openwrt-firewall-rule-change add --name icmp6 --src wan --dest router --proto icmp --family 6 --target accept --preview
+expect_has "--family 6 without addresses" "$OUT" "uci set firewall.cerule_icmp6.family='ipv6'"
+run "$SH" openwrt-firewall-rule-change add --name v4 --src wan --dest lan --dest-ip 192.0.2.20 --proto tcpudp --port 8000-8010 --target accept --preview
+expect_has "IPv4 addresses: family ipv4, tcpudp, a range" "$OUT$(grep -c . <<< "$OUT")" "uci set firewall.cerule_v4.family='ipv4'"
+expect_has "  tcp udp" "$OUT" "uci set firewall.cerule_v4.proto='tcp udp'"
+chg_refused "a source zone that does not exist" "zone dmz does not exist (--src)" openwrt-firewall-rule-change add --name r1 --src dmz --dest lan --target accept
+chg_refused "a destination zone that does not exist" "zone dmz does not exist (--dest)" openwrt-firewall-rule-change add --name r1 --src wan --dest dmz --target accept
+chg_refused "a rule of that name, made otherwise" "firewall.cerule_ssh6 exists (a rule named ssh6, made otherwise)" openwrt-firewall-rule-change add --name ssh6 --src wan --dest lan --proto tcp --port 23 --target accept
+expect_eq "no change staged for any refusal" 0 "$(staged)"
+: > "$STUB_LOG"
+# shellcheck disable=SC2086
+run "$SH" openwrt-firewall-rule-change $SSH6
+expect_eq "the same rule again: NO CHANGE, exit 0" "0|NO CHANGE - firewall rule ssh6 is there already" "$RC|$(head -n 1 <<< "$OUT")"
+expect_eq "  nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
+
+heading "openwrt-firewall-rule-change: apply, confirm, remove ($SH)"
+fw_router
+: > "$STUB_LOG"
+run "$SH" openwrt-firewall-rule-change add --name ssh_in --src wan --dest lan --src-ip 2001:db8:5::7,2001:db8:6::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 --target accept --window 20
+expect_eq "add exits 0" 0 "$RC"
+expect_eq "heading names the confirm" "APPLIED - rollback in 20 s unless confirmed: openwrt-network-confirm confirm ssh_in" "$(head -n 1 <<< "$OUT")"
+expect_has "a list staged as one array" "$(cat "$D/staged")" '"values":{"src_ip":["2001:db8:5::7","2001:db8:6::/48"]}'
+expect_has "applied with rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":20'
+expect_eq "state" "op=rule-add|name=ssh_in|check=firewall.cerule_ssh_in=present" "$(grep -E '^(op|name|check)=' "$R/var/run/openwrt-network.pending" | paste -sd '|')"
+run "$SH" openwrt-network-confirm confirm ssh_in
+expect_eq "confirm" "CONFIRMED rule-add ssh_in: kept" "$(head -n 1 <<< "$OUT")"
+run "$SH" openwrt-firewall-rule-change remove --name ssh6 --window 10
+expect_eq "remove ours" "APPLIED - rollback in 10 s unless confirmed: openwrt-network-confirm confirm ssh6|uci delete firewall.cerule_ssh6" "$(paste -sd '|' <<< "$OUT")"
+expect_has "  state check: gone" "$(cat "$R/var/run/openwrt-network.pending")" "check=firewall.cerule_ssh6=absent"
+run "$SH" openwrt-network-confirm rollback ssh6
+expect_has "rollback on request" "$OUT" "ROLLED BACK rule-remove ssh6"
+printf '\nconfig rule\n\toption name %s\n\toption src %s\n\toption target %s\n' "'web_in'" "'wan'" "'ACCEPT'" >> "$D/uci.export.firewall"
+chg_refused "remove of a hand-made rule" "the rule named web_in (firewall.@rule[3]) was not made by openwrt-firewall-rule-change: not removed" openwrt-firewall-rule-change remove --name web_in
+run "$SH" openwrt-firewall-rule-change remove --name nosuch
+expect_eq "remove of no such rule: exit 4" 4 "$RC"
 done
 
 # --- the network changes fail closed ---------------------------------------------
@@ -2203,6 +2285,10 @@ EOF
     check_render openwrt-port-forward-list '{"json": true}' 0
     check_render openwrt-port-forward-change '{"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true}' 10
     check_render openwrt-port-forward-change '{"action": "remove", "name": "dns", "preview": true}' 10
+    check_render openwrt-firewall-rule-list '{"json": true}' 0
+    check_render openwrt-firewall-rule-change '{"action": "add", "name": "ssh_in", "src": "wan", "dest": "lan", "target": "accept", "proto": "tcp", "port": "22", "src_ip": "2001:db8:5::7,2001:db8:6::/48", "dest_ip": "2001:db8::20", "family": "6", "window": 30, "preview": true}' 10
+    check_render openwrt-firewall-rule-change '{"action": "add", "name": "icmp_in", "src": "wan", "dest": "router", "target": "drop", "proto": "icmp", "preview": true}' 10
+    check_render openwrt-firewall-rule-change '{"action": "remove", "name": "ssh6", "preview": true}' 10
     expect_eq "port-forward schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-port-forward-change.sh.schema.json")"
     read_router
     printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' > "$D/nslookup.out"

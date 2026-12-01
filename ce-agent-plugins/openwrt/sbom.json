@@ -193,6 +193,18 @@
     },
     {
       "type": "application",
+      "name": "openwrt-firewall-rule-list",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the firewall rules as configured (firewall rule sections), as text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-firewall-rule-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add or remove a named firewall rule, IPv4 and IPv6, staged in an rpcd session and applied with rollback; --preview changes nothing"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"

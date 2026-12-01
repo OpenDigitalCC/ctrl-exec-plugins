@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "The firewall rules as configured (uci firewall rule sections, made by this plugin, LuCI or by hand): name, source zone, destination zone (router when the rule is for traffic to the router itself), source and destination addresses, source MAC, protocol, ports, family, ICMP types, target, enabled, and whether openwrt-firewall-rule-change (ours) or openwrt-block-change (block) made it. Text by default (one line per rule, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [ "list",
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

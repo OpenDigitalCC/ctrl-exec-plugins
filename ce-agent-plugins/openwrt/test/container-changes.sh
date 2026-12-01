@@ -248,6 +248,39 @@ r openwrt-network-confirm confirm web
 check "confirm the remove" "CONFIRMED port-forward-remove web: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
 same base "port-forward: add then remove, both confirmed: configs as at the start"
 
+# --- firewall-rule (rollback) -------------------------------------------------------
+r openwrt-firewall-rule-change add --name ssh_in --src wan --dest lan --src-ip 2001:db8:5::7,2001:db8:6::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 --target accept --window 10
+check "rule add (inbound IPv6) exits 0" 0 "$RC"
+check "committed: the lists and the family" "2001:db8:5::7 2001:db8:6::/48|2001:db8::20|ipv6|ACCEPT" "$(uci -q get firewall.cerule_ssh_in.src_ip)|$(uci -q get firewall.cerule_ssh_in.dest_ip)|$(uci -q get firewall.cerule_ssh_in.family)|$(uci -q get firewall.cerule_ssh_in.target)"
+fw4_warns > /tmp/fw4.now
+cmp -s /tmp/fw4.base /tmp/fw4.now && pass "fw4 has no new warning about our rule" || fail "fw4 has no new warning about our rule" "$(cat /tmp/fw4.now)"
+fwp="$(fw4 print 2>/dev/null | grep 'fw4: ssh_in')"
+info "fw4 print, the rule: $(printf '%s\n' "$fwp" | tr '\t' ' ')"
+has "fw4 makes the IPv6 rule: to the inner host's port" "$fwp" 'ip6 daddr 2001:db8::20 tcp dport 22 counter jump accept_to_lan comment "!fw4: ssh_in"'
+has "  from the named outside host" "$fwp" '2001:db8:5::7'
+has "  and the outside prefix" "$fwp" '2001:db8:6::/48'
+r openwrt-network-confirm confirm ssh_in
+check "confirm the rule" "CONFIRMED rule-add ssh_in: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
+r openwrt-firewall-rule-change add --name ssh_in --src wan --dest lan --src-ip 2001:db8:5::7,2001:db8:6::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 --target accept
+check "the same rule again: NO CHANGE" "0 NO CHANGE - firewall rule ssh_in is there already" "$RC $(printf '%s\n' "$OUT" | head -n 1)"
+r openwrt-firewall-rule-list list
+has "rule list: ours" "$OUT" "rule ssh_in src=wan dest=lan src_ip=2001:db8:5::7,2001:db8:6::/48 dest_ip=2001:db8::20 proto=tcp dest_port=22 family=ipv6 target=ACCEPT section=cerule_ssh_in ours=yes"
+has "rule list: the one by hand, to the router" "$OUT" "rule Allow-agent src=mgmt dest=router proto=tcp dest_port=7443 target=ACCEPT section=@rule[0] ours=no"
+r openwrt-firewall-rule-change remove --name ssh_in --window 10
+r openwrt-network-confirm confirm ssh_in
+check "remove and confirm" "CONFIRMED rule-remove ssh_in: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
+same base "rule: add then remove, both confirmed: configs as at the start"
+# a rule that would cut the dispatcher off, left unconfirmed
+r openwrt-firewall-rule-change add --name no_agent --src mgmt --dest router --proto tcp --port 7443 --target reject --window 10
+check "a reject of the agent's port from mgmt: applied, pending" 0 "$RC"
+has "fw4 would reject it" "$(fw4 print 2>/dev/null)" 'comment "!fw4: no_agent"'
+sleep 13
+same base "never confirmed: rpcd restored the firewall config after the window"
+r openwrt-network-confirm status
+has "status: rolled back" "$OUT" "the last change (rule-add no_agent) was rolled back"
+r openwrt-firewall-rule-change remove --name Allow-agent
+check "the hand-made rule's name is no name of ours (usage)" 2 "$RC"
+
 # --- end -------------------------------------------------------------------------
 kill "$RPCD" 2> /dev/null
 for c in network dhcp firewall; do cp "/tmp/image.$c" "/etc/config/$c"; done

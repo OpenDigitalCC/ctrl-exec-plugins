@@ -44,6 +44,8 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-dns-host-change` | add or remove a local DNS host record (IPv4 or IPv6) | yes |
 | `openwrt-port-forward-list` | the port forwards (DNAT) | no |
 | `openwrt-port-forward-change` | add or remove a port forward, with rollback | yes |
+| `openwrt-firewall-rule-list` | the firewall rules as configured | no |
+| `openwrt-firewall-rule-change` | add or remove a named firewall rule (IPv4 and IPv6), with rollback | yes |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -298,6 +300,8 @@ openwrt-dns-host-list = /opt/ctrl-exec-scripts/openwrt-dns-host-list.sh profile=
 openwrt-dns-host-change = /opt/ctrl-exec-scripts/openwrt-dns-host-change.sh profile=openwrt
 openwrt-port-forward-list = /opt/ctrl-exec-scripts/openwrt-port-forward-list.sh profile=openwrt
 openwrt-port-forward-change = /opt/ctrl-exec-scripts/openwrt-port-forward-change.sh profile=openwrt
+openwrt-firewall-rule-list = /opt/ctrl-exec-scripts/openwrt-firewall-rule-list.sh profile=openwrt
+openwrt-firewall-rule-change = /opt/ctrl-exec-scripts/openwrt-firewall-rule-change.sh profile=openwrt
 ```
 
 Leave out the lines for the operations a router should not offer. The
@@ -657,9 +661,10 @@ uci set firewall.ce_vlan201_dhcp=rule
 ## The change scripts of 0.3.16
 
 DHCP pins (`openwrt-dhcp-static-*`), DNS host records
-(`openwrt-dns-host-*`) and port forwards (`openwrt-port-forward-*`) follow
-the rules of the network scripts, each with a list script of its own so a
-grant can allow reading alone:
+(`openwrt-dns-host-*`), port forwards (`openwrt-port-forward-*`) and
+firewall rules (`openwrt-firewall-rule-*`) follow the rules of the network
+scripts, each with a list script of its own so a grant can allow reading
+alone:
 
 - The caller names what to change; the script owns every `uci` change, and
   there is no generic `uci set`. Arguments are plain tokens.
@@ -685,8 +690,9 @@ address of the router, a route or the firewall, and the dispatcher reaches
 the router by address, never by a local name. So they are applied at once,
 without rollback and without a confirm, and dnsmasq is reloaded.
 
-A port forward can: forwarding the agent's port from the dispatcher's zone
-to an inner host takes the router's own access away. So a forward is
+A port forward or a firewall rule can: forwarding the agent's port from
+the dispatcher's zone to an inner host, or rejecting the dispatcher's
+traffic to the router, takes the router's own access away. So they are
 applied as a network is, with rpcd's rollback: `APPLIED - rollback in N s
 unless confirmed: openwrt-network-confirm confirm NAME`, and the caller
 confirms after checking it can still reach the router. What the plugin
@@ -795,6 +801,41 @@ a remove touches only those sections.
 Both apply with rollback; confirm with `openwrt-network-confirm.sh confirm
 NAME` within WINDOW seconds (default 60, 10-600).
 
+### Firewall rules
+
+`openwrt-firewall-rule-list.sh list [--json]`
+: Every `firewall` `rule` section, made by this plugin, LuCI or by hand:
+  name, `src`, `dest` (`router` when there is none: the rule is for traffic
+  to the router itself), `src_ip`, `dest_ip`, `src_mac`, `proto`,
+  `src_port`, `dest_port`, `family`, `icmp_type`, `target`, `enabled=no`
+  when disabled, and `ours=yes` (made by `openwrt-firewall-rule-change`:
+  section `cerule_<NAME>`), `ours=block` (made by `openwrt-block-change`)
+  or `ours=no`. Text: one `rule ...` line each (list values joined by
+  `,`), `ok: N rules` last. `--json`: `{"rules":[..]}`, lists as arrays.
+  `openwrt-firewall-show` shows the rules as fw4 loaded them, with
+  counters. Exit 0, 2 usage.
+
+`openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P]] [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6] [--window SECONDS] [--preview]`
+: Makes `firewall.cerule_<NAME>`: `name`, `src`, `dest` (none with
+  `router`), `src_ip` and `dest_ip` lists, `proto` (default `all`; `tcp
+  udp` for tcpudp), `dest_port` (needs tcp, udp or tcpudp), `family`,
+  `target`. ADDR is an IPv4 or IPv6 address or prefix, at most 16 per
+  list: an inbound IPv6 rule names the outside hosts allowed in with
+  `--src-ip` and the inner host with `--dest-ip`. The family is that of
+  the addresses (all IPv4: `ipv4`, all IPv6: `ipv6`, mixed: none, and fw4
+  makes the rule for each family its addresses allow), or `--family`. An
+  address of another family than `--family`, or a source list of one
+  family with a destination list of the other, is a usage error: such a
+  rule could never match. Refused: a zone that does not exist; a NAME made
+  otherwise. The same rule again is `NO CHANGE` (exit 0).
+
+`openwrt-firewall-rule-change.sh remove --name NAME [--window SECONDS] [--preview]`
+: Deletes `firewall.cerule_<NAME>`. A rule made by LuCI or by hand is never
+  removed (refused, exit 3): it may be the one that lets the dispatcher in.
+  No such rule: exit 4.
+
+Both apply with rollback, as port forwards do.
+
 ## Examples
 
 ```sh
@@ -849,6 +890,11 @@ ced ping router-01
 ced run router-01 openwrt-network-confirm -- confirm web
 ced run router-01 openwrt-port-forward-change -- remove --name web
 ced run router-01 openwrt-network-confirm -- confirm web
+ced run router-01 openwrt-firewall-rule-list -- list
+ced run router-01 openwrt-firewall-rule-change -- add --name ssh_in --src wan --dest lan \
+    --src-ip 2001:db8:5::7,2001:db8:6::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 \
+    --target accept --preview
+ced run router-01 openwrt-firewall-rule-change -- remove --name ssh_in
 ```
 
 `openwrt-status -- show` on a router:
