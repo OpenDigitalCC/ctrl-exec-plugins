@@ -755,9 +755,11 @@ sed -i "s|  </devices>|    <interface type='bridge'>\n      <mac address='52:54:
 run kvm-vm-list list
 expect_has "list: record differs" "$OUT" "guest-01             shut off      2       2048 off       yes     differs"
 run kvm-vm-list status guest-01
-expect_has "status names the difference" "$OUT" "definition: nic=br-lan,mac=52:54:00:00:01:99,model=virtio,mtu="
+expect_has "status names the difference" "$OUT" $'  definition: nic=br-lan,mac=52:54:00:00:01:99,model=virtio\n'
+expect_lacks "  a NIC without an MTU shows no empty mtu=" "$OUT" "mtu=,"
+expect_eq "  nor at the end" 0 "$(grep -c 'mtu=$' <<< "$OUT")"
 refused "a change while the definition differs" kvm-vm-define 3 "guest guest-01's definition differs from its record (definition: nic=br-lan,mac=52:54:00:00:01:99" define --name guest-01 --memory 1024 --vcpus 2 --firmware uefi --accel tcg
-refused "disk-change while the definition differs" kvm-vm-disk-change 3 "definition differs from its record" attach guest-01 byid:ata-EXAMPLE_HDD_5
+refused "disk-change while the definition differs" kvm-vm-disk-change 3 "guest guest-01's definition differs from its record (definition: nic=br-lan,mac=52:54:00:00:01:99,model=virtio); define it again" attach guest-01 byid:ata-EXAMPLE_HDD_5
 define_g1
 expect_eq "define with the record's own values repairs it" 0 "$RC"
 run kvm-vm-list list
@@ -935,11 +937,19 @@ define_g1
 printf 'line one\nkernel: started\x1b[0m\r\nline three\tTAB\nlogin: ready\n' > "$R/var/log/libvirt/qemu/guest-01-serial0.log"
 runo kvm-vm-console-log tail guest-01
 expect_eq "tail exits 0" 0 "$RC"
-expect_eq "the lines, control characters replaced, tab kept, result last" $'line one\nkernel: started?[0m?\nline three\tTAB\nlogin: ready\nok: 4 lines of /var/log/libvirt/qemu/guest-01-serial0.log' "$OUT"
+expect_eq "the lines, escape sequences removed, control characters replaced, tab kept, result last" $'line one\nkernel: started?\nline three\tTAB\nlogin: ready\nok: 4 lines of /var/log/libvirt/qemu/guest-01-serial0.log' "$OUT"
+# what OVMF and a guest's console print: CSI (clear, colour, private mode),
+# OSC with BEL and with ST, a charset designation, a two-byte ESC sequence,
+# a lone ESC and another control character
+printf '\x1b[2J\x1b[01;01H>>Start PXE over IPv4.\nred \x1b[0;31mtext\x1b[0m\x1b[?25l\nt\x1b]0;title\x07a\x1b]2;x\x1b\\b\x1b(Bc\x1bcd\nend\x1b\x01\n' > "$R/var/log/libvirt/qemu/guest-01-serial0.log"
+runo kvm-vm-console-log tail guest-01
+expect_eq "terminal escape sequences are removed entirely" $'>>Start PXE over IPv4.\nred text\ntabcd\nend??\nok: 4 lines of /var/log/libvirt/qemu/guest-01-serial0.log' "$OUT"
+expect_lacks "  no ?[ left" "$OUT" "?["
+printf 'line one\nkernel: started\x1b[0m\r\nline three\tTAB\nlogin: ready\n' > "$R/var/log/libvirt/qemu/guest-01-serial0.log"
 runo kvm-vm-console-log tail guest-01 --lines 2
 expect_eq "--lines 2" $'line three\tTAB\nlogin: ready' "$(head -n 2 <<< "$OUT")"
 runo kvm-vm-console-log tail guest-01 --grep kernel
-expect_eq "--grep is a fixed string" $'kernel: started?[0m?\nok: 1 lines of /var/log/libvirt/qemu/guest-01-serial0.log containing "kernel"' "$OUT"
+expect_eq "--grep is a fixed string" $'kernel: started?\nok: 1 lines of /var/log/libvirt/qemu/guest-01-serial0.log containing "kernel"' "$OUT"
 runo kvm-vm-console-log tail guest-01 --grep 'l.ne'
 expect_eq "--grep never a pattern" 'ok: 0 lines of /var/log/libvirt/qemu/guest-01-serial0.log containing "l.ne"' "$OUT"
 if (( HAVE_PY )); then

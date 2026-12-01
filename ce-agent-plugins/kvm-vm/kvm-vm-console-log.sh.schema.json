@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "The last lines (1-2000, default 200) of a guest's serial console log, /var/log/libvirt/qemu/<name>-serial0.log; grep keeps only lines containing a fixed string. Control characters other than tab are replaced. Guest output cannot be redacted: the script is installed output=confidential, so its output is never stored and it runs synchronously only. Changes nothing. Exit 0 ok, 1 failed, 2 usage, 3 refused (lines out of range), 4 guest or log not found. Needs root.",
+  "description": "The last lines (1-2000, default 200) of a guest's serial console log, /var/log/libvirt/qemu/<name>-serial0.log; grep keeps only lines containing a fixed string. Terminal escape sequences are removed; other control characters except tab are replaced by ?. Guest output cannot be redacted: the script is installed output=confidential, so its output is never stored and it runs synchronously only. Changes nothing. Exit 0 ok, 1 failed, 2 usage, 3 refused (lines out of range), 4 guest or log not found. Needs root.",
   "read_only": true,
   "destructive": false,
   "idempotent": true,

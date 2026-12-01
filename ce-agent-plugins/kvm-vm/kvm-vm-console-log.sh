@@ -8,7 +8,9 @@
 # /var/log/libvirt/qemu/<NAME>-serial0.log, the file a kvm-vm definition
 # has libvirt write the serial console to. --grep keeps only the lines that
 # contain TOKEN, a fixed string (never a pattern), before the last N are
-# taken. Control characters other than tab are replaced by '?'.
+# taken. Terminal escape sequences (ESC [ ... final byte, ESC ] ... BEL or
+# ESC \, and other ESC sequences) are removed; other control characters
+# except tab are replaced by '?'.
 #
 # What a guest prints cannot be redacted: install the script with
 # output=confidential in scripts.conf, so its output is never stored (and it
@@ -77,7 +79,14 @@ file="$KV_LOGDIR/$name-serial0.log"
 [[ -f $file ]] || kv_notfound "guest $name has no console log ($host_file)"
 [[ -r $file ]] || kv_fail "cannot read $host_file (the script needs root)"
 
-clean() { LC_ALL=C tr '\000-\010\013-\037\177' '?'; }
+# clean: removes terminal escape sequences (CSI, OSC, the other ESC
+# sequences), then replaces every other control character but tab with '?'
+E=$'\033'
+BEL=$'\007'
+clean() {
+    LC_ALL=C sed -E -e "s/${E}\[[0-?]*[ -.\/]*[@-~]//g" -e "s/${E}\][^${BEL}${E}]*(${BEL}|${E}\\\\)//g" \
+        -e "s/${E}[ -.\/]*[0-~]//g" | LC_ALL=C tr '\000-\010\013-\037\177' '?'
+}
 if (( grep_set )); then
     out="$(grep -F -- "$token" "$file" | tail -n "$lines" | clean)" || out=''
 else

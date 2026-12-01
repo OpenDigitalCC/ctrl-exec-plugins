@@ -240,7 +240,8 @@ Conventions, all scripts:
 `kvm-vm-console-log.sh tail NAME [--lines N] [--grep TOKEN] [--json]`
 : The last N lines (1-2000, default 200) of
   `/var/log/libvirt/qemu/<NAME>-serial0.log`. `--grep` keeps the lines that
-  contain TOKEN, a fixed string. Control characters other than tab become
+  contain TOKEN, a fixed string. Terminal escape sequences are removed;
+  other control characters except tab become
   `?`. Unknown guest or no log file: exit 4.
 
 `kvm-vm-host-devices.sh list [--json] [--class net|storage|display|all]`

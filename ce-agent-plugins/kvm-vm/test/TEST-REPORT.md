@@ -1,5 +1,5 @@
 # Test report: kvm-vm (ce-agent-plugins)
-Generated: 2026-12-01T18:09:09Z
+Generated: 2026-12-01T18:23:55Z
 
 ## Static checks
 
@@ -530,6 +530,8 @@ Generated: 2026-12-01T18:09:09Z
   PASS  a record is checked like arguments: nothing changed
   PASS  list: record differs
   PASS  status names the difference
+  PASS    a NIC without an MTU shows no empty mtu=
+  PASS    nor at the end
   PASS  a change while the definition differs: exit 3
   PASS  a change while the definition differs: says why
   PASS  a change while the definition differs: nothing changed
@@ -684,7 +686,9 @@ Generated: 2026-12-01T18:09:09Z
 ## kvm-vm-console-log
 
   PASS  tail exits 0
-  PASS  the lines, control characters replaced, tab kept, result last
+  PASS  the lines, escape sequences removed, control characters replaced, tab kept, result last
+  PASS  terminal escape sequences are removed entirely
+  PASS    no ?[ left
   PASS  --lines 2
   PASS  --grep is a fixed string
   PASS  --grep never a pattern
@@ -801,5 +805,5 @@ Generated: 2026-12-01T18:09:09Z
   PASS  no scripts.conf fails
   PASS    explained
 
-Results: 751 passed, 0 failed, 1 skipped
+Results: 755 passed, 0 failed, 1 skipped
 VERDICT: PASS

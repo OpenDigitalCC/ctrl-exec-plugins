@@ -809,7 +809,7 @@ kv_def_record() {
     while IFS=$'\x1f' read -r it mac src model mtu link boot tdev; do
         [[ -n $it ]] || continue
         if [[ $it == bridge ]]; then
-            echo "nic=$src,mac=$mac,model=$model,mtu=$mtu${boot:+,boot=$boot}"
+            echo "nic=$src,mac=$mac,model=$model${mtu:+,mtu=$mtu}${boot:+,boot=$boot}"
         else
             echo "nic=$it:$src,mac=$mac,model=$model"
         fi
