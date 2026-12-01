@@ -281,6 +281,33 @@ has "status: rolled back" "$OUT" "the last change (rule-add no_agent) was rolled
 r openwrt-firewall-rule-change remove --name Allow-agent
 check "the hand-made rule's name is no name of ours (usage)" 2 "$RC"
 
+# --- block (no rollback) ---------------------------------------------------------------
+r openwrt-block-change block --mac aa:bb:cc:00:00:05 --preview
+check "block --preview exits 10" 10 "$RC"
+same base "block --preview changed nothing"
+r openwrt-block-change block --mac AA:BB:CC:00:00:05
+check "block by MAC exits 0" 0 "$RC"
+check "committed at once: the block rule" "* wan aa:bb:cc:00:00:05 REJECT" "$(uci -q get firewall.ceblock_aabbcc000005.src) $(uci -q get firewall.ceblock_aabbcc000005.dest) $(uci -q get firewall.ceblock_aabbcc000005.src_mac) $(uci -q get firewall.ceblock_aabbcc000005.target)"
+r openwrt-network-confirm status
+check "no apply with rollback pending after a block" "NONE pending" "$(printf '%s\n' "$OUT" | cut -c 1-12)"
+fw4_warns > /tmp/fw4.now
+cmp -s /tmp/fw4.base /tmp/fw4.now && pass "fw4 has no new warning about the block" || fail "fw4 has no new warning about the block" "$(cat /tmp/fw4.now)"
+has "fw4 rejects the client's traffic to wan" "$(fw4 print 2>/dev/null)" 'ether saddr aa:bb:cc:00:00:05 counter jump reject_to_wan comment "!fw4: ce-block-aa:bb:cc:00:00:05"'
+r openwrt-block-change block --address 192.0.2.10
+check "block by address exits 0" 0 "$RC"
+has "fw4 rejects the address's IPv4 to wan" "$(fw4 print 2>/dev/null)" 'ip saddr 192.0.2.10 counter jump reject_to_wan comment "!fw4: ce-block-192.0.2.10"'
+r openwrt-block-change block --address 192.0.2.10
+check "the same block again: NO CHANGE" "0 NO CHANGE - 192.0.2.10 is blocked from wan already (section ceblock_192_0_2_10)" "$RC $OUT"
+r openwrt-block-list list --json
+check "block list --json: two" "aa:bb:cc:00:00:05 192.0.2.10" "$(jsonfilter -s "$OUT" -e '@.blocks[*].client' | tr '\n' ' ' | sed 's/ $//')"
+r openwrt-block-change lift --mac aa:bb:cc:00:00:05
+check "lift exits 0" 0 "$RC"
+r openwrt-block-change lift --address 192.0.2.10
+check "lift the other" 0 "$RC"
+r openwrt-block-change lift --address 192.0.2.10
+check "lift again: not found (exit 4)" 4 "$RC"
+same base "block: blocked and lifted: configs as at the start"
+
 # --- end -------------------------------------------------------------------------
 kill "$RPCD" 2> /dev/null
 for c in network dhcp firewall; do cp "/tmp/image.$c" "/etc/config/$c"; done

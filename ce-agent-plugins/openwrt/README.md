@@ -46,6 +46,8 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-port-forward-change` | add or remove a port forward, with rollback | yes |
 | `openwrt-firewall-rule-list` | the firewall rules as configured | no |
 | `openwrt-firewall-rule-change` | add or remove a named firewall rule (IPv4 and IPv6), with rollback | yes |
+| `openwrt-block-list` | the clients blocked from the outward zone | no |
+| `openwrt-block-change` | block a client (by MAC or address) from the outward zone, or lift it | yes |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -302,6 +304,8 @@ openwrt-port-forward-list = /opt/ctrl-exec-scripts/openwrt-port-forward-list.sh 
 openwrt-port-forward-change = /opt/ctrl-exec-scripts/openwrt-port-forward-change.sh profile=openwrt
 openwrt-firewall-rule-list = /opt/ctrl-exec-scripts/openwrt-firewall-rule-list.sh profile=openwrt
 openwrt-firewall-rule-change = /opt/ctrl-exec-scripts/openwrt-firewall-rule-change.sh profile=openwrt
+openwrt-block-list = /opt/ctrl-exec-scripts/openwrt-block-list.sh profile=openwrt
+openwrt-block-change = /opt/ctrl-exec-scripts/openwrt-block-change.sh profile=openwrt
 ```
 
 Leave out the lines for the operations a router should not offer. The
@@ -661,9 +665,9 @@ uci set firewall.ce_vlan201_dhcp=rule
 ## The change scripts of 0.3.16
 
 DHCP pins (`openwrt-dhcp-static-*`), DNS host records
-(`openwrt-dns-host-*`), port forwards (`openwrt-port-forward-*`) and
-firewall rules (`openwrt-firewall-rule-*`) follow the rules of the network
-scripts, each with a list script of its own so a grant can allow reading
+(`openwrt-dns-host-*`), port forwards (`openwrt-port-forward-*`),
+firewall rules (`openwrt-firewall-rule-*`) and client blocks
+(`openwrt-block-*`) follow the rules of the network scripts, each with a list script of its own so a grant can allow reading
 alone:
 
 - The caller names what to change; the script owns every `uci` change, and
@@ -675,8 +679,8 @@ alone:
   one unit, so a change another tool staged in `/tmp/.uci` (and has not
   committed) is neither committed with it nor lost. `APPLIED - ...` heads
   the output, then the uci changes, then the result.
-- Repeating a change is safe: a pin or record that is there already,
-  identical, is `NO CHANGE - ...` (exit 0); a remove of what is not there
+- Repeating a change is safe: a pin, record, forward, rule or block that
+  is there already, identical, is `NO CHANGE - ...` (exit 0); a remove of what is not there
   is exit 4.
 - Exit 0 done, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found,
   10 preview.
@@ -688,7 +692,10 @@ Whether a change uses rollback depends on whether it can cut the router
 off from its dispatcher. A pin or a host record cannot: neither changes an
 address of the router, a route or the firewall, and the dispatcher reaches
 the router by address, never by a local name. So they are applied at once,
-without rollback and without a confirm, and dnsmasq is reloaded.
+without rollback and without a confirm, and dnsmasq is reloaded. Nor can a
+client block: it rejects only what the client sends on through the router
+to the outward zone, never traffic to the router itself; it is applied at
+once and the firewall reloaded.
 
 A port forward or a firewall rule can: forwarding the agent's port from
 the dispatcher's zone to an inner host, or rejecting the dispatcher's
@@ -836,6 +843,32 @@ NAME` within WINDOW seconds (default 60, 10-600).
 
 Both apply with rollback, as port forwards do.
 
+### Client blocks
+
+`openwrt-block-list.sh list [--json]`
+: The blocks `openwrt-block-change` made (rules `ceblock_<CLIENT>`): the
+  client, `by=mac` or `by=address`, the zone, `enabled=no` when disabled.
+  A block made by hand is a rule like any other: `openwrt-firewall-rule-list`
+  lists it. Text: one `block ...` line each, `ok: N blocks` last. `--json`:
+  `{"blocks":[{"section","client","by","zone","enabled"}]}`. Exit 0, 2
+  usage.
+
+`openwrt-block-change.sh block (--mac MAC | --address ADDRESS) [--zone ZONE] [--preview]`
+: Makes `firewall.ceblock_<CLIENT>` (the MAC's hex digits, or the address
+  with `.` and `:` as `_`): a rule named `ce-block-<MAC|ADDRESS>`, `src *`
+  (any zone), `dest ZONE` (default `wan`), `src_mac` or `src_ip` (with its
+  family), `proto all`, `target REJECT`; then the firewall is reloaded
+  (`firewall: reloaded`, or why not). By MAC both IPv4 and IPv6 are
+  stopped; by an address only that family. Connections the client has open
+  stay up until they end (fw4 accepts established connections before any
+  rule); new ones are rejected. Refused: a ZONE that does not exist; the
+  client blocked already towards another zone (lift it first). The same
+  block again is `NO CHANGE` (exit 0).
+
+`openwrt-block-change.sh lift (--mac MAC | --address ADDRESS) [--preview]`
+: Deletes the block `block` made; a client not blocked by it is exit 4.
+  A block made by hand is lifted with LuCI or by hand.
+
 ## Examples
 
 ```sh
@@ -895,6 +928,9 @@ ced run router-01 openwrt-firewall-rule-change -- add --name ssh_in --src wan --
     --src-ip 2001:db8:5::7,2001:db8:6::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 \
     --target accept --preview
 ced run router-01 openwrt-firewall-rule-change -- remove --name ssh_in
+ced run router-01 openwrt-block-change -- block --mac aa:bb:cc:00:00:05
+ced run router-01 openwrt-block-list -- list
+ced run router-01 openwrt-block-change -- lift --mac aa:bb:cc:00:00:05
 ```
 
 `openwrt-status -- show` on a router:

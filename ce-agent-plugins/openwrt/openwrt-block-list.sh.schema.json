@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "description": "The clients openwrt-block-change has blocked from reaching an outward zone: client (MAC or address), whether by MAC or address, the zone, enabled. A block made by hand is listed by openwrt-firewall-rule-list. Text by default (one line per block, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [ "list",
+    { "arg": "json", "flag": "--json" },
+    { "arg": "text", "flag": "--text" } ]
+}

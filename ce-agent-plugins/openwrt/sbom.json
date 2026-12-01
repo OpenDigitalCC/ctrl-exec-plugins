@@ -205,6 +205,18 @@
     },
     {
       "type": "application",
+      "name": "openwrt-block-list",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the clients blocked from the outward zone (ceblock_ rules), as text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-block-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): block a client by MAC or address from the outward zone, or lift the block, staged in an rpcd session and applied at once; --preview changes nothing"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"

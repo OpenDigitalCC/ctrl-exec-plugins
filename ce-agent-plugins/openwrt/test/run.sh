@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -1548,6 +1548,61 @@ run "$SH" openwrt-firewall-rule-change remove --name nosuch
 expect_eq "remove of no such rule: exit 4" 4 "$RC"
 done
 
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-block-list ($SH)"
+fw_router
+run "$SH" openwrt-block-list list
+expect_eq "list: our block only" "block aa:bb:cc:00:00:09 by=mac zone=wan section=ceblock_aabbcc000009|ok: 1 blocks" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-block-list list --json
+expect_eq "--json" '{"blocks":[{"section":"ceblock_aabbcc000009","client":"aa:bb:cc:00:00:09","by":"mac","zone":"wan","enabled":true}]}' "$OUT"
+
+heading "openwrt-block-change ($SH)"
+fw_router
+: > "$STUB_LOG"
+for bad in "block" "block --mac aa:bb:cc:00:00:05 --address 192.0.2.10" "block --mac aa:bb:cc:00:00" "block --address 192.0.2.256" \
+    "block --address 192.0.2.0/24" "block --mac aa:bb:cc:00:00:05 --zone w-an" "lift --mac aa:bb:cc:00:00:05 --zone wan" \
+    "block --mac aa:bb:cc:00:00:05 --bogus" "unblock --mac aa:bb:cc:00:00:05"; do
+    # shellcheck disable=SC2086
+    run "$SH" openwrt-block-change $bad
+    expect_eq "block '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+run "$SH" openwrt-block-change block --mac AA:BB:CC:00:00:05 --preview
+expect_eq "block by MAC: preview" "PREVIEW - nothing changed|uci set firewall.ceblock_aabbcc000005=rule|uci set firewall.ceblock_aabbcc000005.name='ce-block-aa:bb:cc:00:00:05'|uci set firewall.ceblock_aabbcc000005.src='*'|uci set firewall.ceblock_aabbcc000005.dest='wan'|uci set firewall.ceblock_aabbcc000005.src_mac='aa:bb:cc:00:00:05'|uci set firewall.ceblock_aabbcc000005.proto='all'|uci set firewall.ceblock_aabbcc000005.target='REJECT'" "$(paste -sd '|' <<< "$OUT")"
+BLOCK_PREVIEW="$(tail -n +2 <<< "$OUT")"
+run "$SH" openwrt-block-change block --address 192.0.2.10 --preview
+expect_has "block by IPv4 address: its section" "$OUT" "uci set firewall.ceblock_192_0_2_10.src_ip='192.0.2.10'"
+expect_has "  and family" "$OUT" "uci set firewall.ceblock_192_0_2_10.family='ipv4'"
+run "$SH" openwrt-block-change block --address 2001:DB8::10 --zone lan --preview
+expect_has "block by IPv6 address towards another zone" "$OUT" "uci set firewall.ceblock_2001_db8__10.dest='lan'"
+expect_has "  family ipv6" "$OUT" "uci set firewall.ceblock_2001_db8__10.family='ipv6'"
+run "$SH" openwrt-block-change block --mac aa:bb:cc:00:00:09
+expect_eq "the same block again: NO CHANGE" "0|NO CHANGE - aa:bb:cc:00:00:09 is blocked from wan already (section ceblock_aabbcc000009)" "$RC|$OUT"
+chg_refused "a client blocked towards another zone" "aa:bb:cc:00:00:09 is blocked already towards wan (firewall.ceblock_aabbcc000009); lift it first" openwrt-block-change block --mac aa:bb:cc:00:00:09 --zone lan
+chg_refused "a zone that does not exist" "zone dmz does not exist" openwrt-block-change block --mac aa:bb:cc:00:00:05 --zone dmz
+: > "$STUB_LOG"
+run "$SH" openwrt-block-change block --mac aa:bb:cc:00:00:05
+expect_eq "block: exit 0" 0 "$RC"
+expect_eq "  heading" "APPLIED - block aa:bb:cc:00:00:05" "$(head -n 1 <<< "$OUT")"
+expect_eq "  the changes are the preview's" "$BLOCK_PREVIEW" "$(sed -n '2,8p' <<< "$OUT")"
+expect_eq "  the block and the reload" "block aa:bb:cc:00:00:05 to=wan section=ceblock_aabbcc000005|firewall: reloaded" "$(tail -n 2 <<< "$OUT" | paste -sd '|')"
+expect_has "  without rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":false'
+expect_eq "  fw4 reloaded" "fw4 -q reload" "$(grep '^fw4' "$STUB_LOG")"
+[ ! -e "$R/var/run/openwrt-network.pending" ] && pass "  no state file" || fail "  no state file"
+touch "$D/fw4.fail"
+run "$SH" openwrt-block-change block --mac aa:bb:cc:00:00:05
+expect_eq "fw4 reload failing: still exit 0, said" "0|firewall: fw4 reload failed (no CAP_NET_ADMIN?); procd reloads it from the committed config" "$RC|$(tail -n 1 <<< "$OUT")"
+rm -f "$D/fw4.fail"
+run "$SH" openwrt-block-change lift --mac aa:bb:cc:00:00:09
+expect_eq "lift" "APPLIED - lift aa:bb:cc:00:00:09|uci delete firewall.ceblock_aabbcc000009|lifted: aa:bb:cc:00:00:09 section=ceblock_aabbcc000009|firewall: reloaded" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-block-change lift --address 192.0.2.10
+expect_eq "lift of a client not blocked: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: 192.0.2.10 is not blocked (no firewall.ceblock_192_0_2_10)"
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "a block while an apply with rollback is pending" "another apply with rollback is pending" openwrt-block-change block --mac aa:bb:cc:00:00:05
+
+done
+
 # --- the network changes fail closed ---------------------------------------------
 # An awk that fails (here: one that exits 2 at once) must stop the add and the
 # remove before anything is staged: a check that cannot run is no check.
@@ -2289,6 +2344,9 @@ EOF
     check_render openwrt-firewall-rule-change '{"action": "add", "name": "ssh_in", "src": "wan", "dest": "lan", "target": "accept", "proto": "tcp", "port": "22", "src_ip": "2001:db8:5::7,2001:db8:6::/48", "dest_ip": "2001:db8::20", "family": "6", "window": 30, "preview": true}' 10
     check_render openwrt-firewall-rule-change '{"action": "add", "name": "icmp_in", "src": "wan", "dest": "router", "target": "drop", "proto": "icmp", "preview": true}' 10
     check_render openwrt-firewall-rule-change '{"action": "remove", "name": "ssh6", "preview": true}' 10
+    check_render openwrt-block-list '{}' 0
+    check_render openwrt-block-change '{"action": "block", "mac": "aa:bb:cc:00:00:05", "zone": "wan", "preview": true}' 10
+    check_render openwrt-block-change '{"action": "lift", "address": "192.0.2.10"}' 4
     expect_eq "port-forward schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-port-forward-change.sh.schema.json")"
     read_router
     printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' > "$D/nslookup.out"
