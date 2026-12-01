@@ -1,0 +1,234 @@
+# shellcheck shell=sh disable=SC2034  # variables are for the scripts that source this
+# openwrt-network.lib - shared by openwrt-network-show.sh, -add.sh, -remove.sh
+# and -confirm.sh. Sourced from the scripts' own folder, never run. Root-owned
+# beside the scripts (install.sh puts it there, 644).
+#
+# POSIX sh for busybox ash: no bashisms. OWRT_ROOT is a test-only prefix for
+# /sys, /proc and /var/run; leave it unset.
+#
+# Apply with rollback is OpenWrt's own (rpcd, the mechanism LuCI uses):
+#   ubus call session create        a session of our own (root may create one)
+#   ubus call session grant         uci read+write on network, dhcp, firewall
+#   ubus call uci add|set|delete    stage the changes in that session only
+#   ubus call uci apply             rollback=true, timeout=<window>: rpcd
+#                                   snapshots the configs it commits, commits,
+#                                   fires config.change (procd reloads network,
+#                                   firewall, dnsmasq) and arms its timer
+#   ubus call uci confirm|rollback  with the same session id; no confirm before
+#                                   the timer = rpcd restores the snapshot and
+#                                   reloads again
+# rpcd keeps the pending apply in memory only: see README, Limitations.
+
+ROOT="${OWRT_ROOT:-}"
+MARK=openwrt-network                 # value of option ce_managed on our sections
+STATE="$ROOT/var/run/openwrt-network.pending"
+TAB="$(printf '\t')"
+NOSID=00000000000000000000000000000000
+
+# ubus CLI exit codes (256 - ubus status)
+UBUS_DENIED=250                      # UBUS_STATUS_PERMISSION_DENIED
+UBUS_NODATA=251                      # UBUS_STATUS_NO_DATA ("No response")
+
+log() { logger -t openwrt-network -- "$*" 2> /dev/null || true; }
+
+# uci_rows CONFIG: the config as TSV rows, from `uci export` (which, unlike
+# `uci show`, tells a one-item list from an option):
+#   S <section> <type> <anonymous 0|1>
+#   O <section> <option> <value>
+#   L <section> <option> <value>       (one row per list item)
+# Anonymous sections are named @type[n], as uci counts them.
+uci_rows() {
+    uci -q export "$1" 2> /dev/null | awk -v q="'" '
+    function unq(s) {
+        if (substr(s, 1, 1) == q && substr(s, length(s), 1) == q) {
+            s = substr(s, 2, length(s) - 2)
+            gsub(q "\\\\" q q, q, s)
+        }
+        gsub(/[\t\r]/, " ", s)
+        return s
+    }
+    /^config / {
+        l = substr($0, 8); n = index(l, " ")
+        if (n) { type = substr(l, 1, n - 1); name = unq(substr(l, n + 1)) } else { type = l; name = "" }
+        anon = 0
+        if (name == "") { name = "@" type "[" (cnt[type] + 0) "]"; anon = 1 }
+        cnt[type]++
+        printf "S\t%s\t%s\t%d\n", name, type, anon
+        next
+    }
+    /^[ \t]+(option|list) / {
+        l = $0; sub(/^[ \t]+/, "", l)
+        kind = (substr(l, 1, 4) == "list") ? "L" : "O"
+        sub(/^(option|list) /, "", l)
+        n = index(l, " ")
+        if (!n) next
+        printf "%s\t%s\t%s\t%s\n", kind, name, substr(l, 1, n - 1), unq(substr(l, n + 1))
+    }'
+}
+
+# uci_has CONFIG SECTION: the section exists in the committed config
+uci_has() { uci -q get "$1.$2" > /dev/null 2>&1; }
+
+# json_str VALUE: VALUE as a JSON string. Only for values the shape checks
+# allow, which apply_plan checks again: no quote, backslash or control
+# character, so nothing needs escaping.
+json_str() { printf '"%s"' "$1"; }
+
+# --- rpcd: pending state ---------------------------------------------------
+
+# rpcd_pending: 0 when rpcd has an apply with rollback pending (any session),
+# 1 when it has none, 2 when rpcd cannot be asked. A confirm with a session id
+# that is never real changes nothing: rpcd answers "permission denied" while an
+# apply is pending (the id is not the pending one) and "no data" otherwise.
+rpcd_pending() {
+    ubus call uci confirm "{\"ubus_rpc_session\":\"$NOSID\"}" > /dev/null 2>&1
+    case "$?" in
+        "$UBUS_DENIED") return 0 ;;
+        "$UBUS_NODATA") return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
+# state_read: OP, NAME, SID, WINDOW, STARTED from the state file; 1 if none
+state_read() {
+    OP='' NAME_S='' SID='' WINDOW='' STARTED=''
+    [ -f "$STATE" ] || return 1
+    while IFS='=' read -r k v; do
+        case "$k" in
+            op) OP="$v" ;;
+            name) NAME_S="$v" ;;
+            sid) SID="$v" ;;
+            window) WINDOW="$v" ;;
+            started) STARTED="$v" ;;
+        esac
+    done < "$STATE"
+    case "$SID" in
+        ''|*[!0-9a-f]*) return 1 ;;
+    esac
+    return 0
+}
+
+# --- the plan ----------------------------------------------------------------
+# A plan is TSV, one uci change per line, in order:
+#   add  <config> <type> <section>
+#   set  <config> <section> <option> <value>
+#   list <config> <section> <option> <value>     (one item; never two for one option)
+#   del  <config> <section>
+# The preview prints it and the apply stages exactly it: one source for both.
+
+# plan_print FILE: the plan as the uci commands it amounts to
+plan_print() {
+    awk -F "$TAB" -v q="'" '
+    $1 == "add"  { printf "uci set %s.%s=%s\n", $2, $4, $3 }
+    $1 == "set"  { printf "uci set %s.%s.%s=%s%s%s\n", $2, $3, $4, q, $5, q }
+    $1 == "list" { printf "uci add_list %s.%s.%s=%s%s%s\n", $2, $3, $4, q, $5, q }
+    $1 == "del"  { printf "uci delete %s.%s\n", $2, $3 }' "$1"
+}
+
+# apply_plan FILE OP NAME WINDOW: stage FILE in a new rpcd session and apply
+# it with rollback. Prints nothing; sets FAIL_WHY on failure.
+# 0 applied and pending; 1 failed with the router as it was (nothing applied).
+apply_plan() {
+    plan="$1" op="$2" name="$3" window="$4"
+    FAIL_WHY=''
+    if ! out="$(ubus call session create "{\"timeout\":$((window + 300))}" 2>&1)"; then
+        FAIL_WHY="ubus session create failed: $out"
+        return 1
+    fi
+    sid="$(printf '%s\n' "$out" | sed -n 's/.*"ubus_rpc_session"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1/p' | head -n 1)"
+    if [ "${#sid}" -ne 32 ]; then
+        FAIL_WHY="ubus session create gave no session id"
+        return 1
+    fi
+    if ! out="$(ubus call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"uci\",\"objects\":[[\"network\",\"read\"],[\"network\",\"write\"],[\"dhcp\",\"read\"],[\"dhcp\",\"write\"],[\"firewall\",\"read\"],[\"firewall\",\"write\"]]}" 2>&1)"; then
+        FAIL_WHY="ubus session grant failed: $out"
+        session_drop "$sid"
+        return 1
+    fi
+    if tr -d '\t\n' < "$plan" | LC_ALL=C grep -q '["\\[:cntrl:]]'; then
+        FAIL_WHY="a value holds a quote, backslash or control character"
+        session_drop "$sid"
+        return 1
+    fi
+    n=0
+    while IFS="$TAB" read -r a b c d e; do
+        n=$((n + 1))
+        case "$a" in
+            add)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"type\":$(json_str "$c"),\"name\":$(json_str "$d")}"; m=add ;;
+            set)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"values\":{$(json_str "$d"):$(json_str "$e")}}"; m="set" ;;
+            list) msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"values\":{$(json_str "$d"):[$(json_str "$e")]}}"; m="set" ;;
+            del)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c")}"; m=delete ;;
+            *) FAIL_WHY="plan line $n is not a uci change"; session_drop "$sid"; return 1 ;;
+        esac
+        if ! out="$(ubus call uci "$m" "$msg" 2>&1)"; then
+            FAIL_WHY="staging change $n ($a $b.$c) failed: $out"
+            session_drop "$sid"
+            return 1
+        fi
+    done < "$plan"
+    # the state file first, so a confirm can find the session even if this
+    # run is cut off right after the apply
+    mkdir -p "${STATE%/*}"
+    if ! printf 'op=%s\nname=%s\nsid=%s\nwindow=%s\nstarted=%s\n' "$op" "$name" "$sid" "$window" "$(date +%s)" > "$STATE.new" ||
+        ! mv -f "$STATE.new" "$STATE"; then
+        rm -f "$STATE.new"
+        FAIL_WHY="cannot write $STATE"
+        session_drop "$sid"
+        return 1
+    fi
+    if ! out="$(ubus call uci apply "{\"ubus_rpc_session\":\"$sid\",\"rollback\":true,\"timeout\":$window}" 2>&1)"; then
+        FAIL_WHY="ubus call uci apply failed: $out"
+        # should rpcd have applied after all (a lost answer), undo it now;
+        # a no-op when nothing of ours is pending
+        ubus call uci rollback "{\"ubus_rpc_session\":\"$sid\"}" > /dev/null 2>&1
+        rm -f "$STATE"
+        session_drop "$sid"
+        return 1
+    fi
+    # The session is no longer needed: confirm and rollback match the id
+    # string only, and with the session gone a rollback restores the config
+    # files without putting the changes back in a staging area.
+    session_drop "$sid"
+    log "$op $name applied, rollback in $window s unless confirmed"
+    return 0
+}
+
+# session_drop SID: destroy the session; rpcd deletes its staged changes
+session_drop() {
+    ubus call session destroy "{\"ubus_rpc_session\":\"$1\"}" > /dev/null 2>&1 || true
+}
+
+# refuse_if_pending: exit 3 when an apply with rollback is pending, 1 when
+# rpcd cannot be asked
+refuse_if_pending() {
+    rpcd_pending
+    case "$?" in
+        0)
+            if state_read; then
+                echo "refused: $OP $NAME_S is still waiting for its confirm (openwrt-network-confirm status)" >&2
+            else
+                echo "refused: another apply with rollback is pending on this router (LuCI or another tool); try again when it is confirmed or rolled back" >&2
+            fi
+            exit 3 ;;
+        1) ;;
+        *)
+            echo "failed: cannot ask rpcd over ubus (is rpcd running?); nothing changed" >&2
+            exit 1 ;;
+    esac
+}
+
+# window_ok VALUE: a whole number of seconds 10-600
+window_ok() {
+    case "$1" in
+        ''|*[!0-9]*|0*) return 1 ;;
+    esac
+    [ "${#1}" -le 3 ] && [ "$1" -ge 10 ] && [ "$1" -le 600 ]
+}
+
+# name_ok VALUE: a network name we accept: a-z first, then a-z 0-9 _, 1-12
+name_ok() {
+    case "$1" in
+        ''|[!a-z]*|*[!a-z0-9_]*) return 1 ;;
+    esac
+    [ "${#1}" -le 12 ]
+}

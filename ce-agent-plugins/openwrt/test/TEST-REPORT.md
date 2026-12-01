@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T08:06:10Z
+Generated: 2026-12-01T10:59:51Z
 
 ## Static checks
 
@@ -23,6 +23,29 @@ Generated: 2026-12-01T08:06:10Z
   PASS  openwrt-log.sh parses (sh -n)
   PASS  openwrt-log.sh has no bashisms
   PASS  openwrt-log.sh shellcheck -s sh clean
+  PASS  openwrt-network-show.sh is executable
+  PASS  openwrt-network-show.sh shebang is #!/bin/sh
+  PASS  openwrt-network-show.sh parses (sh -n)
+  PASS  openwrt-network-show.sh has no bashisms
+  PASS  openwrt-network-show.sh shellcheck -s sh clean
+  PASS  openwrt-network-add.sh is executable
+  PASS  openwrt-network-add.sh shebang is #!/bin/sh
+  PASS  openwrt-network-add.sh parses (sh -n)
+  PASS  openwrt-network-add.sh has no bashisms
+  PASS  openwrt-network-add.sh shellcheck -s sh clean
+  PASS  openwrt-network-remove.sh is executable
+  PASS  openwrt-network-remove.sh shebang is #!/bin/sh
+  PASS  openwrt-network-remove.sh parses (sh -n)
+  PASS  openwrt-network-remove.sh has no bashisms
+  PASS  openwrt-network-remove.sh shellcheck -s sh clean
+  PASS  openwrt-network-confirm.sh is executable
+  PASS  openwrt-network-confirm.sh shebang is #!/bin/sh
+  PASS  openwrt-network-confirm.sh parses (sh -n)
+  PASS  openwrt-network-confirm.sh has no bashisms
+  PASS  openwrt-network-confirm.sh shellcheck -s sh clean
+  PASS  openwrt-network.lib parses (sh -n)
+  PASS  openwrt-network.lib shellcheck -s sh clean
+  PASS  openwrt-network.lib is not executable (sourced, never run)
   PASS  install.sh parses (sh -n)
   PASS  install.sh shellcheck -s sh clean
 
@@ -40,6 +63,18 @@ Generated: 2026-12-01T08:06:10Z
   PASS  openwrt-log: no args exits 2
   PASS  openwrt-log: no args prints usage on stderr
   PASS  openwrt-log: unknown subcommand refused
+  PASS  openwrt-network-show: no args exits 2
+  PASS  openwrt-network-show: no args prints usage on stderr
+  PASS  openwrt-network-show: unknown subcommand refused
+  PASS  openwrt-network-add: no args exits 2
+  PASS  openwrt-network-add: no args prints usage on stderr
+  PASS  openwrt-network-add: unknown subcommand refused
+  PASS  openwrt-network-remove: no args exits 2
+  PASS  openwrt-network-remove: no args prints usage on stderr
+  PASS  openwrt-network-remove: unknown subcommand refused
+  PASS  openwrt-network-confirm: no args exits 2
+  PASS  openwrt-network-confirm: no args prints usage on stderr
+  PASS  openwrt-network-confirm: unknown subcommand refused
 
 ## openwrt-firewall-reload (sh)
 
@@ -148,6 +183,18 @@ Generated: 2026-12-01T08:06:10Z
   PASS  openwrt-log: no args exits 2
   PASS  openwrt-log: no args prints usage on stderr
   PASS  openwrt-log: unknown subcommand refused
+  PASS  openwrt-network-show: no args exits 2
+  PASS  openwrt-network-show: no args prints usage on stderr
+  PASS  openwrt-network-show: unknown subcommand refused
+  PASS  openwrt-network-add: no args exits 2
+  PASS  openwrt-network-add: no args prints usage on stderr
+  PASS  openwrt-network-add: unknown subcommand refused
+  PASS  openwrt-network-remove: no args exits 2
+  PASS  openwrt-network-remove: no args prints usage on stderr
+  PASS  openwrt-network-remove: unknown subcommand refused
+  PASS  openwrt-network-confirm: no args exits 2
+  PASS  openwrt-network-confirm: no args prints usage on stderr
+  PASS  openwrt-network-confirm: unknown subcommand refused
 
 ## openwrt-firewall-reload (busybox ash)
 
@@ -242,12 +289,426 @@ Generated: 2026-12-01T08:06:10Z
   PASS  no lease file, no wifi, ip failing: still exit 0
   PASS  sources reported
 
+## openwrt-network-show (sh)
+
+  PASS  show exits 0
+  PASS  no secret value printed (WireGuard key)
+  PASS  no secret value printed (PPPoE password)
+  PASS  no secret value printed (preshared key)
+  PASS  lan interface read
+  PASS  a one-item list is a list; anonymous section named @device[0]
+  PASS  wg0: list kept, private_key left out
+  PASS  a quote in a value survives
+  PASS  secrets named as left out (public_key is not one)
+  PASS  firewall and dhcp read
+  PASS  bridge ports, addresses, port_of
+  PASS  VLAN device (from /proc/net/vlan/config), mac, mtu, state
+  PASS  default routes, both families
+  PASS  sources ok
+  PASS  --text: uci-like option
+  PASS  --text: list items
+  PASS  --text: device line
+  PASS  --text: VLAN line
+  PASS  --text: route line
+  PASS  --text: secret named
+  PASS  --text: no secret value
+  PASS  unknown option refused
+  PASS  a config uci cannot export: uci failed, the rest still shown
+  PASS    and network still read
+
+## openwrt-network-add: arguments (sh)
+
+  PASS  add --name 1abc refused (exit 2)
+  PASS  add --name Vlan refused (exit 2)
+  PASS  add --name abcdefghijklm refused (exit 2)
+  PASS  add --name a-b refused (exit 2)
+  PASS  add --device -x refused (exit 2)
+  PASS  add --device eth0.0 refused (exit 2)
+  PASS  add --device eth0.4095 refused (exit 2)
+  PASS  add --device eth0.1.2 refused (exit 2)
+  PASS  add --device eth0. refused (exit 2)
+  PASS  add --device a;b refused (exit 2)
+  PASS  add --address 203.0.113.1 refused (exit 2)
+  PASS  add --address 203.0.113.1/31 refused (exit 2)
+  PASS  add --address 203.0.113.1/7 refused (exit 2)
+  PASS  add --address 203.0.113.256/24 refused (exit 2)
+  PASS  add --address 203.0.113.01/24 refused (exit 2)
+  PASS  add --address 203.0.113/24 refused (exit 2)
+  PASS  add --dhcp-start 0 refused (exit 2)
+  PASS  add --dhcp-start x refused (exit 2)
+  PASS  add --dhcp-leasetime 12x refused (exit 2)
+  PASS  add --dhcp-leasetime 0h refused (exit 2)
+  PASS  add --zone abcdefghijkl refused (exit 2)
+  PASS  add --input allow refused (exit 2)
+  PASS  add --forward wan,wan refused (exit 2)
+  PASS  add --forward wan, refused (exit 2)
+  PASS  add --forward vlan201 refused (exit 2)
+  PASS  add --window 9 refused (exit 2)
+  PASS  add --window 601 refused (exit 2)
+  PASS  add --window 060 refused (exit 2)
+  PASS  add --bogus x refused (exit 2)
+  PASS  neither --dhcp-* nor --no-dhcp refused
+  PASS  --no-dhcp with --dhcp-* refused
+  PASS  a 12-character name needs --zone
+  PASS  --forward twice refused
+  PASS  no ubus call for any usage error
+
+## openwrt-network-add: preview and refusals (sh)
+
+  PASS  preview exits 10
+  PASS  preview heading
+  PASS  preview: interface
+  PASS  preview: marker
+  PASS  preview: DHCP
+  PASS  preview: zone lists the network
+  PASS  preview: zone input reject by default
+  PASS  preview: forwarding to wan
+  PASS  preview: DNS rule (input is not accept)
+  PASS  preview: DHCP rule
+  PASS  preview: no forwarding into the new zone
+  PASS  preview made no ubus call at all
+  PASS  preview wrote no state
+  PASS  --no-dhcp --input accept preview exits 10
+  PASS  --no-dhcp: ignore 1
+  PASS  --input accept: no DNS/DHCP rules
+  PASS  --zone names the zone
+  PASS  no --forward: no forwarding
+  PASS  --input drop: DNS rule, no DHCP rule
+  PASS  --input drop --no-dhcp: no DHCP rule
+  PASS  device of mgmt (eth1): refused (exit 3)
+  PASS  device of mgmt (eth1): reason given
+  PASS  a bridge port (eth0): refused (exit 3)
+  PASS  a bridge port (eth0): reason given
+  PASS  a bridge (br-lan): refused (exit 3)
+  PASS  a bridge (br-lan): reason given
+  PASS  a live VLAN (eth2.300): refused (exit 3)
+  PASS  a live VLAN (eth2.300): reason given
+  PASS  a missing NIC: refused (exit 3)
+  PASS  a missing NIC: reason given
+  PASS  overlap with mgmt (CIDR ipaddr): refused (exit 3)
+  PASS  overlap with mgmt (CIDR ipaddr): reason given
+  PASS  overlap with lan (ipaddr + netmask): refused (exit 3)
+  PASS  overlap with lan (ipaddr + netmask): reason given
+  PASS  a supernet of lan: refused (exit 3)
+  PASS  a supernet of lan: reason given
+  PASS  overlap with a live address only (pppoe): refused (exit 3)
+  PASS  overlap with a live address only (pppoe): reason given
+  PASS  an existing network name: refused (exit 3)
+  PASS  an existing network name: reason given
+  PASS  an existing zone: refused (exit 3)
+  PASS  an existing zone: reason given
+  PASS  a missing forward zone: refused (exit 3)
+  PASS  a missing forward zone: reason given
+  PASS  the network address: refused (exit 3)
+  PASS  the network address: reason given
+  PASS  the broadcast address: refused (exit 3)
+  PASS  the broadcast address: reason given
+  PASS  a DHCP range past the subnet: refused (exit 3)
+  PASS  a DHCP range past the subnet: reason given
+  PASS  a DHCP range over the router: refused (exit 3)
+  PASS  a DHCP range over the router: reason given
+  PASS  the largest DHCP range that fits (.100-.126 of /25) passes
+  PASS  several reasons at once: refused (exit 3)
+  PASS  several reasons at once: reason given
+  PASS    all of them listed
+  PASS  no change staged for any refusal
+  PASS  no apply for any refusal
+
+## openwrt-network-add: apply (sh)
+
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's, line for line
+  PASS  one staged ubus change per printed uci change
+  PASS  call order: pending probe, session create, grant, stage..., apply, destroy
+  PASS  apply with rollback and the window
+  PASS  the session may write only network, dhcp, firewall
+  PASS  a list option is staged as an array
+  PASS  state file
+  PASS  logged
+  PASS  a second add while ours is pending: refused
+  PASS    naming ours
+  PASS  another tool's pending apply (no state of ours): refused
+  PASS    saying so
+  PASS  a preview is not blocked by a pending apply
+  PASS  a staging failure: exit 1
+  PASS    says nothing changed
+  PASS    no apply
+  PASS    the session (and its staged changes) destroyed
+  PASS    no state left
+  PASS  an apply failure: exit 1
+  PASS    says nothing changed
+  PASS    a rollback with our session is tried (in case rpcd applied after all)
+  PASS    no state left
+  PASS  no session: exit 1
+  PASS  rpcd not answering: exit 1
+  PASS    says so
+  PASS    nothing staged
+
+## openwrt-network-confirm (sh)
+
+  PASS  status, idle
+  PASS  confirm with nothing pending: exit 1
+  PASS  confirm 'confirm' refused (exit 2)
+  PASS  confirm 'rollback' refused (exit 2)
+  PASS  confirm 'status x' refused (exit 2)
+  PASS  confirm 'confirm Vlan' refused (exit 2)
+  PASS  confirm 'confirm a b' refused (exit 2)
+  PASS  confirm 'keep vlan201' refused (exit 2)
+  PASS  status, ours pending
+  PASS  confirm for another name: exit 3
+  PASS    and the pending apply is untouched
+  PASS  confirm: exit 0
+  PASS  confirm: says so
+  PASS  confirm cleared rpcd and our state
+  PASS  rollback: exit 0
+  PASS  rollback: says so
+  PASS  rollback went to rpcd
+  PASS  status after the window: rolled back
+  PASS  a late confirm: exit 1
+  PASS    ROLLED BACK, too late
+  PASS  rpcd lost it, change in place: exit 0
+  PASS    says KEPT
+  PASS    and logs it
+  PASS  status, another tool's apply
+  PASS  rollback leaves another tool's apply alone (exit 3)
+  PASS    untouched
+
+## openwrt-network-remove (sh)
+
+  PASS  remove preview exits 10
+  PASS  remove preview: exactly our sections, rules and forwardings first
+  PASS  remove preview made no ubus call
+  PASS  a network made by hand: refused
+  PASS    saying why
+  PASS  even a preview of removing mgmt: refused
+  PASS  no such network: refused
+  PASS  remove --window 5: usage
+  PASS  a hand-made forwarding into the zone: refused
+  PASS    naming it
+  PASS  a dhcp.vlan201 without the marker: refused
+  PASS    saying so
+  PASS  remove exits 0
+  PASS  remove heading
+  PASS  five deletes staged
+  PASS  the look-alike ce_vlan2_fwd_wan is not touched
+  PASS  state: op remove
+
+## openwrt-network-show (busybox ash)
+
+  PASS  show exits 0
+  PASS  no secret value printed (WireGuard key)
+  PASS  no secret value printed (PPPoE password)
+  PASS  no secret value printed (preshared key)
+  PASS  lan interface read
+  PASS  a one-item list is a list; anonymous section named @device[0]
+  PASS  wg0: list kept, private_key left out
+  PASS  a quote in a value survives
+  PASS  secrets named as left out (public_key is not one)
+  PASS  firewall and dhcp read
+  PASS  bridge ports, addresses, port_of
+  PASS  VLAN device (from /proc/net/vlan/config), mac, mtu, state
+  PASS  default routes, both families
+  PASS  sources ok
+  PASS  --text: uci-like option
+  PASS  --text: list items
+  PASS  --text: device line
+  PASS  --text: VLAN line
+  PASS  --text: route line
+  PASS  --text: secret named
+  PASS  --text: no secret value
+  PASS  unknown option refused
+  PASS  a config uci cannot export: uci failed, the rest still shown
+  PASS    and network still read
+
+## openwrt-network-add: arguments (busybox ash)
+
+  PASS  add --name 1abc refused (exit 2)
+  PASS  add --name Vlan refused (exit 2)
+  PASS  add --name abcdefghijklm refused (exit 2)
+  PASS  add --name a-b refused (exit 2)
+  PASS  add --device -x refused (exit 2)
+  PASS  add --device eth0.0 refused (exit 2)
+  PASS  add --device eth0.4095 refused (exit 2)
+  PASS  add --device eth0.1.2 refused (exit 2)
+  PASS  add --device eth0. refused (exit 2)
+  PASS  add --device a;b refused (exit 2)
+  PASS  add --address 203.0.113.1 refused (exit 2)
+  PASS  add --address 203.0.113.1/31 refused (exit 2)
+  PASS  add --address 203.0.113.1/7 refused (exit 2)
+  PASS  add --address 203.0.113.256/24 refused (exit 2)
+  PASS  add --address 203.0.113.01/24 refused (exit 2)
+  PASS  add --address 203.0.113/24 refused (exit 2)
+  PASS  add --dhcp-start 0 refused (exit 2)
+  PASS  add --dhcp-start x refused (exit 2)
+  PASS  add --dhcp-leasetime 12x refused (exit 2)
+  PASS  add --dhcp-leasetime 0h refused (exit 2)
+  PASS  add --zone abcdefghijkl refused (exit 2)
+  PASS  add --input allow refused (exit 2)
+  PASS  add --forward wan,wan refused (exit 2)
+  PASS  add --forward wan, refused (exit 2)
+  PASS  add --forward vlan201 refused (exit 2)
+  PASS  add --window 9 refused (exit 2)
+  PASS  add --window 601 refused (exit 2)
+  PASS  add --window 060 refused (exit 2)
+  PASS  add --bogus x refused (exit 2)
+  PASS  neither --dhcp-* nor --no-dhcp refused
+  PASS  --no-dhcp with --dhcp-* refused
+  PASS  a 12-character name needs --zone
+  PASS  --forward twice refused
+  PASS  no ubus call for any usage error
+
+## openwrt-network-add: preview and refusals (busybox ash)
+
+  PASS  preview exits 10
+  PASS  preview heading
+  PASS  preview: interface
+  PASS  preview: marker
+  PASS  preview: DHCP
+  PASS  preview: zone lists the network
+  PASS  preview: zone input reject by default
+  PASS  preview: forwarding to wan
+  PASS  preview: DNS rule (input is not accept)
+  PASS  preview: DHCP rule
+  PASS  preview: no forwarding into the new zone
+  PASS  preview made no ubus call at all
+  PASS  preview wrote no state
+  PASS  --no-dhcp --input accept preview exits 10
+  PASS  --no-dhcp: ignore 1
+  PASS  --input accept: no DNS/DHCP rules
+  PASS  --zone names the zone
+  PASS  no --forward: no forwarding
+  PASS  --input drop: DNS rule, no DHCP rule
+  PASS  --input drop --no-dhcp: no DHCP rule
+  PASS  device of mgmt (eth1): refused (exit 3)
+  PASS  device of mgmt (eth1): reason given
+  PASS  a bridge port (eth0): refused (exit 3)
+  PASS  a bridge port (eth0): reason given
+  PASS  a bridge (br-lan): refused (exit 3)
+  PASS  a bridge (br-lan): reason given
+  PASS  a live VLAN (eth2.300): refused (exit 3)
+  PASS  a live VLAN (eth2.300): reason given
+  PASS  a missing NIC: refused (exit 3)
+  PASS  a missing NIC: reason given
+  PASS  overlap with mgmt (CIDR ipaddr): refused (exit 3)
+  PASS  overlap with mgmt (CIDR ipaddr): reason given
+  PASS  overlap with lan (ipaddr + netmask): refused (exit 3)
+  PASS  overlap with lan (ipaddr + netmask): reason given
+  PASS  a supernet of lan: refused (exit 3)
+  PASS  a supernet of lan: reason given
+  PASS  overlap with a live address only (pppoe): refused (exit 3)
+  PASS  overlap with a live address only (pppoe): reason given
+  PASS  an existing network name: refused (exit 3)
+  PASS  an existing network name: reason given
+  PASS  an existing zone: refused (exit 3)
+  PASS  an existing zone: reason given
+  PASS  a missing forward zone: refused (exit 3)
+  PASS  a missing forward zone: reason given
+  PASS  the network address: refused (exit 3)
+  PASS  the network address: reason given
+  PASS  the broadcast address: refused (exit 3)
+  PASS  the broadcast address: reason given
+  PASS  a DHCP range past the subnet: refused (exit 3)
+  PASS  a DHCP range past the subnet: reason given
+  PASS  a DHCP range over the router: refused (exit 3)
+  PASS  a DHCP range over the router: reason given
+  PASS  the largest DHCP range that fits (.100-.126 of /25) passes
+  PASS  several reasons at once: refused (exit 3)
+  PASS  several reasons at once: reason given
+  PASS    all of them listed
+  PASS  no change staged for any refusal
+  PASS  no apply for any refusal
+
+## openwrt-network-add: apply (busybox ash)
+
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's, line for line
+  PASS  one staged ubus change per printed uci change
+  PASS  call order: pending probe, session create, grant, stage..., apply, destroy
+  PASS  apply with rollback and the window
+  PASS  the session may write only network, dhcp, firewall
+  PASS  a list option is staged as an array
+  PASS  state file
+  PASS  logged
+  PASS  a second add while ours is pending: refused
+  PASS    naming ours
+  PASS  another tool's pending apply (no state of ours): refused
+  PASS    saying so
+  PASS  a preview is not blocked by a pending apply
+  PASS  a staging failure: exit 1
+  PASS    says nothing changed
+  PASS    no apply
+  PASS    the session (and its staged changes) destroyed
+  PASS    no state left
+  PASS  an apply failure: exit 1
+  PASS    says nothing changed
+  PASS    a rollback with our session is tried (in case rpcd applied after all)
+  PASS    no state left
+  PASS  no session: exit 1
+  PASS  rpcd not answering: exit 1
+  PASS    says so
+  PASS    nothing staged
+
+## openwrt-network-confirm (busybox ash)
+
+  PASS  status, idle
+  PASS  confirm with nothing pending: exit 1
+  PASS  confirm 'confirm' refused (exit 2)
+  PASS  confirm 'rollback' refused (exit 2)
+  PASS  confirm 'status x' refused (exit 2)
+  PASS  confirm 'confirm Vlan' refused (exit 2)
+  PASS  confirm 'confirm a b' refused (exit 2)
+  PASS  confirm 'keep vlan201' refused (exit 2)
+  PASS  status, ours pending
+  PASS  confirm for another name: exit 3
+  PASS    and the pending apply is untouched
+  PASS  confirm: exit 0
+  PASS  confirm: says so
+  PASS  confirm cleared rpcd and our state
+  PASS  rollback: exit 0
+  PASS  rollback: says so
+  PASS  rollback went to rpcd
+  PASS  status after the window: rolled back
+  PASS  a late confirm: exit 1
+  PASS    ROLLED BACK, too late
+  PASS  rpcd lost it, change in place: exit 0
+  PASS    says KEPT
+  PASS    and logs it
+  PASS  status, another tool's apply
+  PASS  rollback leaves another tool's apply alone (exit 3)
+  PASS    untouched
+
+## openwrt-network-remove (busybox ash)
+
+  PASS  remove preview exits 10
+  PASS  remove preview: exactly our sections, rules and forwardings first
+  PASS  remove preview made no ubus call
+  PASS  a network made by hand: refused
+  PASS    saying why
+  PASS  even a preview of removing mgmt: refused
+  PASS  no such network: refused
+  PASS  remove --window 5: usage
+  PASS  a hand-made forwarding into the zone: refused
+  PASS    naming it
+  PASS  a dhcp.vlan201 without the marker: refused
+  PASS    saying so
+  PASS  remove exits 0
+  PASS  remove heading
+  PASS  five deletes staged
+  PASS  the look-alike ce_vlan2_fwd_wan is not touched
+  PASS  state: op remove
+
 ## Schema sidecars
 
   PASS  openwrt-firewall-reload schema: argv covers exactly the properties
   PASS  openwrt-clients schema: argv covers exactly the properties
   PASS  openwrt-service-restart schema: argv covers exactly the properties
   PASS  openwrt-log schema: argv covers exactly the properties
+  PASS  openwrt-network-show schema: argv covers exactly the properties
+  PASS  openwrt-network-add schema: argv covers exactly the properties
+  PASS  openwrt-network-remove schema: argv covers exactly the properties
+  PASS  openwrt-network-confirm schema: argv covers exactly the properties
   PASS  openwrt-firewall-reload schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {"text": true} runs (exit 0)
@@ -255,6 +716,16 @@ Generated: 2026-12-01T08:06:10Z
   PASS  openwrt-service-restart schema argv for {"name": "dnsmasq", "action": "reload"} runs (exit 0)
   PASS  openwrt-log schema argv for {} runs (exit 0)
   PASS  openwrt-log schema argv for {"lines": 5, "grep": "a.b*"} runs (exit 0)
+  PASS  openwrt-network-show schema argv for {} runs (exit 0)
+  PASS  openwrt-network-show schema argv for {"text": true} runs (exit 0)
+  PASS  openwrt-network-add schema argv for {"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "dhcp_start": 100, "dhcp_limit": 20, "forward": "wan", "preview": true} runs (exit 10)
+  PASS  openwrt-network-add schema argv for {"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "dhcp_leasetime": "1h", "preview": true} runs (exit 2)
+  PASS  openwrt-network-add schema argv for {"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "preview": true} runs (exit 10)
+  PASS  openwrt-network-remove schema argv for {"name": "lan", "preview": true} runs (exit 3)
+  PASS  openwrt-network-confirm schema argv for {"action": "status"} runs (exit 0)
+  PASS  openwrt-network-confirm schema argv for {"action": "confirm", "name": "vlan201"} runs (exit 1)
+  PASS  add schema window bounds = script bounds
+  PASS  confirm schema actions = script actions
   PASS  log schema lines bounds = script bounds
   PASS  service schema action enum = script actions
 
@@ -271,7 +742,14 @@ Generated: 2026-12-01T08:06:10Z
   PASS  installed openwrt-clients.sh
   PASS  installed openwrt-service-restart.sh
   PASS  installed openwrt-log.sh
-  PASS  four entries appended, each once
+  PASS  installed openwrt-network-show.sh
+  PASS  installed openwrt-network-add.sh
+  PASS  installed openwrt-network-remove.sh
+  PASS  installed openwrt-network-confirm.sh
+  PASS  eight entries appended, each once
+  PASS  openwrt-network.lib installed beside the scripts, not executable
+  PASS  no scripts.conf entry for the library
+  PASS  the library checked with sh -n
   PASS  missing final newline handled
   PASS  agent.conf never edited
   PASS  missing profile warned
@@ -297,5 +775,5 @@ Generated: 2026-12-01T08:06:10Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 257 passed, 0 failed, 0 skipped
+Results: 699 passed, 0 failed, 0 skipped
 VERDICT: PASS

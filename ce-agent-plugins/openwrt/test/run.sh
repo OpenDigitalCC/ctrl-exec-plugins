@@ -7,14 +7,17 @@
 # test-only OWRT_ROOT prefix. Covers each script's output, missing sources,
 # argument refusal (service names, actions, --lines bounds, --grep with
 # regular-expression characters taken literally), the schema sidecars against
-# the scripts' argv, and install.sh in a temp root.
+# the scripts' argv, and install.sh in a temp root. The openwrt-network-*
+# scripts run against a stub ubus that answers like rpcd (one pending apply,
+# confirm/rollback by session id, its exit codes): call order, refusals,
+# staging and apply failures, preview = applied changes.
 # The same scripts under real busybox on OpenWrt: test/container.sh.
 # Needs bash and python3 (schema checks; skipped without it). No network, no
 # root.
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -43,30 +46,77 @@ mkdir -p "$B" "$R/etc/init.d" "$R/tmp" "$D"
 export STUB_LOG="$T/stub.log" STUB_DATA="$D"
 : > "$STUB_LOG"
 
+# uci: "get KEY" from data/uci.KEY, or (config.section) from the export
+# file; "export CONFIG" from data/uci.export.CONFIG
 cat > "$B/uci" <<'EOF'
 #!/bin/sh
 echo "uci $*" >> "$STUB_LOG"
 [ "$1" = -q ] && shift
-[ "$1" = get ] || exit 1
-[ -f "$STUB_DATA/uci.$2" ] || exit 1
-cat "$STUB_DATA/uci.$2"
+case "$1" in
+    export) [ -f "$STUB_DATA/uci.export.$2" ] || exit 1; cat "$STUB_DATA/uci.export.$2" ;;
+    get)
+        [ -f "$STUB_DATA/uci.$2" ] && { cat "$STUB_DATA/uci.$2"; exit 0; }
+        c="${2%%.*}" s="${2#*.}"
+        case "$s" in *.*) exit 1 ;; esac
+        [ -f "$STUB_DATA/uci.export.$c" ] || exit 1
+        awk -v s="$s" '$1 == "config" { n = $3; gsub(/\047/, "", n); if (n == s) { print $2; f = 1; exit } } END { exit !f }' "$STUB_DATA/uci.export.$c" ;;
+    *) exit 1 ;;
+esac
 EOF
+# ubus: hostapd answers from data/ubus.OBJ.METHOD; session and uci behave
+# like rpcd's: one pending apply (data/rpcd.pending holds its session id),
+# confirm/rollback by that id only, exit 250 (denied) / 251 (no data) /
+# 4 (not found, rpcd down: data/rpcd.down). data/fail.stage.N fails the Nth
+# staged change, data/fail.apply the apply, data/fail.session the session.
 cat > "$B/ubus" <<'EOF'
 #!/bin/sh
 echo "ubus $*" >> "$STUB_LOG"
+P="$STUB_DATA/rpcd.pending"
+sid_of() { printf '%s' "$1" | sed -n 's/.*"ubus_rpc_session":"\([0-9a-f]*\)".*/\1/p'; }
 case "$1" in
     list) [ -f "$STUB_DATA/ubus.list" ] && cat "$STUB_DATA/ubus.list"; exit 0 ;;
-    call) f="$STUB_DATA/ubus.$2.$3"; [ -f "$f" ] || exit 4; cat "$f" ;;
+    call) ;;
     *) exit 1 ;;
 esac
+case "$2" in
+    session|uci) [ -f "$STUB_DATA/rpcd.down" ] && exit 4 ;;
+esac
+case "$2.$3" in
+    session.create)
+        [ -f "$STUB_DATA/fail.session" ] && exit 4
+        echo '{ "ubus_rpc_session": "0123456789abcdef0123456789abcdef", "timeout": 360 }' ;;
+    session.grant|session.destroy) ;;
+    uci.add|uci.set|uci.delete)
+        n=$(($(cat "$STUB_DATA/stage.n" 2> /dev/null || echo 0) + 1))
+        echo "$n" > "$STUB_DATA/stage.n"
+        [ -f "$STUB_DATA/fail.stage.$n" ] && exit 2
+        echo "$3 $4" >> "$STUB_DATA/staged" ;;
+    uci.apply)
+        [ -f "$STUB_DATA/fail.apply" ] && exit 2
+        [ -f "$P" ] && exit 250
+        sid_of "$4" > "$P" ;;
+    uci.confirm|uci.rollback)
+        [ -f "$P" ] || exit 251
+        [ "$(sid_of "$4")" = "$(cat "$P")" ] || exit 250
+        rm -f "$P"
+        [ "$3" = rollback ] && touch "$STUB_DATA/rolledback" ;;
+    *) f="$STUB_DATA/ubus.$2.$3"; [ -f "$f" ] || exit 4; cat "$f" ;;
+esac
+exit 0
 EOF
 cat > "$B/ip" <<'EOF'
 #!/bin/sh
 echo "ip $*" >> "$STUB_LOG"
 [ -f "$STUB_DATA/ip.fail" ] && exit 1
-[ -f "$STUB_DATA/ip.neigh" ] && cat "$STUB_DATA/ip.neigh"
+case "$*" in
+    "addr show"|"-4 addr show") [ -f "$STUB_DATA/ip.addr" ] && cat "$STUB_DATA/ip.addr" ;;
+    "-4 route show") [ -f "$STUB_DATA/ip.route4" ] && cat "$STUB_DATA/ip.route4" ;;
+    "-6 route show") [ -f "$STUB_DATA/ip.route6" ] && cat "$STUB_DATA/ip.route6" ;;
+    *) [ -f "$STUB_DATA/ip.neigh" ] && cat "$STUB_DATA/ip.neigh" ;;
+esac
 exit 0
 EOF
+printf '#!/bin/sh\necho "logger $*" >> "$STUB_LOG"\n' > "$B/logger"
 cat > "$B/logread" <<'EOF'
 #!/bin/sh
 echo "logread $*" >> "$STUB_LOG"
@@ -120,11 +170,16 @@ for s in $SCRIPTS; do
         pass "$s.sh has no bashisms"
     fi
     if command -v shellcheck > /dev/null 2>&1; then
-        shellcheck -s sh "$f" > "$T/sc" 2>&1 && pass "$s.sh shellcheck -s sh clean" || fail "$s.sh shellcheck -s sh clean" "$(head -n 3 "$T/sc" | tr '\n' ' ')"
+        shellcheck -s sh -x -P "$DIR" "$f" > "$T/sc" 2>&1 && pass "$s.sh shellcheck -s sh clean" || fail "$s.sh shellcheck -s sh clean" "$(head -n 3 "$T/sc" | tr '\n' ' ')"
     else
         skip "$s.sh shellcheck (not installed)"
     fi
 done
+sh -n "$DIR/openwrt-network.lib" && pass "openwrt-network.lib parses (sh -n)" || fail "openwrt-network.lib parses (sh -n)"
+if command -v shellcheck > /dev/null 2>&1; then
+    shellcheck -s sh "$DIR/openwrt-network.lib" > "$T/sc" 2>&1 && pass "openwrt-network.lib shellcheck -s sh clean" || fail "openwrt-network.lib shellcheck -s sh clean" "$(head -n 3 "$T/sc" | tr '\n' ' ')"
+fi
+[ ! -x "$DIR/openwrt-network.lib" ] && pass "openwrt-network.lib is not executable (sourced, never run)" || fail "openwrt-network.lib is not executable"
 sh -n "$DIR/install.sh" && pass "install.sh parses (sh -n)" || fail "install.sh parses (sh -n)"
 if command -v shellcheck > /dev/null 2>&1; then
     shellcheck -s sh "$DIR/install.sh" > "$T/sc" 2>&1 && pass "install.sh shellcheck -s sh clean" || fail "install.sh shellcheck -s sh clean" "$(head -n 3 "$T/sc" | tr '\n' ' ')"
@@ -297,6 +352,449 @@ rm -f "$D/ip.fail"
 mv "$R/var/leases" "$R/tmp/dhcp.leases"
 done
 
+# --- openwrt-network-* -------------------------------------------------------
+# net_router: a router with lan on br-lan (eth0), mgmt on eth1, wan on eth2,
+# a WireGuard and a PPPoE interface with secrets; rpcd idle; nothing staged.
+net_router() {
+    rm -rf "$R/sys" "$R/proc" "$R/var"
+    rm -f "$D"/uci.export.* "$D"/rpcd.* "$D"/fail.* "$D"/stage.n "$D"/staged "$D"/rolledback "$D"/ip.*
+    for d in lo eth0 eth1 eth2 br-lan eth2.300; do mkdir -p "$R/sys/class/net/$d"; done
+    ln -s ../../devices/virtual/net/br-lan "$R/sys/class/net/eth0/master"
+    mkdir -p "$R/proc/net/vlan" "$R/var/run"
+    printf '%s\n' 'VLAN Dev name    | VLAN ID' 'Name-Type: VLAN_NAME_TYPE_RAW_PLUS_VID_NO_PAD' 'eth2.300       | 300  | eth2' > "$R/proc/net/vlan/config"
+    cat > "$D/uci.export.network" <<'EOF'
+package network
+
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+config device
+	option name 'br-lan'
+	option type 'bridge'
+	list ports 'eth0'
+
+config interface 'lan'
+	option device 'br-lan'
+	option proto 'static'
+	option ipaddr '192.0.2.1'
+	option netmask '255.255.255.0'
+
+config interface 'mgmt'
+	option device 'eth1'
+	option proto 'static'
+	option ipaddr '198.51.100.10/24'
+
+config interface 'wan'
+	option device 'eth2'
+	option proto 'pppoe'
+	option username 'user-01'
+	option password 'SECRET-pppoe'
+
+config interface 'wg0'
+	option proto 'wireguard'
+	option private_key 'SECRET-wg-key'
+	list addresses '10.99.0.1/24'
+
+config wireguard_wg0
+	option public_key 'PUB-not-secret-but-named-key'
+	option preshared_key 'SECRET-psk'
+	option description 'it'\''s a peer'
+	list allowed_ips '10.99.0.2/32'
+
+config interface 'old'
+	option device 'eth2.300'
+	option proto 'static'
+	option ipaddr '10.200.0.1/16'
+EOF
+    cat > "$D/uci.export.dhcp" <<'EOF'
+package dhcp
+
+config dnsmasq
+	option leasefile '/tmp/dhcp.leases'
+
+config dhcp 'lan'
+	option interface 'lan'
+	option start '100'
+	option limit '150'
+	option leasetime '12h'
+EOF
+    cat > "$D/uci.export.firewall" <<'EOF'
+package firewall
+
+config zone
+	option name 'lan'
+	list network 'lan'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+config zone
+	option name 'wan'
+	list network 'wan'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option masq '1'
+
+config forwarding
+	option src 'lan'
+	option dest 'wan'
+EOF
+    cat > "$D/ip.addr" <<'EOF'
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel master br-lan state UP qlen 1000
+    link/ether aa:bb:cc:00:01:00 brd ff:ff:ff:ff:ff:ff
+3: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP qlen 1000
+    link/ether aa:bb:cc:00:01:01 brd ff:ff:ff:ff:ff:ff
+    inet 198.51.100.10/24 brd 198.51.100.255 scope global eth1
+4: eth2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP qlen 1000
+    link/ether aa:bb:cc:00:01:02 brd ff:ff:ff:ff:ff:ff
+5: br-lan: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP qlen 1000
+    link/ether aa:bb:cc:00:01:00 brd ff:ff:ff:ff:ff:ff
+    inet 192.0.2.1/24 brd 192.0.2.255 scope global br-lan
+    inet6 fe80::a8bb:ccff:fe00:100/64 scope link
+6: eth2.300@eth2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP qlen 1000
+    link/ether aa:bb:cc:00:01:02 brd ff:ff:ff:ff:ff:ff
+7: pppoe-wan: <POINTOPOINT,UP,LOWER_UP> mtu 1492 qdisc fq_codel state UNKNOWN qlen 3
+    link/ppp
+    inet 203.0.113.200 peer 203.0.113.254/32 scope global pppoe-wan
+EOF
+    echo 'default via 203.0.113.254 dev pppoe-wan proto static' > "$D/ip.route4"
+    echo 'default from 2001:db8::/48 via fe80::1 dev pppoe-wan metric 512' > "$D/ip.route6"
+}
+NADD="--name vlan201 --device eth0.201 --address 203.0.113.1/25 --dhcp-start 100 --dhcp-limit 20 --forward wan"
+staged() { [ -f "$D/staged" ] && wc -l < "$D/staged" | tr -d ' ' || echo 0; }
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-network-show ($SH)"
+net_router
+run "$SH" openwrt-network-show show
+expect_eq "show exits 0" 0 "$RC"
+expect_lacks "no secret value printed (WireGuard key)" "$OUT" "SECRET-wg-key"
+expect_lacks "no secret value printed (PPPoE password)" "$OUT" "SECRET-pppoe"
+expect_lacks "no secret value printed (preshared key)" "$OUT" "SECRET-psk"
+if command -v python3 > /dev/null 2>&1; then
+    got="$(python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+n = {s["name"]: s for s in d["config"]["network"]}
+print(n["lan"]["options"]["device"], n["lan"]["type"], n["lan"]["anonymous"])
+print(n["@device[0]"]["options"]["ports"], n["@device[0]"]["anonymous"])
+print(n["wg0"]["options"]["addresses"], "private_key" in n["wg0"]["options"])
+print(n["@wireguard_wg0[0]"]["options"]["description"])
+print(" ".join(d["left_out"]))
+print(d["config"]["firewall"][0]["options"]["network"], d["config"]["dhcp"][1]["name"])
+dv = {x["name"]: x for x in d["live"]["devices"]}
+print(dv["br-lan"]["bridge_ports"], dv["br-lan"]["addresses"], dv["eth0"]["port_of"], dv["eth0"].get("addresses"))
+print(dv["eth2.300"]["vlan_id"], dv["eth2.300"]["vlan_parent"], dv["eth1"]["mac"], dv["eth1"]["mtu"], dv["eth1"]["state"])
+print(d["live"]["default_routes"])
+print(d["sources"])
+' <<< "$OUT" 2>&1)"
+    expect_eq "lan interface read" "br-lan interface False" "$(sed -n 1p <<< "$got")"
+    expect_eq "a one-item list is a list; anonymous section named @device[0]" "['eth0'] True" "$(sed -n 2p <<< "$got")"
+    expect_eq "wg0: list kept, private_key left out" "['10.99.0.1/24'] False" "$(sed -n 3p <<< "$got")"
+    expect_eq "a quote in a value survives" "it's a peer" "$(sed -n 4p <<< "$got")"
+    expect_eq "secrets named as left out (public_key is not one)" "network.wan.password network.wg0.private_key network.@wireguard_wg0[0].preshared_key" "$(sed -n 5p <<< "$got")"
+    expect_eq "firewall and dhcp read" "['lan'] lan" "$(sed -n 6p <<< "$got")"
+    expect_eq "bridge ports, addresses, port_of" "['eth0'] ['192.0.2.1/24', 'fe80::a8bb:ccff:fe00:100/64'] br-lan []" "$(sed -n 7p <<< "$got")"
+    expect_eq "VLAN device (from /proc/net/vlan/config), mac, mtu, state" "300 eth2 aa:bb:cc:00:01:01 1500 UP" "$(sed -n 8p <<< "$got")"
+    expect_eq "default routes, both families" "[{'family': 'ipv4', 'via': '203.0.113.254', 'dev': 'pppoe-wan'}, {'family': 'ipv6', 'via': 'fe80::1', 'dev': 'pppoe-wan'}]" "$(sed -n 9p <<< "$got")"
+    expect_eq "sources ok" "{'uci': 'ok', 'ip': 'ok'}" "$(sed -n 10p <<< "$got")"
+else
+    skip "show JSON checks (python3 not installed)"
+fi
+run "$SH" openwrt-network-show show --text
+expect_has "--text: uci-like option" "$OUT" "network.lan.device='br-lan'"
+expect_has "--text: list items" "$OUT" "network.@device[0].ports='eth0'"
+expect_has "--text: device line" "$OUT" "device br-lan state=UP mtu=1500 mac=aa:bb:cc:00:01:00 bridge_ports=eth0 addresses=192.0.2.1/24,fe80::a8bb:ccff:fe00:100/64"
+expect_has "--text: VLAN line" "$OUT" "device eth2.300 state=UP mtu=1500 mac=aa:bb:cc:00:01:02 vlan=300 on=eth2"
+expect_has "--text: route line" "$OUT" "route default ipv4 via=203.0.113.254 dev=pppoe-wan"
+expect_has "--text: secret named" "$OUT" "left out (secret): network.wg0.private_key"
+expect_lacks "--text: no secret value" "$OUT" "SECRET"
+run "$SH" openwrt-network-show show --json
+expect_eq "unknown option refused" 2 "$RC"
+rm -f "$D/uci.export.firewall"
+run "$SH" openwrt-network-show show
+expect_has "a config uci cannot export: uci failed, the rest still shown" "$OUT" '"sources":{"uci":"failed","ip":"ok"}'
+expect_has "  and network still read" "$OUT" '"name":"lan"'
+
+heading "openwrt-network-add: arguments ($SH)"
+net_router
+: > "$STUB_LOG"
+for bad in \
+    "--name 1abc" "--name Vlan" "--name abcdefghijklm" "--name a-b" \
+    "--device -x" "--device eth0.0" "--device eth0.4095" "--device eth0.1.2" "--device eth0." "--device a;b" \
+    "--address 203.0.113.1" "--address 203.0.113.1/31" "--address 203.0.113.1/7" "--address 203.0.113.256/24" \
+    "--address 203.0.113.01/24" "--address 203.0.113/24" \
+    "--dhcp-start 0" "--dhcp-start x" "--dhcp-leasetime 12x" "--dhcp-leasetime 0h" \
+    "--zone abcdefghijkl" "--input allow" "--forward wan,wan" "--forward wan," "--forward vlan201" \
+    "--window 9" "--window 601" "--window 060" "--bogus x"; do
+    # shellcheck disable=SC2086  # NADD then the bad pair, split into words
+    run "$SH" openwrt-network-add add $NADD $bad
+    expect_eq "add $bad refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-network-add add --name vlan201 --device eth0.201 --address 203.0.113.1/25
+expect_eq "neither --dhcp-* nor --no-dhcp refused" 2 "$RC"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD --no-dhcp
+expect_eq "--no-dhcp with --dhcp-* refused" 2 "$RC"
+run "$SH" openwrt-network-add add --name abcdefghijkl --device eth0.201 --address 203.0.113.1/25 --no-dhcp
+expect_eq "a 12-character name needs --zone" 2 "$RC"
+run "$SH" openwrt-network-add add --name vlan201 --device eth0.201 --address 203.0.113.1/25 --no-dhcp --forward wan --forward lan
+expect_eq "--forward twice refused" 2 "$RC"
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+
+heading "openwrt-network-add: preview and refusals ($SH)"
+net_router
+: > "$STUB_LOG"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD --preview
+expect_eq "preview exits 10" 10 "$RC"
+expect_eq "preview heading" "PREVIEW - nothing changed" "$(head -n 1 <<< "$OUT")"
+PREVIEW_LINES="$(tail -n +2 <<< "$OUT")"
+expect_has "preview: interface" "$OUT" "uci set network.vlan201.ipaddr='203.0.113.1/25'"
+expect_has "preview: marker" "$OUT" "uci set network.vlan201.ce_managed='openwrt-network'"
+expect_has "preview: DHCP" "$OUT" "uci set dhcp.vlan201.limit='20'"
+expect_has "preview: zone lists the network" "$OUT" "uci add_list firewall.ce_vlan201_zone.network='vlan201'"
+expect_has "preview: zone input reject by default" "$OUT" "uci set firewall.ce_vlan201_zone.input='REJECT'"
+expect_has "preview: forwarding to wan" "$OUT" "uci set firewall.ce_vlan201_fwd_wan.dest='wan'"
+expect_has "preview: DNS rule (input is not accept)" "$OUT" "uci set firewall.ce_vlan201_dns.dest_port='53'"
+expect_has "preview: DHCP rule" "$OUT" "uci set firewall.ce_vlan201_dhcp.dest_port='67'"
+expect_lacks "preview: no forwarding into the new zone" "$OUT" "dest='vlan201'"
+expect_eq "preview made no ubus call at all" 0 "$(calls ubus)"
+[ ! -e "$R/var/run/openwrt-network.pending" ] && pass "preview wrote no state" || fail "preview wrote no state"
+run "$SH" openwrt-network-add add --name vlan201 --device eth0.201 --address 203.0.113.1/25 --no-dhcp --input accept --zone egress --preview
+expect_eq "--no-dhcp --input accept preview exits 10" 10 "$RC"
+expect_has "--no-dhcp: ignore 1" "$OUT" "uci set dhcp.vlan201.ignore='1'"
+expect_lacks "--input accept: no DNS/DHCP rules" "$OUT" "ce_vlan201_dns"
+expect_has "--zone names the zone" "$OUT" "uci set firewall.ce_vlan201_zone.name='egress'"
+expect_lacks "no --forward: no forwarding" "$OUT" "forwarding"
+run "$SH" openwrt-network-add add --name vlan201 --device eth0.201 --address 203.0.113.1/25 --no-dhcp --input drop --preview
+expect_has "--input drop: DNS rule, no DHCP rule" "$OUT$(grep -c ce_vlan201_dhcp <<< "$OUT")" "ce_vlan201_dns"
+expect_lacks "--input drop --no-dhcp: no DHCP rule" "$OUT" "ce_vlan201_dhcp"
+refused() {
+    local what="$1" why="$2"
+    shift 2
+    run "$SH" openwrt-network-add add "$@"
+    expect_eq "$what: refused (exit 3)" 3 "$RC"
+    expect_has "$what: reason given" "$ERR" "$why"
+}
+: > "$STUB_LOG"
+refused "device of mgmt (eth1)" "device eth1 is used by network.mgmt (device)" --name vlan201 --device eth1 --address 203.0.113.1/25 --no-dhcp
+refused "a bridge port (eth0)" "device eth0 is a bridge port (of br-lan)" --name vlan201 --device eth0 --address 203.0.113.1/25 --no-dhcp
+refused "a bridge (br-lan)" "device br-lan is used by network.lan" --name vlan201 --device br-lan --address 203.0.113.1/25 --no-dhcp
+refused "a live VLAN (eth2.300)" "device eth2.300 exists already" --name vlan201 --device eth2.300 --address 203.0.113.1/25 --no-dhcp
+refused "a missing NIC" "device eth9 does not exist" --name vlan201 --device eth9.201 --address 203.0.113.1/25 --no-dhcp
+refused "overlap with mgmt (CIDR ipaddr)" "overlaps network.mgmt (198.51.100.10/24)" --name vlan201 --device eth0.201 --address 198.51.100.129/25 --no-dhcp
+refused "overlap with lan (ipaddr + netmask)" "overlaps network.lan (192.0.2.1/24)" --name vlan201 --device eth0.201 --address 192.0.2.65/26 --no-dhcp
+refused "a supernet of lan" "overlaps network.lan" --name vlan201 --device eth0.201 --address 192.0.0.1/16 --no-dhcp
+refused "overlap with a live address only (pppoe)" "overlaps live address (203.0.113.200)" --name vlan201 --device eth0.201 --address 203.0.113.129/25 --no-dhcp
+refused "an existing network name" "network.lan exists" --name lan --device eth0.201 --address 203.0.113.1/25 --no-dhcp --zone vlan201
+refused "an existing zone" "firewall zone wan exists" --name vlan201 --device eth0.201 --address 203.0.113.1/25 --no-dhcp --zone wan
+refused "a missing forward zone" "--forward dmz: no such firewall zone" --name vlan201 --device eth0.201 --address 203.0.113.1/25 --no-dhcp --forward wan,dmz
+refused "the network address" "is the network or broadcast address" --name vlan201 --device eth0.201 --address 203.0.113.0/25 --no-dhcp
+refused "the broadcast address" "is the network or broadcast address" --name vlan201 --device eth0.201 --address 203.0.113.127/25 --no-dhcp
+refused "a DHCP range past the subnet" "does not fit in 203.0.113.0/25" --name vlan201 --device eth0.201 --address 203.0.113.1/25 --dhcp-start 100 --dhcp-limit 28
+refused "a DHCP range over the router" "holds the router address 203.0.113.1" --name vlan201 --device eth0.201 --address 203.0.113.1/25 --dhcp-start 1 --dhcp-limit 10
+run "$SH" openwrt-network-add add --name vlan201 --device eth0.201 --address 203.0.113.1/25 --dhcp-start 100 --dhcp-limit 27 --preview
+expect_eq "the largest DHCP range that fits (.100-.126 of /25) passes" 10 "$RC"
+refused "several reasons at once" "device eth1 is used by network.mgmt" --name lan --device eth1 --address 192.0.2.9/24 --no-dhcp --zone wan
+expect_has "  all of them listed" "$ERR" "firewall zone wan exists"
+expect_eq "no change staged for any refusal" 0 "$(staged)"
+expect_eq "no apply for any refusal" 0 "$(grep -c 'call uci apply' "$STUB_LOG")"
+
+heading "openwrt-network-add: apply ($SH)"
+net_router
+: > "$STUB_LOG"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD --window 45
+expect_eq "add exits 0" 0 "$RC"
+expect_eq "add heading" "APPLIED - rollback in 45 s unless confirmed: openwrt-network-confirm confirm vlan201" "$(head -n 1 <<< "$OUT")"
+expect_eq "the applied changes are the preview's, line for line" "$PREVIEW_LINES" "$(tail -n +2 <<< "$OUT")"
+expect_eq "one staged ubus change per printed uci change" "$(tail -n +2 <<< "$OUT" | wc -l | tr -d ' ')" "$(staged)"
+expect_eq "call order: pending probe, session create, grant, stage..., apply, destroy" \
+    "confirm create grant stage apply destroy" \
+    "$(grep '^ubus call' "$STUB_LOG" | awk '{ m = $4; if (m == "add" || m == "set" || m == "delete") m = "stage"; print m }' | uniq | paste -sd ' ')"
+expect_has "apply with rollback and the window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":45'
+expect_has "the session may write only network, dhcp, firewall" "$(grep 'call session grant' "$STUB_LOG")" '"objects":[["network","read"],["network","write"],["dhcp","read"],["dhcp","write"],["firewall","read"],["firewall","write"]]'
+expect_has "a list option is staged as an array" "$(cat "$D/staged")" '"values":{"network":["vlan201"]}'
+expect_eq "state file" "op=add|name=vlan201|sid=0123456789abcdef0123456789abcdef|window=45" "$(head -n 4 "$R/var/run/openwrt-network.pending" | paste -sd '|')"
+expect_has "logged" "$(grep '^logger' "$STUB_LOG")" "add vlan201 applied, rollback in 45 s unless confirmed"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+expect_eq "a second add while ours is pending: refused" 3 "$RC"
+expect_has "  naming ours" "$ERR" "add vlan201 is still waiting for its confirm"
+rm -f "$R/var/run/openwrt-network.pending"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+expect_eq "another tool's pending apply (no state of ours): refused" 3 "$RC"
+expect_has "  saying so" "$ERR" "another apply with rollback is pending"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD --preview
+expect_eq "a preview is not blocked by a pending apply" 10 "$RC"
+
+net_router
+: > "$STUB_LOG"
+touch "$D/fail.stage.7"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+expect_eq "a staging failure: exit 1" 1 "$RC"
+expect_has "  says nothing changed" "$ERR" "failed, nothing changed: staging change 7"
+expect_eq "  no apply" 0 "$(grep -c 'call uci apply' "$STUB_LOG")"
+expect_eq "  the session (and its staged changes) destroyed" 1 "$(grep -c 'call session destroy' "$STUB_LOG")"
+[ ! -e "$R/var/run/openwrt-network.pending" ] && pass "  no state left" || fail "  no state left"
+net_router
+: > "$STUB_LOG"
+touch "$D/fail.apply"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+expect_eq "an apply failure: exit 1" 1 "$RC"
+expect_has "  says nothing changed" "$ERR" "failed, nothing changed: ubus call uci apply failed"
+expect_eq "  a rollback with our session is tried (in case rpcd applied after all)" 1 "$(grep -c 'call uci rollback' "$STUB_LOG")"
+[ ! -e "$R/var/run/openwrt-network.pending" ] && pass "  no state left" || fail "  no state left"
+net_router
+touch "$D/fail.session"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+expect_eq "no session: exit 1" 1 "$RC"
+net_router
+touch "$D/rpcd.down"
+: > "$STUB_LOG"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+expect_eq "rpcd not answering: exit 1" 1 "$RC"
+expect_has "  says so" "$ERR" "cannot ask rpcd"
+expect_eq "  nothing staged" 0 "$(staged)"
+
+heading "openwrt-network-confirm ($SH)"
+net_router
+run "$SH" openwrt-network-confirm status
+expect_eq "status, idle" "NONE pending" "$OUT"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "confirm with nothing pending: exit 1" 1 "$RC"
+for bad in "confirm" "rollback" "status x" "confirm Vlan" "confirm a b" "keep vlan201"; do
+    # shellcheck disable=SC2086
+    run "$SH" openwrt-network-confirm $bad
+    expect_eq "confirm '$bad' refused (exit 2)" 2 "$RC"
+done
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+run "$SH" openwrt-network-confirm status
+expect_has "status, ours pending" "$OUT" "PENDING add vlan201: rollback in"
+run "$SH" openwrt-network-confirm confirm vlan202
+expect_eq "confirm for another name: exit 3" 3 "$RC"
+[ -f "$D/rpcd.pending" ] && pass "  and the pending apply is untouched" || fail "  and the pending apply is untouched"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "confirm: exit 0" 0 "$RC"
+expect_eq "confirm: says so" "CONFIRMED add vlan201: kept" "$OUT"
+[ ! -f "$D/rpcd.pending" ] && [ ! -f "$R/var/run/openwrt-network.pending" ] && pass "confirm cleared rpcd and our state" || fail "confirm cleared rpcd and our state"
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+run "$SH" openwrt-network-confirm rollback vlan201
+expect_eq "rollback: exit 0" 0 "$RC"
+expect_has "rollback: says so" "$OUT" "ROLLED BACK add vlan201"
+[ -f "$D/rolledback" ] && pass "rollback went to rpcd" || fail "rollback went to rpcd"
+# window passed: rpcd has nothing, the config does not have the network
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm status
+expect_has "status after the window: rolled back" "$OUT" "the last change (add vlan201) was rolled back"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "a late confirm: exit 1" 1 "$RC"
+expect_has "  ROLLED BACK, too late" "$OUT" "ROLLED BACK add vlan201: too late"
+# rpcd lost the pending apply but the change is in the config
+# shellcheck disable=SC2086
+run "$SH" openwrt-network-add add $NADD
+rm -f "$D/rpcd.pending"
+printf '\nconfig interface %s\n\toption ce_managed %s\n' "'vlan201'" "'openwrt-network'" >> "$D/uci.export.network"
+run "$SH" openwrt-network-confirm confirm vlan201
+expect_eq "rpcd lost it, change in place: exit 0" 0 "$RC"
+expect_has "  says KEPT" "$OUT" "KEPT add vlan201"
+expect_has "  and logs it" "$(grep '^logger' "$STUB_LOG")" "confirm found no pending rollback"
+net_router
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm status
+expect_has "status, another tool's apply" "$OUT" "from another tool"
+run "$SH" openwrt-network-confirm rollback vlan201
+expect_eq "rollback leaves another tool's apply alone (exit 3)" 3 "$RC"
+[ -f "$D/rpcd.pending" ] && [ ! -f "$D/rolledback" ] && pass "  untouched" || fail "  untouched"
+
+heading "openwrt-network-remove ($SH)"
+net_router
+cat >> "$D/uci.export.network" <<'EOF'
+
+config interface 'vlan201'
+	option proto 'static'
+	option device 'eth0.201'
+	option ipaddr '203.0.113.1/25'
+	option ce_managed 'openwrt-network'
+EOF
+cat >> "$D/uci.export.dhcp" <<'EOF'
+
+config dhcp 'vlan201'
+	option interface 'vlan201'
+	option ce_managed 'openwrt-network'
+EOF
+cp "$D/uci.export.firewall" "$T/fw.base"
+cat >> "$D/uci.export.firewall" <<'EOF'
+
+config zone 'ce_vlan201_zone'
+	option name 'vlan201'
+	list network 'vlan201'
+
+config forwarding 'ce_vlan201_fwd_wan'
+	option src 'vlan201'
+	option dest 'wan'
+
+config rule 'ce_vlan201_dns'
+	option src 'vlan201'
+
+config forwarding 'ce_vlan2_fwd_wan'
+	option src 'vlan2'
+	option dest 'wan'
+EOF
+cp "$D/uci.export.firewall" "$T/fw.ours"
+: > "$STUB_LOG"
+run "$SH" openwrt-network-remove remove --name vlan201 --preview
+expect_eq "remove preview exits 10" 10 "$RC"
+expect_eq "remove preview: exactly our sections, rules and forwardings first" \
+    "PREVIEW - nothing changed|uci delete firewall.ce_vlan201_dns|uci delete firewall.ce_vlan201_fwd_wan|uci delete firewall.ce_vlan201_zone|uci delete dhcp.vlan201|uci delete network.vlan201" \
+    "$(paste -sd '|' <<< "$OUT")"
+expect_eq "remove preview made no ubus call" 0 "$(calls ubus)"
+run "$SH" openwrt-network-remove remove --name lan
+expect_eq "a network made by hand: refused" 3 "$RC"
+expect_has "  saying why" "$ERR" "network.lan was not added by openwrt-network-add"
+run "$SH" openwrt-network-remove remove --name mgmt --preview
+expect_eq "even a preview of removing mgmt: refused" 3 "$RC"
+run "$SH" openwrt-network-remove remove --name nosuch
+expect_eq "no such network: refused" 3 "$RC"
+run "$SH" openwrt-network-remove remove --name vlan201 --window 5
+expect_eq "remove --window 5: usage" 2 "$RC"
+printf '\nconfig forwarding\n\toption src %s\n\toption dest %s\n' "'lan'" "'vlan201'" >> "$D/uci.export.firewall"
+run "$SH" openwrt-network-remove remove --name vlan201
+expect_eq "a hand-made forwarding into the zone: refused" 3 "$RC"
+expect_has "  naming it" "$ERR" "firewall.@forwarding[3] refers to zone vlan201"
+cp "$T/fw.ours" "$D/uci.export.firewall"
+sed -i 's/^\toption ce_managed .openwrt-network.$//' "$D/uci.export.dhcp"
+run "$SH" openwrt-network-remove remove --name vlan201
+expect_eq "a dhcp.vlan201 without the marker: refused" 3 "$RC"
+expect_has "  saying so" "$ERR" "dhcp.vlan201 was not added"
+printf '\toption ce_managed %s\n' "'openwrt-network'" >> "$D/uci.export.dhcp"
+: > "$STUB_LOG"
+run "$SH" openwrt-network-remove remove --name vlan201 --window 30
+expect_eq "remove exits 0" 0 "$RC"
+expect_eq "remove heading" "APPLIED - rollback in 30 s unless confirmed: openwrt-network-confirm confirm vlan201" "$(head -n 1 <<< "$OUT")"
+expect_eq "five deletes staged" 5 "$(grep -c '^delete' "$D/staged")"
+expect_lacks "the look-alike ce_vlan2_fwd_wan is not touched" "$(cat "$D/staged")" "ce_vlan2_"
+expect_eq "state: op remove" "op=remove" "$(head -n 1 "$R/var/run/openwrt-network.pending")"
+done
+
 # --- schema sidecars ---------------------------------------------------------
 heading "Schema sidecars"
 if command -v python3 > /dev/null 2>&1; then
@@ -346,6 +844,17 @@ EOF
     check_render openwrt-service-restart '{"name": "dnsmasq", "action": "reload"}' 0
     check_render openwrt-log '{}' 0
     check_render openwrt-log '{"lines": 5, "grep": "a.b*"}' 0
+    net_router
+    check_render openwrt-network-show '{}' 0
+    check_render openwrt-network-show '{"text": true}' 0
+    check_render openwrt-network-add '{"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "dhcp_start": 100, "dhcp_limit": 20, "forward": "wan", "preview": true}' 10
+    check_render openwrt-network-add '{"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "dhcp_leasetime": "1h", "preview": true}' 2
+    check_render openwrt-network-add '{"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "preview": true}' 10
+    check_render openwrt-network-remove '{"name": "lan", "preview": true}' 3
+    check_render openwrt-network-confirm '{"action": "status"}' 0
+    check_render openwrt-network-confirm '{"action": "confirm", "name": "vlan201"}' 1
+    expect_eq "add schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-network-add.sh.schema.json")"
+    expect_eq "confirm schema actions = script actions" "confirm rollback status" "$(python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["arguments"]["properties"]["action"]["enum"])))' "$DIR/openwrt-network-confirm.sh.schema.json")"
     # the schema's own bounds agree with the script's
     expect_eq "log schema lines bounds = script bounds" "1 1000" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["lines"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-log.sh.schema.json")"
     expect_eq "service schema action enum = script actions" "reload restart start stop" "$(python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["arguments"]["properties"]["action"]["enum"])))' "$DIR/openwrt-service-restart.sh.schema.json")"
@@ -375,7 +884,10 @@ expect_eq "install exits 0" 0 "$RC"
 for s in $SCRIPTS; do
     [ -x "$I/opt/ctrl-exec-scripts/$s.sh" ] && cmp -s "$DIR/$s.sh" "$I/opt/ctrl-exec-scripts/$s.sh" && pass "installed $s.sh" || fail "installed $s.sh"
 done
-expect_eq "four entries appended, each once" 4 "$(grep -c '^openwrt-.* profile=openwrt$' "$I/etc/ctrl-exec-agent/scripts.conf")"
+expect_eq "eight entries appended, each once" 8 "$(grep -c '^openwrt-.* profile=openwrt$' "$I/etc/ctrl-exec-agent/scripts.conf")"
+[ -f "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && cmp -s "$DIR/openwrt-network.lib" "$I/opt/ctrl-exec-scripts/openwrt-network.lib" && pass "openwrt-network.lib installed beside the scripts, not executable" || fail "openwrt-network.lib installed beside the scripts, not executable"
+expect_lacks "no scripts.conf entry for the library" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "openwrt-network.lib"
+expect_has "the library checked with sh -n" "$OUT" "ok sh -n /opt/ctrl-exec-scripts/openwrt-network.lib"
 expect_has "missing final newline handled" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "$(printf 'other.sh\nopenwrt-firewall-reload = ')"
 cmp -s "$T/ac.before" "$I/etc/ctrl-exec-agent/agent.conf" && pass "agent.conf never edited" || fail "agent.conf never edited"
 expect_has "missing profile warned" "$OUT" "agent.conf has no [profile openwrt]"

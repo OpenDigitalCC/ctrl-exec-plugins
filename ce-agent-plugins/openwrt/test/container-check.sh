@@ -10,7 +10,7 @@ PKG="$1"
 FMT="$2"
 SHARE=/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt
 SD=/opt/ctrl-exec-scripts
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm"
 
 pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1${2:+ ($2)}"; }
@@ -47,6 +47,7 @@ for s in $SCRIPTS; do
     [ -x "$SHARE/$s.sh" ] && pass "package has $s.sh, executable" || fail "package has $s.sh, executable"
     [ -f "$SHARE/$s.sh.schema.json" ] && pass "package has $s.sh.schema.json" || fail "package has $s.sh.schema.json"
 done
+[ -f "$SHARE/openwrt-network.lib" ] && [ ! -x "$SHARE/openwrt-network.lib" ] && pass "package has openwrt-network.lib, not executable" || fail "package has openwrt-network.lib, not executable"
 [ ! -e "$SHARE/test" ] && pass "package has no test/" || fail "package has no test/"
 check "files are root-owned" "root root" "$(ls -l "$SHARE/install.sh" | awk '{print $3, $4}')"
 [ ! -e "$SD" ] && pass "the package activated nothing (no $SD)" || fail "the package activated nothing (no $SD)"
@@ -65,7 +66,7 @@ has "dry-run prints the profile" "$out" "[profile openwrt]"
 check "dry-run left scripts.conf" "# allowlist" "$(cat /etc/ctrl-exec-agent/scripts.conf)"
 out="$(sh "$SHARE/install.sh" 2>&1)"
 check "install.sh exits 0" 0 "$?"
-check "four scripts.conf entries" 4 "$(grep -c '^openwrt-.* profile=openwrt$' /etc/ctrl-exec-agent/scripts.conf)"
+check "eight scripts.conf entries" 8 "$(grep -c '^openwrt-.* profile=openwrt$' /etc/ctrl-exec-agent/scripts.conf)"
 cmp -s /tmp/ac.before /etc/ctrl-exec-agent/agent.conf && pass "agent.conf untouched" || fail "agent.conf untouched"
 has "installed scripts pass sh -n" "$out" "ok sh -n $SD/openwrt-log.sh"
 out="$(sh "$SHARE/install.sh" 2>&1)"
@@ -102,6 +103,13 @@ check "clients: dhcp source ok (real uci leasefile)" ok "$(jsonfilter -s "$OUT" 
 check "clients: no ubusd, wifi absent" absent "$(jsonfilter -s "$OUT" -e '@.sources.wifi')"
 r openwrt-clients list --text
 has "clients --text" "$OUT" "aa:bb:cc:00:00:01	192.0.2.10	odd\"name\\x	-	-	dhcp"
+
+# --- the openwrt-network-* scripts against real uci, ubusd and rpcd ------------
+if [ -f "${0%/*}/container-network.sh" ]; then
+    sh "${0%/*}/container-network.sh" "$SD"
+else
+    fail "container-network.sh not found beside $0"
+fi
 
 # --- remove the package -------------------------------------------------------
 case "$FMT" in

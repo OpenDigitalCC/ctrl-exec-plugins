@@ -37,7 +37,9 @@ callable from the ctrl-exec control host.
 
 `openwrt`
 : Manage an OpenWrt router: firewall reload, connected clients, service
-  restart, system log tail. Also shipped as an OpenWrt `.ipk` package.
+  restart, system log tail, the network configuration, and adding or removing
+  a network with OpenWrt's apply-with-rollback. Also shipped as an OpenWrt
+  `.ipk` package.
 
 
 ## How agent scripts work

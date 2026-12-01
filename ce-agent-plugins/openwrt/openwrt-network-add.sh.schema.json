@@ -1,0 +1,86 @@
+{
+  "version": "1",
+  "description": "Add a network as one unit: interface NAME (static address on a NIC or a VLAN of one), a DHCP pool or none, firewall zone (input reject by default, forward reject) and forwardings to the zones named in forward only. Refused (exit 3, nothing changed) when the name, zone or device is in use, the subnet overlaps a configured or live one, or another apply is pending. Applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm NAME within the window after checking the router can still be reached, or the router restores its configs by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm, 1 failed (nothing changed), 2 usage, 3 refused, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Network (uci interface) name, such as vlan201.",
+        "pattern": "^[a-z][a-z0-9_]{0,11}$"
+      },
+      "device": {
+        "type": "string",
+        "description": "A NIC (eth2) or a VLAN of one (eth0.201). The NIC must exist and must not be used by an interface or be a bridge port.",
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*(\\.[1-9][0-9]{0,3})?$",
+        "maxLength": 15
+      },
+      "address": {
+        "type": "string",
+        "description": "The router's address on the network with its prefix, A.B.C.D/P (P 8-30), such as 203.0.113.1/24.",
+        "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"
+      },
+      "dhcp_start": {
+        "type": "integer",
+        "description": "First DHCP address, as an offset from the network address (100 = .100). Give with dhcp_limit, or set no_dhcp.",
+        "minimum": 1
+      },
+      "dhcp_limit": {
+        "type": "integer",
+        "description": "Number of DHCP addresses (101 = .100 to .200).",
+        "minimum": 1
+      },
+      "dhcp_leasetime": {
+        "type": "string",
+        "description": "Lease time: a number followed by m, h or d, or infinite. Default 12h.",
+        "pattern": "^([1-9][0-9]{0,4}[mhd]|infinite)$"
+      },
+      "no_dhcp": {
+        "type": "boolean",
+        "description": "No DHCP on this network (instead of dhcp_start and dhcp_limit)."
+      },
+      "zone": {
+        "type": "string",
+        "description": "Firewall zone name for the network. Default: the network name (then at most 11 characters).",
+        "pattern": "^[a-z][a-z0-9_]{0,10}$"
+      },
+      "input": {
+        "type": "string",
+        "description": "Zone input policy (traffic to the router). Default reject; with reject or drop, DNS and (with DHCP) DHCP to the router are allowed by two rules.",
+        "enum": ["reject", "drop", "accept"]
+      },
+      "forward": {
+        "type": "string",
+        "description": "Existing zones this network may forward to, separated by commas, such as wan. No zone may forward into the new one.",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,10}(,[A-Za-z][A-Za-z0-9_]{0,10})*$"
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": ["name", "device", "address"]
+  },
+  "argv": [ "add",
+    { "arg": "name", "flag": "--name" },
+    { "arg": "device", "flag": "--device" },
+    { "arg": "address", "flag": "--address" },
+    { "arg": "dhcp_start", "flag": "--dhcp-start" },
+    { "arg": "dhcp_limit", "flag": "--dhcp-limit" },
+    { "arg": "dhcp_leasetime", "flag": "--dhcp-leasetime" },
+    { "arg": "no_dhcp", "flag": "--no-dhcp" },
+    { "arg": "zone", "flag": "--zone" },
+    { "arg": "input", "flag": "--input" },
+    { "arg": "forward", "flag": "--forward" },
+    { "arg": "window", "flag": "--window" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

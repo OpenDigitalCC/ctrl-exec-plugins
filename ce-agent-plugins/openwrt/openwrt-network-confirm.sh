@@ -1,0 +1,128 @@
+#!/bin/sh
+# openwrt-network-confirm - keep, undo or look at the change that
+# openwrt-network-add or openwrt-network-remove applied with rollback.
+#
+#   openwrt-network-confirm.sh confirm NAME
+#   openwrt-network-confirm.sh rollback NAME
+#   openwrt-network-confirm.sh status
+#
+# confirm   keeps the pending change to network NAME (rpcd cancels its
+#           rollback). Run it after checking that the router can still be
+#           reached; no confirm within the window = rpcd rolls back.
+# rollback  undoes the pending change to network NAME now.
+# status    what is pending: ours (op, name, seconds left), another tool's
+#           (LuCI), or nothing.
+# NAME must be the network the pending change is about, so a confirm meant
+# for one change never keeps another.
+#
+# When rpcd has nothing pending any more, confirm says what became of the
+# change by looking at the config: "ROLLED BACK" (too late, exit 1) or
+# "KEPT" (the change is in place although rpcd had no rollback pending, for
+# example after an rpcd restart; exit 0, and logged).
+#
+# Output: one line, starting CONFIRMED, KEPT, ROLLED BACK, PENDING or NONE.
+# Needs root (ubus uci confirm/rollback).
+# Exit: 0 done (status: always 0 when rpcd answers; rollback: also when the
+#       window had rolled it back already), 1 too late / nothing pending /
+#       rpcd cannot be asked, 2 usage, 3 the pending change is not for NAME
+#       or not ours.
+#
+# POSIX sh for busybox ash: no bashisms. OWRT_ROOT is a test-only prefix for
+# /var/run; leave it unset.
+exec 0< /dev/null
+HERE="${0%/*}"
+[ "$HERE" = "$0" ] && HERE=.
+# shellcheck source=openwrt-network.lib
+. "$HERE/openwrt-network.lib"
+
+usage() {
+    echo "usage: openwrt-network-confirm.sh confirm NAME | rollback NAME | status" >&2
+    exit 2
+}
+
+action="${1:-}"
+case "$action" in
+    confirm|rollback)
+        [ $# -eq 2 ] || usage
+        name_ok "$2" || { echo "openwrt-network-confirm: NAME: a-z first, then a-z 0-9 _, at most 12" >&2; usage; } ;;
+    status) [ $# -eq 1 ] || usage ;;
+    *) usage ;;
+esac
+name="${2:-}"
+
+# in_place OP NAME: 0 when the config shows the change made
+in_place() {
+    if [ "$1" = add ]; then uci_has network "$2"; else ! uci_has network "$2"; fi
+}
+
+now="$(date +%s)"
+if [ "$action" = status ]; then
+    rpcd_pending
+    rp=$?
+    [ "$rp" -le 1 ] || { echo "failed: cannot ask rpcd over ubus" >&2; exit 1; }
+    if state_read; then
+        left=$((STARTED + WINDOW - now))
+        if [ "$rp" = 0 ] && [ "$left" -gt 0 ]; then
+            echo "PENDING $OP $NAME_S: rollback in $left s unless confirmed"
+        elif in_place "$OP" "$NAME_S"; then
+            echo "NONE pending; the last change ($OP $NAME_S) was not confirmed but is in place"
+        else
+            echo "NONE pending; the last change ($OP $NAME_S) was rolled back"
+        fi
+    elif [ "$rp" = 0 ]; then
+        echo "PENDING: an apply with rollback from another tool (LuCI?), not ours"
+    else
+        echo "NONE pending"
+    fi
+    exit 0
+fi
+
+if ! state_read; then
+    rpcd_pending
+    case "$?" in
+        0) echo "refused: the pending apply is not from openwrt-network (LuCI?); not touched" >&2; exit 3 ;;
+        1) echo "NONE pending for $name: nothing to $action" ; exit 1 ;;
+        *) echo "failed: cannot ask rpcd over ubus" >&2; exit 1 ;;
+    esac
+fi
+if [ "$NAME_S" != "$name" ]; then
+    echo "refused: the pending change is $OP $NAME_S, not $name" >&2
+    exit 3
+fi
+
+out="$(ubus call uci "$action" "{\"ubus_rpc_session\":\"$SID\"}" 2>&1)"
+rc=$?
+case "$rc" in
+    0)
+        rm -f "$STATE"
+        if [ "$action" = confirm ]; then
+            log "$OP $name confirmed"
+            echo "CONFIRMED $OP $name: kept"
+        else
+            log "$OP $name rolled back on request"
+            echo "ROLLED BACK $OP $name: the configs are as they were before it"
+        fi
+        exit 0 ;;
+    "$UBUS_NODATA"|"$UBUS_DENIED")
+        # rpcd has nothing of ours pending: the window passed, or rpcd lost it
+        rm -f "$STATE"
+        if in_place "$OP" "$name"; then
+            if [ "$action" = confirm ]; then
+                log "$OP $name: confirm found no pending rollback, the change is in place (rpcd restarted?)"
+                echo "KEPT $OP $name: rpcd had no rollback pending (restarted?), and the change is in place"
+                exit 0
+            fi
+            log "$OP $name: rollback found no pending rollback, the change stays in place"
+            echo "KEPT $OP $name: rpcd had no rollback pending, so nothing was undone; the change is in place"
+            exit 1
+        fi
+        if [ "$action" = rollback ]; then
+            echo "ROLLED BACK $OP $name: already, rpcd restored the configs when the window closed"
+            exit 0
+        fi
+        echo "ROLLED BACK $OP $name: too late, rpcd restored the configs when the window closed"
+        exit 1 ;;
+    *)
+        echo "failed: ubus call uci $action: $out" >&2
+        exit 1 ;;
+esac

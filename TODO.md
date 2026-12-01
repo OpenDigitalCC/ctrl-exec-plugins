@@ -154,8 +154,10 @@ openwrt-migrate
   dispatcher: package pre-step, config restore at a temporary address, then a
   scheduled address swap with automatic rollback unless confirmed (VRRP pairs
   by an in-pair handover). Planned for the release after 0.3.14; builds on the
-  shipped `openwrt` plugin (firewall, clients, service restart, log).
-  Build on: `ce-agent-plugins/openwrt` (scripts, `.ipk` packaging), and an
+  shipped `openwrt` plugin (firewall, clients, service restart, log, network
+  read, add and remove with rpcd's apply-with-rollback since 0.3.15).
+  Build on: `ce-agent-plugins/openwrt` (scripts, `openwrt-network.lib` for
+  the rpcd session, apply, confirm; `.ipk` packaging), and an
   `.apk` builder for OpenWrt 25.12+ in `make-release.sh` (OPENWRT PACKAGES).
 
 ## Certificates and security operations

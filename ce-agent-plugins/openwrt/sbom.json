@@ -7,7 +7,7 @@
       "type": "application",
       "name": "openwrt",
       "version": "0.1.0",
-      "description": "Manage an OpenWrt router through a ctrl-exec agent: firewall reload, connected clients, service restart, system log tail"
+      "description": "Manage an OpenWrt router through a ctrl-exec agent: firewall reload, connected clients, service restart, system log tail, network configuration read, and adding or removing a network with rollback"
     }
   },
   "components": [
@@ -37,6 +37,36 @@
     },
     {
       "type": "application",
+      "name": "openwrt-network-show",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): network, dhcp and firewall configs (uci export) and live devices and default routes, as JSON or text, secrets left out and named"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-network-add",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add an interface, DHCP pool, firewall zone and forwardings as one unit, staged in an rpcd session and applied with rollback; --preview changes nothing"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-network-remove",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): remove a network openwrt-network-add made (ce_managed marker), applied with rollback; --preview changes nothing"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-network-confirm",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): confirm, roll back or show the pending network change (ubus uci confirm/rollback)"
+    },
+    {
+      "type": "library",
+      "name": "openwrt-network.lib",
+      "version": "0.1.0",
+      "description": "Shell library (POSIX sh) sourced by the openwrt-network-* scripts: uci export parsing, the rpcd session, staging, apply with rollback and the pending state"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"
@@ -45,21 +75,21 @@
       "type": "library",
       "name": "busybox",
       "version": "1.36.1-r2",
-      "description": "ash, awk, sed, grep, tr, tail, cmp, ip (busybox or ip-full) (versions as in OpenWrt 24.10.4)",
+      "description": "ash, awk, sed, grep, tr, tail, cmp, readlink, logger, ip (busybox or ip-full) (versions as in OpenWrt 24.10.4)",
       "purl": "pkg:generic/openwrt/busybox@1.36.1-r2"
     },
     {
       "type": "library",
       "name": "ubus",
       "version": "2025.10.17~60e04048-r1",
-      "description": "ubus CLI: hostapd.* get_clients and get_status (versions as in OpenWrt 24.10.4)",
+      "description": "ubus CLI: hostapd.* get_clients and get_status; rpcd's session and uci objects (versions as in OpenWrt 24.10.4)",
       "purl": "pkg:generic/openwrt/ubus@2025.10.17~60e04048-r1"
     },
     {
       "type": "library",
       "name": "uci",
       "version": "2025.01.20~16ff0bad-r1",
-      "description": "uci CLI: the dnsmasq lease file path (versions as in OpenWrt 24.10.4)",
+      "description": "uci CLI: the dnsmasq lease file path; uci export and get of network, dhcp and firewall (versions as in OpenWrt 24.10.4)",
       "purl": "pkg:generic/openwrt/uci@2025.01.20~16ff0bad-r1"
     },
     {
@@ -82,6 +112,20 @@
       "version": "2024.12.18~18fc0ead-r1",
       "description": "/etc/init.d/firewall (fw4 on 22.03 and later; firewall (fw3) on older releases) (versions as in OpenWrt 24.10.4)",
       "purl": "pkg:generic/openwrt/firewall4@2024.12.18~18fc0ead-r1"
+    },
+    {
+      "type": "library",
+      "name": "rpcd",
+      "version": "2025.09.01~bba95191-r1",
+      "description": "ubus objects session and uci: staging per session, apply with rollback, confirm, rollback (versions as in OpenWrt 24.10.4)",
+      "purl": "pkg:generic/openwrt/rpcd@2025.09.01~bba95191-r1"
+    },
+    {
+      "type": "library",
+      "name": "netifd",
+      "version": "2025.05.23~7901e66c-r1",
+      "description": "brings the added interface and its VLAN device up on config.change (versions as in OpenWrt 24.10.4)",
+      "purl": "pkg:generic/openwrt/netifd@2025.05.23~7901e66c-r1"
     }
   ]
 }

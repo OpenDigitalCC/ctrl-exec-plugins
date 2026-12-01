@@ -1,0 +1,32 @@
+{
+  "version": "1",
+  "description": "Remove a network that openwrt-network-add made (it carries option ce_managed 'openwrt-network'), with its DHCP section and its firewall zone, forwardings and rules, as one unit. Anything else is refused (exit 3, nothing changed), as is a network another section still refers to. Applied with rollback exactly like openwrt-network-add: confirm with openwrt-network-confirm confirm NAME within the window. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm, 1 failed (nothing changed), 2 usage, 3 refused, 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The network to remove.",
+        "pattern": "^[a-z][a-z0-9_]{0,11}$"
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": ["name"]
+  },
+  "argv": [ "remove",
+    { "arg": "name", "flag": "--name" },
+    { "arg": "window", "flag": "--window" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

@@ -35,7 +35,10 @@ while [ $# -gt 0 ]; do
 done
 SCRIPT_DIR="$ROOT$SCRIPT_DIR_HOST"
 AGENT_DIR="$ROOT/etc/ctrl-exec-agent"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm"
+# sourced by the openwrt-network-* scripts from their own folder (644, no
+# scripts.conf entry: it is not run)
+LIBS="openwrt-network.lib"
 PROFILE=openwrt
 
 CHANGED=0 WARNED=0 FAILED=0
@@ -53,7 +56,7 @@ profile_snippet() {
     cat <<EOF
   [profile $PROFILE]
   # no run_as: the scripts run as root (firewall reload, init scripts and
-  # the ubus calls of logread and hostapd need it under OpenWrt's defaults)
+  # the ubus calls of logread, hostapd and rpcd need it under OpenWrt's defaults)
   no_new_privileges = yes
 EOF
 }
@@ -126,6 +129,29 @@ for s in $SCRIPTS; do
     changed "$what"
 done
 
+for l in $LIBS; do
+    src="$HERE/$l"
+    dest="$SCRIPT_DIR/$l"
+    if [ ! -f "$src" ]; then
+        fail "$src missing from this copy of the plugin"
+        continue
+    fi
+    if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
+        ok "$SCRIPT_DIR_HOST/$l is current"
+        continue
+    fi
+    what="installed $SCRIPT_DIR_HOST/$l"
+    [ -e "$dest" ] && what="replaced $SCRIPT_DIR_HOST/$l"
+    if [ "$DRY" = 0 ]; then
+        if ! { cp "$src" "$dest.new.$$" && chmod 644 "$dest.new.$$" && own_root "$dest.new.$$" && mv -f "$dest.new.$$" "$dest"; }; then
+            rm -f "$dest.new.$$"
+            fail "could not install $dest"
+            continue
+        fi
+    fi
+    changed "$what"
+done
+
 # 5. scripts.conf: append our entries only where there is none
 SC="$AGENT_DIR/scripts.conf"
 if [ ! -f "$SC" ]; then
@@ -157,7 +183,7 @@ fi
 if [ -f "$AC" ] && grep -Eq "^\[profile $PROFILE\]" "$AC"; then
     ok "[profile $PROFILE] defined in agent.conf"
     if sed -n "/^\[profile $PROFILE\]/,/^\[/p" "$AC" | grep -Eq '^[[:space:]]*run_as[[:space:]]*='; then
-        warn "[profile $PROFILE] sets run_as: firewall reload, service restart, the log and the Wi-Fi clients need root"
+        warn "[profile $PROFILE] sets run_as: firewall reload, service restart, the log, the Wi-Fi clients and the network changes need root"
     fi
 else
     warn "agent.conf has no [profile $PROFILE]; add this to $AC (the agent picks the change up by itself):"
@@ -170,10 +196,11 @@ else
 fi
 
 # 7. syntax check of what is installed, with the router's own shell
-for s in $SCRIPTS; do
-    f="$SCRIPT_DIR/$s.sh"
+for f in $SCRIPTS $LIBS; do
+    case "$f" in *.lib) s="$f" ;; *) s="$f.sh" ;; esac
+    f="$SCRIPT_DIR/$s"
     [ -f "$f" ] || continue
-    if sh -n "$f" 2> /dev/null; then ok "sh -n $SCRIPT_DIR_HOST/$s.sh"; else fail "sh -n $SCRIPT_DIR_HOST/$s.sh: syntax error"; fi
+    if sh -n "$f" 2> /dev/null; then ok "sh -n $SCRIPT_DIR_HOST/$s"; else fail "sh -n $SCRIPT_DIR_HOST/$s: syntax error"; fi
 done
 
 echo "done: $CHANGED changed, $WARNED warnings"
