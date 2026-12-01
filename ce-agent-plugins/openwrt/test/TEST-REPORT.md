@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T10:59:51Z
+Generated: 2026-12-01T11:49:05Z
 
 ## Static checks
 
@@ -144,6 +144,11 @@ Generated: 2026-12-01T10:59:51Z
   PASS  --grep then tail: last 3 matches
   PASS  no match: exit 0
   PASS  no match: no output
+  PASS  --text is accepted and changes nothing
+  PASS  --json: one object, grep text kept
+  PASS  --json parses: three lines, newest last
+  PASS  --json escapes quote and backslash (also in grep)
+  PASS  --json, no match: an empty list, exit 0
   PASS  unknown option refused
   PASS  logread failure exits 1
   PASS  logread failure explained
@@ -163,8 +168,13 @@ Generated: 2026-12-01T10:59:51Z
   PASS  default lease file read when uci has none
   PASS  --text first line
   PASS  --text unknown fields are -
+  PASS  default output is text (0.3.15): the same as --text
+  PASS  default output: exit 0
+  PASS  --json wins over the no-op --text
+  PASS  --json wins in either order
   PASS  unknown option refused
   PASS  extra argument refused
+  PASS  usage names --json
   PASS  lease file path taken from uci
   PASS  no lease file, no wifi, ip failing: still exit 0
   PASS  sources reported
@@ -264,6 +274,11 @@ Generated: 2026-12-01T10:59:51Z
   PASS  --grep then tail: last 3 matches
   PASS  no match: exit 0
   PASS  no match: no output
+  PASS  --text is accepted and changes nothing
+  PASS  --json: one object, grep text kept
+  PASS  --json parses: three lines, newest last
+  PASS  --json escapes quote and backslash (also in grep)
+  PASS  --json, no match: an empty list, exit 0
   PASS  unknown option refused
   PASS  logread failure exits 1
   PASS  logread failure explained
@@ -283,8 +298,13 @@ Generated: 2026-12-01T10:59:51Z
   PASS  default lease file read when uci has none
   PASS  --text first line
   PASS  --text unknown fields are -
+  PASS  default output is text (0.3.15): the same as --text
+  PASS  default output: exit 0
+  PASS  --json wins over the no-op --text
+  PASS  --json wins in either order
   PASS  unknown option refused
   PASS  extra argument refused
+  PASS  usage names --json
   PASS  lease file path taken from uci
   PASS  no lease file, no wifi, ip failing: still exit 0
   PASS  sources reported
@@ -312,6 +332,8 @@ Generated: 2026-12-01T10:59:51Z
   PASS  --text: route line
   PASS  --text: secret named
   PASS  --text: no secret value
+  PASS  default output is text (0.3.15): the same as --text
+  PASS  --json wins over the no-op --text
   PASS  unknown option refused
   PASS  a config uci cannot export: uci failed, the rest still shown
   PASS    and network still read
@@ -517,6 +539,8 @@ Generated: 2026-12-01T10:59:51Z
   PASS  --text: route line
   PASS  --text: secret named
   PASS  --text: no secret value
+  PASS  default output is text (0.3.15): the same as --text
+  PASS  --json wins over the no-op --text
   PASS  unknown option refused
   PASS  a config uci cannot export: uci failed, the rest still shown
   PASS    and network still read
@@ -712,12 +736,16 @@ Generated: 2026-12-01T10:59:51Z
   PASS  openwrt-firewall-reload schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {"text": true} runs (exit 0)
+  PASS  openwrt-clients schema argv for {"json": true} runs (exit 0)
+  PASS  openwrt-clients schema argv for {"json": true, "text": true} runs (exit 0)
   PASS  openwrt-service-restart schema argv for {"name": "dnsmasq"} runs (exit 0)
   PASS  openwrt-service-restart schema argv for {"name": "dnsmasq", "action": "reload"} runs (exit 0)
   PASS  openwrt-log schema argv for {} runs (exit 0)
   PASS  openwrt-log schema argv for {"lines": 5, "grep": "a.b*"} runs (exit 0)
+  PASS  openwrt-log schema argv for {"json": true, "lines": 5} runs (exit 0)
   PASS  openwrt-network-show schema argv for {} runs (exit 0)
   PASS  openwrt-network-show schema argv for {"text": true} runs (exit 0)
+  PASS  openwrt-network-show schema argv for {"json": true} runs (exit 0)
   PASS  openwrt-network-add schema argv for {"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "dhcp_start": 100, "dhcp_limit": 20, "forward": "wan", "preview": true} runs (exit 10)
   PASS  openwrt-network-add schema argv for {"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "dhcp_leasetime": "1h", "preview": true} runs (exit 2)
   PASS  openwrt-network-add schema argv for {"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "preview": true} runs (exit 10)
@@ -775,5 +803,5 @@ Generated: 2026-12-01T10:59:51Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 699 passed, 0 failed, 0 skipped
+Results: 727 passed, 0 failed, 0 skipped
 VERDICT: PASS

@@ -1,7 +1,10 @@
 #!/bin/sh
-# openwrt-clients - the clients a router sees, as JSON (default) or text.
+# openwrt-clients - the clients a router sees, as text (default) or JSON.
 #
-#   openwrt-clients.sh list [--text]
+#   openwrt-clients.sh list [--json]
+#
+# Text is the default since plugins 0.3.15 (JSON was before): --json gives
+# the JSON object; --text is still accepted and changes nothing.
 #
 # Merges three sources, keyed by MAC address (lower case):
 #   dhcp   the dnsmasq lease file (uci dhcp.@dnsmasq[0].leasefile, default
@@ -13,7 +16,7 @@
 # A source the router does not have (no wifi, no dnsmasq) is not an error:
 # "sources" reports each as ok, absent or failed.
 #
-# JSON: {"clients":[{"mac","ip","hostname","interface","ssid","sources":[..]}],
+# --json: {"clients":[{"mac","ip","hostname","interface","ssid","sources":[..]}],
 #        "sources":{"dhcp":..,"wifi":..,"neigh":..}}
 # Fields that no source knows are left out. Text: one line per client,
 # tab-separated: mac ip hostname interface ssid sources ("-" when unknown).
@@ -32,17 +35,20 @@ exec 0< /dev/null
 ROOT="${OWRT_ROOT:-}"
 
 usage() {
-    echo "usage: openwrt-clients.sh list [--text]" >&2
+    echo "usage: openwrt-clients.sh list [--json]   (text by default; --text accepted)" >&2
     exit 2
 }
 
 [ "${1:-}" = list ] || usage
-text=0
-case "$#" in
-    1) ;;
-    2) [ "$2" = --text ] || usage; text=1 ;;
-    *) usage ;;
-esac
+text=1
+shift
+for a in "$@"; do
+    case "$a" in
+        --json) text=0 ;;
+        --text) ;;
+        *) usage ;;
+    esac
+done
 
 TAB="$(printf '\t')"
 REC="${TMPDIR:-/tmp}/openwrt-clients.$$"

@@ -283,6 +283,22 @@ expect_eq "--grep then tail: last 3 matches" "line 1497|line 1498|line 1499" "$(
 run "$SH" openwrt-log tail --grep 'nothing matches this'
 expect_eq "no match: exit 0" 0 "$RC"
 expect_eq "no match: no output" "" "$OUT"
+run "$SH" openwrt-log tail --text --lines 2
+expect_eq "--text is accepted and changes nothing" "kern.warn aXbbbc1 regex would match|user.notice (^$) parens" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-log tail --json --lines 2 --grep 'a.b*c[1] l'
+expect_eq "--json: one object, grep text kept" '{"lines":["kern.warn a.b*c[1] literal"],"count":1,"lines_max":2,"grep":"a.b*c[1] l"}' "$OUT"
+run "$SH" openwrt-log tail --lines 3 --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "--json parses: three lines, newest last" "3 user.notice (^$) parens" "$(python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["count"], d["lines"][-1])' <<< "$OUT" 2>&1)"
+fi
+printf '%s\n' 'quote " and back\\slash' > "$T/log.extra"
+cp "$D/logread.out" "$T/log.save"
+cat "$T/log.extra" >> "$D/logread.out"
+run "$SH" openwrt-log tail --json --grep 'back\\slash'
+expect_eq "--json escapes quote and backslash (also in grep)" '{"lines":["quote \" and back\\\\slash"],"count":1,"lines_max":100,"grep":"back\\\\slash"}' "$OUT"
+cp "$T/log.save" "$D/logread.out"
+run "$SH" openwrt-log tail --json --grep 'nothing matches this'
+expect_eq "--json, no match: an empty list, exit 0" '{"lines":[],"count":0,"lines_max":100,"grep":"nothing matches this"}|0' "$OUT|$RC"
 run "$SH" openwrt-log tail --since 1h
 expect_eq "unknown option refused" 2 "$RC"
 touch "$D/logread.fail"
@@ -293,7 +309,7 @@ rm -f "$D/logread.fail"
 
 heading "openwrt-clients ($SH)"
 rm -f "$D"/uci.* "$D"/ubus.* "$D"/ip.* "$R/tmp/dhcp.leases"
-run "$SH" openwrt-clients list
+run "$SH" openwrt-clients list --json
 expect_eq "no sources: exit 0" 0 "$RC"
 expect_eq "no sources: empty list, all absent but neigh" '{"clients":[],"sources":{"dhcp":"absent","wifi":"absent","neigh":"ok"}}' "$OUT"
 printf '%s\n' \
@@ -310,8 +326,9 @@ printf '%s\n' \
     '192.0.2.13 dev br-lan lladdr aa:bb:cc:00:00:05 STALE' \
     '192.0.2.99 dev br-lan  FAILED' \
     'fe80::1 dev br-lan lladdr aa:bb:cc:00:00:02 router STALE' > "$D/ip.neigh"
-run "$SH" openwrt-clients list
+run "$SH" openwrt-clients list --json
 expect_eq "clients exit 0" 0 "$RC"
+CLIENTS_JSON="$OUT"
 if command -v python3 > /dev/null 2>&1; then
     got="$(python3 -c '
 import json, sys
@@ -334,10 +351,20 @@ expect_eq "default lease file read when uci has none" 1 "$(grep -c "uci -q get d
 run "$SH" openwrt-clients list --text
 expect_eq "--text first line" "$(printf 'aa:bb:cc:00:00:01\t192.0.2.10\tlaptop-01\tphy0-ap0\texample-net\tdhcp,wifi,neigh')" "$(sed -n 1p <<< "$OUT")"
 expect_eq "--text unknown fields are -" "$(printf 'aa:bb:cc:00:00:04\t-\t-\tphy0-ap0\texample-net\twifi')" "$(sed -n 4p <<< "$OUT")"
-run "$SH" openwrt-clients list --json
+CLIENTS_TEXT="$OUT"
+run "$SH" openwrt-clients list
+expect_eq "default output is text (0.3.15): the same as --text" "$CLIENTS_TEXT" "$OUT"
+expect_eq "default output: exit 0" 0 "$RC"
+run "$SH" openwrt-clients list --text --json
+expect_eq "--json wins over the no-op --text" "$CLIENTS_JSON" "$OUT"
+run "$SH" openwrt-clients list --json --text
+expect_eq "--json wins in either order" "$CLIENTS_JSON" "$OUT"
+run "$SH" openwrt-clients list --bogus
 expect_eq "unknown option refused" 2 "$RC"
 run "$SH" openwrt-clients list --text extra
 expect_eq "extra argument refused" 2 "$RC"
+run "$SH" openwrt-clients
+expect_has "usage names --json" "$ERR" "list [--json]"
 mkdir -p "$R/var"
 mv "$R/tmp/dhcp.leases" "$R/var/leases"
 echo /var/leases > "$D/uci.dhcp.@dnsmasq[0].leasefile"
@@ -345,7 +372,7 @@ run "$SH" openwrt-clients list --text
 expect_has "lease file path taken from uci" "$OUT" "laptop-01"
 rm -f "$D/uci.dhcp.@dnsmasq[0].leasefile" "$D/ubus.list"
 touch "$D/ip.fail"
-run "$SH" openwrt-clients list
+run "$SH" openwrt-clients list --json
 expect_eq "no lease file, no wifi, ip failing: still exit 0" 0 "$RC"
 expect_has "sources reported" "$OUT" '"sources":{"dhcp":"absent","wifi":"absent","neigh":"failed"}'
 rm -f "$D/ip.fail"
@@ -473,7 +500,7 @@ staged() { [ -f "$D/staged" ] && wc -l < "$D/staged" | tr -d ' ' || echo 0; }
 for SH in "${SHELLS[@]}"; do
 heading "openwrt-network-show ($SH)"
 net_router
-run "$SH" openwrt-network-show show
+run "$SH" openwrt-network-show show --json
 expect_eq "show exits 0" 0 "$RC"
 expect_lacks "no secret value printed (WireGuard key)" "$OUT" "SECRET-wg-key"
 expect_lacks "no secret value printed (PPPoE password)" "$OUT" "SECRET-pppoe"
@@ -516,10 +543,15 @@ expect_has "--text: VLAN line" "$OUT" "device eth2.300 state=UP mtu=1500 mac=aa:
 expect_has "--text: route line" "$OUT" "route default ipv4 via=203.0.113.254 dev=pppoe-wan"
 expect_has "--text: secret named" "$OUT" "left out (secret): network.wg0.private_key"
 expect_lacks "--text: no secret value" "$OUT" "SECRET"
-run "$SH" openwrt-network-show show --json
+SHOW_TEXT="$OUT"
+run "$SH" openwrt-network-show show
+expect_eq "default output is text (0.3.15): the same as --text" "$SHOW_TEXT" "$OUT"
+run "$SH" openwrt-network-show show --text --json
+expect_has "--json wins over the no-op --text" "$OUT" '"sources":{"uci":"ok","ip":"ok"}}'
+run "$SH" openwrt-network-show show --bogus
 expect_eq "unknown option refused" 2 "$RC"
 rm -f "$D/uci.export.firewall"
-run "$SH" openwrt-network-show show
+run "$SH" openwrt-network-show show --json
 expect_has "a config uci cannot export: uci failed, the rest still shown" "$OUT" '"sources":{"uci":"failed","ip":"ok"}'
 expect_has "  and network still read" "$OUT" '"name":"lan"'
 
@@ -840,13 +872,17 @@ EOF
     check_render openwrt-firewall-reload '{}' 0
     check_render openwrt-clients '{}' 0
     check_render openwrt-clients '{"text": true}' 0
+    check_render openwrt-clients '{"json": true}' 0
+    check_render openwrt-clients '{"json": true, "text": true}' 0
     check_render openwrt-service-restart '{"name": "dnsmasq"}' 0
     check_render openwrt-service-restart '{"name": "dnsmasq", "action": "reload"}' 0
     check_render openwrt-log '{}' 0
     check_render openwrt-log '{"lines": 5, "grep": "a.b*"}' 0
+    check_render openwrt-log '{"json": true, "lines": 5}' 0
     net_router
     check_render openwrt-network-show '{}' 0
     check_render openwrt-network-show '{"text": true}' 0
+    check_render openwrt-network-show '{"json": true}' 0
     check_render openwrt-network-add '{"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "dhcp_start": 100, "dhcp_limit": 20, "forward": "wan", "preview": true}' 10
     check_render openwrt-network-add '{"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "dhcp_leasetime": "1h", "preview": true}' 2
     check_render openwrt-network-add '{"name": "vlan201", "device": "eth0.201", "address": "203.0.113.1/25", "no_dhcp": true, "zone": "egress", "input": "drop", "forward": "wan,lan", "window": 90, "preview": true}' 10

@@ -96,13 +96,13 @@ case "$RC" in 0|1) pass "firewall reload runs the real init script (exit $RC wit
 has "firewall kind detected" "$OUT" "(fw4"
 
 printf '%s\n' '1764590000 aa:bb:cc:00:00:01 192.0.2.10 odd"name\x *' > /tmp/dhcp.leases
-r openwrt-clients list
+r openwrt-clients list --json
 check "clients exits 0" 0 "$RC"
 check "clients JSON parses (jsonfilter): lease hostname" 'odd"name\x' "$(jsonfilter -s "$OUT" -e '@.clients[0].hostname')"
 check "clients: dhcp source ok (real uci leasefile)" ok "$(jsonfilter -s "$OUT" -e '@.sources.dhcp')"
 check "clients: no ubusd, wifi absent" absent "$(jsonfilter -s "$OUT" -e '@.sources.wifi')"
-r openwrt-clients list --text
-has "clients --text" "$OUT" "aa:bb:cc:00:00:01	192.0.2.10	odd\"name\\x	-	-	dhcp"
+r openwrt-clients list
+has "clients: text by default" "$OUT" "aa:bb:cc:00:00:01	192.0.2.10	odd\"name\\x	-	-	dhcp"
 
 # --- the openwrt-network-* scripts against real uci, ubusd and rpcd ------------
 if [ -f "${0%/*}/container-network.sh" ]; then

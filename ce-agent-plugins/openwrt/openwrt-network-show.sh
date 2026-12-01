@@ -1,8 +1,11 @@
 #!/bin/sh
 # openwrt-network-show - the router's network configuration and live state,
-# as JSON (default) or text. Changes nothing.
+# as text (default) or JSON. Changes nothing.
 #
-#   openwrt-network-show.sh show [--text]
+#   openwrt-network-show.sh show [--json]
+#
+# Text is the default since plugins 0.3.15 (JSON was before): --json gives
+# the JSON object; --text is still accepted and changes nothing.
 #
 # Configuration: network, dhcp and firewall as uci holds them (`uci export`),
 # every section in order, anonymous ones named @type[n] as uci counts them.
@@ -15,7 +18,7 @@
 # a PPPoE password, a Wi-Fi key) is not printed; its config.section.option is
 # listed under "left_out". A WireGuard public_key is not a secret and is shown.
 #
-# JSON: {"config":{"network":[{"name","type","anonymous","options":{..}}],
+# --json: {"config":{"network":[{"name","type","anonymous","options":{..}}],
 #        "dhcp":[..],"firewall":[..]},"left_out":[..],
 #        "live":{"devices":[{"name","state","mtu","mac","addresses":[..],
 #        "bridge_ports":[..],"port_of","vlan_id","vlan_parent"}],
@@ -36,17 +39,20 @@ HERE="${0%/*}"
 . "$HERE/openwrt-network.lib"
 
 usage() {
-    echo "usage: openwrt-network-show.sh show [--text]" >&2
+    echo "usage: openwrt-network-show.sh show [--json]   (text by default; --text accepted)" >&2
     exit 2
 }
 
 [ "${1:-}" = show ] || usage
-text=0
-case "$#" in
-    1) ;;
-    2) [ "$2" = --text ] || usage; text=1 ;;
-    *) usage ;;
-esac
+text=1
+shift
+for a in "$@"; do
+    case "$a" in
+        --json) text=0 ;;
+        --text) ;;
+        *) usage ;;
+    esac
+done
 
 REC="${TMPDIR:-/tmp}/openwrt-network-show.$$"
 trap 'rm -f "$REC"' EXIT

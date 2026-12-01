@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T11:03:17Z
+Generated: 2026-12-01T11:50:58Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -69,7 +69,7 @@ Generated: 2026-12-01T11:03:17Z
   PASS  clients JSON parses (jsonfilter): lease hostname
   PASS  clients: dhcp source ok (real uci leasefile)
   PASS  clients: no ubusd, wifi absent
-  PASS  clients --text
+  PASS  clients: text by default
   PASS  show exits 0
   PASS  show JSON parses (jsonfilter): lan device
   PASS  show: a list stays a list
@@ -77,7 +77,7 @@ Generated: 2026-12-01T11:03:17Z
   PASS  show: the WireGuard private key is named as left out
   PASS  show: the private key value is not printed
   PASS  show: firewall zones read
-  PASS  show --text: uci-like line
+  PASS  show (text by default): uci-like line
   PASS  show --text: secret named
   PASS  show --text: no secret value
   PASS  add --preview exits 10

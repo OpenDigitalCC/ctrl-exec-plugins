@@ -74,7 +74,7 @@ sleep 1
 snap base
 
 # --- show ------------------------------------------------------------------
-r openwrt-network-show show
+r openwrt-network-show show --json
 check "show exits 0" 0 "$RC"
 check "show JSON parses (jsonfilter): lan device" br-lan "$(jsonfilter -s "$OUT" -e '@.config.network[@.name="lan"].options.device')"
 check "show: a list stays a list" '10.99.0.1/24' "$(jsonfilter -s "$OUT" -e '@.config.network[@.name="wg0"].options.addresses[0]')"
@@ -82,8 +82,8 @@ check "show: anonymous section named as uci counts it" '@device[0]' "$(jsonfilte
 check "show: the WireGuard private key is named as left out" network.wg0.private_key "$(jsonfilter -s "$OUT" -e '@.left_out[0]')"
 lacks "show: the private key value is not printed" "$OUT" SECRET-wg
 check "show: firewall zones read" lan "$(jsonfilter -s "$OUT" -e '@.config.firewall[@.type="zone"].options.name' | head -n 1)"
-r openwrt-network-show show --text
-has "show --text: uci-like line" "$OUT" "network.lan.device='br-lan'"
+r openwrt-network-show show
+has "show (text by default): uci-like line" "$OUT" "network.lan.device='br-lan'"
 has "show --text: secret named" "$OUT" "left out (secret): network.wg0.private_key"
 lacks "show --text: no secret value" "$OUT" SECRET-wg
 

@@ -1,16 +1,20 @@
 {
   "version": "1",
-  "description": "The router's network configuration and live state, changing nothing: network, dhcp and firewall as uci holds them (every section in order, list options as arrays), and the live devices (state, MTU, MAC, addresses, bridge ports, VLAN id and parent) and default routes. Secret options (any name containing key, password, passwd, psk or secret, such as a WireGuard private_key or a PPPoE password) are left out and named in left_out. JSON by default; with text, uci-show-like lines. Exit 0 ok, 2 usage.",
+  "description": "The router's network configuration and live state, changing nothing: network, dhcp and firewall as uci holds them (every section in order, list options as arrays), and the live devices (state, MTU, MAC, addresses, bridge ports, VLAN id and parent) and default routes. Secret options (any name containing key, password, passwd, psk or secret, such as a WireGuard private_key or a PPPoE password) are left out and named. Text by default (since plugins 0.3.15): uci-show-like lines, then device, route and 'left out (secret):' lines. With json: one object {config, left_out, live, sources}. Exit 0 ok, 2 usage.",
   "read_only": true,
   "idempotent": true,
   "arguments": {
     "type": "object",
     "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
       "text": {
         "type": "boolean",
-        "description": "uci-show-like lines, then device and route lines, instead of JSON."
+        "description": "Accepted for callers from before 0.3.15 and changes nothing: text is the default."
       }
     }
   },
-  "argv": [ "show", { "arg": "text", "flag": "--text" } ]
+  "argv": [ "show", { "arg": "json", "flag": "--json" }, { "arg": "text", "flag": "--text" } ]
 }

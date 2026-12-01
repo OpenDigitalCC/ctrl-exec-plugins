@@ -1,11 +1,15 @@
 {
   "version": "1",
-  "description": "The tail of the OpenWrt system log (logread): the last N lines (default 100, at most 1000), optionally only lines containing a fixed text (grep -F; regular expression characters match themselves). Plain lines. Makes no changes. Exit 0 ok (also when nothing matches), 1 logread failed, 2 usage. Needs root under the default ubus ACLs.",
+  "description": "The tail of the OpenWrt system log (logread): the last N lines (default 100, at most 1000), optionally only lines containing a fixed text (grep -F; regular expression characters match themselves). Text by default: the lines as logread prints them. With json: {lines:[..], count, lines_max, grep}. Makes no changes. Exit 0 ok (also when nothing matches), 1 logread failed, 2 usage. Needs root under the default ubus ACLs.",
   "read_only": true,
   "idempotent": true,
   "arguments": {
     "type": "object",
     "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
       "lines": {
         "type": "integer",
         "description": "How many lines from the end (after the text filter). Default 100.",
@@ -20,5 +24,5 @@
       }
     }
   },
-  "argv": [ "tail", { "arg": "lines", "flag": "--lines" }, { "arg": "grep", "flag": "--grep" } ]
+  "argv": [ "tail", { "arg": "json", "flag": "--json" }, { "arg": "lines", "flag": "--lines" }, { "arg": "grep", "flag": "--grep" } ]
 }

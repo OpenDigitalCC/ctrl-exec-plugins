@@ -21,7 +21,7 @@
       "type": "application",
       "name": "openwrt-clients",
       "version": "0.1.0",
-      "description": "Agent script (POSIX sh): DHCP leases, hostapd clients and the neighbour table merged by MAC, as JSON or text"
+      "description": "Agent script (POSIX sh): DHCP leases, hostapd clients and the neighbour table merged by MAC, as text or JSON (--json)"
     },
     {
       "type": "application",
@@ -39,7 +39,7 @@
       "type": "application",
       "name": "openwrt-network-show",
       "version": "0.1.0",
-      "description": "Agent script (POSIX sh): network, dhcp and firewall configs (uci export) and live devices and default routes, as JSON or text, secrets left out and named"
+      "description": "Agent script (POSIX sh): network, dhcp and firewall configs (uci export) and live devices and default routes, as text or JSON (--json), secrets left out and named"
     },
     {
       "type": "application",

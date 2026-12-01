@@ -1,16 +1,20 @@
 {
   "version": "1",
-  "description": "List the clients the router sees, merged by MAC from the DHCP leases, the Wi-Fi associations (hostapd over ubus) and the neighbour table: {clients:[{mac, ip, hostname, interface, ssid, sources}], sources:{dhcp, wifi, neigh}} where each source is ok, absent or failed; unknown fields are left out. With text, one tab-separated line per client. Makes no changes. Exit 0 ok, 2 usage.",
+  "description": "List the clients the router sees, merged by MAC from the DHCP leases, the Wi-Fi associations (hostapd over ubus) and the neighbour table. Text by default (since plugins 0.3.15): one tab-separated line per client (mac, ip, hostname, interface, ssid, sources; '-' when unknown). With json: {clients:[{mac, ip, hostname, interface, ssid, sources}], sources:{dhcp, wifi, neigh}} where each source is ok, absent or failed; unknown fields are left out. Makes no changes. Exit 0 ok, 2 usage.",
   "read_only": true,
   "idempotent": true,
   "arguments": {
     "type": "object",
     "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
       "text": {
         "type": "boolean",
-        "description": "Tab-separated lines (mac, ip, hostname, interface, ssid, sources; '-' when unknown) instead of JSON."
+        "description": "Accepted for callers from before 0.3.15 and changes nothing: text is the default."
       }
     }
   },
-  "argv": [ "list", { "arg": "text", "flag": "--text" } ]
+  "argv": [ "list", { "arg": "json", "flag": "--json" }, { "arg": "text", "flag": "--text" } ]
 }

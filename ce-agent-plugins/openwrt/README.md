@@ -16,7 +16,7 @@ profiled on its own, that use the router's own shell and tools (busybox `ash`,
 | Script | What it does | Changes the router |
 |---|---|---|
 | `openwrt-firewall-reload` | `/etc/init.d/firewall reload` (fw4 or fw3) | yes |
-| `openwrt-clients` | connected clients as JSON or text, merged by MAC from the DHCP leases, the Wi-Fi associations and the neighbour table | no |
+| `openwrt-clients` | connected clients, merged by MAC from the DHCP leases, the Wi-Fi associations and the neighbour table | no |
 | `openwrt-service-restart` | restart, reload, start or stop any `/etc/init.d` service | yes |
 | `openwrt-log` | the tail of `logread`, optionally filtered by a fixed text | no |
 | `openwrt-network-show` | the `network`, `dhcp` and `firewall` configs and the live devices and default routes, secrets left out | no |
@@ -37,6 +37,29 @@ The network scripts are the opposite: narrow. The caller names a network and
 its properties; the scripts own every `uci` call, there is no generic `uci set`,
 and a network change is applied with OpenWrt's own rollback (see "Network
 changes with rollback" below).
+
+## Output: text by default, `--json` for JSON
+
+Every script that reports prints plain text lines by default, for a person
+reading them, and one JSON object with `--json`, for a program.
+
+**The default changed in plugins 0.3.15.** Before it, `openwrt-clients list`
+and `openwrt-network-show show` printed JSON by default and text with
+`--text`. From 0.3.15 they print text by default; a caller that wants JSON
+adds `--json`. `--text` is still accepted and changes nothing, so a caller
+that passed it sees the same text as before. A caller that relied on JSON
+without a flag must add `--json` (in a sidecar call: `"json": true`).
+`openwrt-log tail` was text already and gains `--json`.
+
+| Script | Before 0.3.15 | From 0.3.15 |
+|---|---|---|
+| `openwrt-clients list` | JSON; `--text` for text | text; `--json` for JSON; `--text` a no-op |
+| `openwrt-network-show show` | JSON; `--text` for text | text; `--json` for JSON; `--text` a no-op |
+| `openwrt-log tail` | text only | text; `--json` for JSON; `--text` a no-op |
+
+The text of each is unchanged: what `--text` printed before is what the
+default prints now. The scripts that change the router print one plain
+result line, as before.
 
 Tested on
 : OpenWrt 24.10.4 r28959-29397011cc, x86/64 (the `.ipk`; scripts and
@@ -192,7 +215,7 @@ arguments in `/openapi-live.json` and the MCP bridge.
   `fw3`), or `firewall reload failed (fw4, exit N)` with the firewall's own
   messages on stderr. Exit 0 reloaded, 1 failed or no firewall, 2 usage.
 
-`openwrt-clients.sh list [--text]`
+`openwrt-clients.sh list [--json]`
 : The clients the router sees, keyed by MAC (lower case): `ip` and `hostname`
   from the dnsmasq lease file (its path from
   `uci get dhcp.@dnsmasq[0].leasefile`, default `/tmp/dhcp.leases`),
@@ -200,9 +223,10 @@ arguments in `/openapi-live.json` and the MCP bridge.
   `get_status`), `ip` and `interface` from `ip neigh` (entries without a
   link-layer address are skipped). Fields no source knows are left out; a
   lease hostname `*` counts as unknown. A source the router does not have is
-  not an error: `sources` says `ok`, `absent` or `failed` for each. With
-  `--text`, one tab-separated line per client (`-` for unknown). Exit 0, 2
-  usage.
+  not an error: `sources` says `ok`, `absent` or `failed` for each (in the
+  JSON). Text (the default): one tab-separated line per client (`-` for
+  unknown). `--json`: `{"clients":[..],"sources":{..}}`. `--text` is accepted
+  and changes nothing. Exit 0, 2 usage.
 
 `openwrt-service-restart.sh <name> [restart|reload|start|stop]`
 : Runs `/etc/init.d/<name> <action>` (default `restart`) and prints
@@ -212,13 +236,15 @@ arguments in `/openapi-live.json` and the MCP bridge.
   agent cuts the connection the run came in on, so the result may never
   arrive. Exit 0 ok, 1 failed or no such service, 2 usage.
 
-`openwrt-log.sh tail [--lines N] [--grep TEXT]`
+`openwrt-log.sh tail [--json] [--lines N] [--grep TEXT]`
 : The last N lines of `logread` (default 100, 1-1000). `--grep` keeps only the
   lines containing TEXT before the tail is taken; TEXT is a fixed string
-  (`grep -F`), so `.`, `*`, `[` and the rest match themselves. Exit 0 (also
-  when nothing matches), 1 `logread` failed, 2 usage.
+  (`grep -F`), so `.`, `*`, `[` and the rest match themselves. Text (the
+  default): the lines as `logread` prints them. `--json`:
+  `{"lines":[..],"count":N,"lines_max":N,"grep":TEXT}`. Exit 0 (also when
+  nothing matches), 1 `logread` failed, 2 usage.
 
-`openwrt-network-show.sh show [--text]`
+`openwrt-network-show.sh show [--json]`
 : The `network`, `dhcp` and `firewall` configs as `uci export` gives them
   (every section in order, anonymous ones named `@type[n]` as uci counts them,
   a list option as an array) and the live state: each device with state, MTU,
@@ -226,8 +252,10 @@ arguments in `/openapi-live.json` and the MCP bridge.
   parent (`/proc/net/vlan/config`); the IPv4 and IPv6 default routes. Any
   option whose name contains `key`, `password`, `passwd`, `psk` or `secret`
   (except `public_key`) is left out and its `config.section.option` listed in
-  `left_out`. With `--text`, uci-show-like lines, then `device`, `route` and
-  `left out (secret):` lines. Changes nothing. Exit 0, 2 usage.
+  `left_out`. Text (the default): uci-show-like lines, then `device`,
+  `route`, `left out (secret):` and `sources:` lines. `--json`:
+  `{"config":{..},"left_out":[..],"live":{..},"sources":{..}}`. `--text` is
+  accepted and changes nothing. Changes nothing. Exit 0, 2 usage.
 
 `openwrt-network-add.sh add --name NAME --device DEV --address A.B.C.D/P ( --dhcp-start N --dhcp-limit N [--dhcp-leasetime T] | --no-dhcp ) [--zone ZONE] [--input reject|drop|accept] [--forward ZONE[,ZONE..]] [--window SECONDS] [--preview]`
 : Adds, as one unit: `network.NAME` (static, `device` DEV, `ipaddr`
@@ -340,12 +368,12 @@ uci set firewall.ce_vlan201_dhcp=rule
 ```sh
 ced run router-01 openwrt-firewall-reload -- reload
 ced run router-01 openwrt-clients -- list
-ced run router-01 openwrt-clients -- list --text
+ced run router-01 openwrt-clients -- list --json
 ced run router-01 openwrt-service-restart -- dnsmasq
 ced run router-01 openwrt-service-restart -- uhttpd reload
 ced run router-01 openwrt-log -- tail --lines 50 --grep dnsmasq
 ced run router-01 openwrt-network-show -- show
-ced run router-01 openwrt-network-show -- show --text
+ced run router-01 openwrt-network-show -- show --json
 ced run router-01 openwrt-network-add -- add --name vlan201 --device eth0.201 \
     --address 203.0.113.1/24 --dhcp-start 100 --dhcp-limit 101 --forward wan --preview
 ced run router-01 openwrt-network-add -- add --name vlan201 --device eth0.201 \
@@ -356,7 +384,8 @@ ced run router-01 openwrt-network-remove -- remove --name vlan201 --preview
 ced run router-01 openwrt-network-confirm -- status
 ```
 
-`openwrt-clients -- list` on a router with one wireless and one wired client:
+`openwrt-clients -- list --json` on a router with one wireless and one wired
+client:
 
 ```json
 {"clients":[
