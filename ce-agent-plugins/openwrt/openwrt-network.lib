@@ -1,10 +1,20 @@
 # shellcheck shell=sh disable=SC2034  # variables are for the scripts that source this
-# openwrt-network.lib - shared by openwrt-network-show.sh, -add.sh, -remove.sh
-# and -confirm.sh. Sourced from the scripts' own folder, never run. Root-owned
-# beside the scripts (install.sh puts it there, 644).
+# openwrt-network.lib - shared by openwrt-network-show.sh, -add.sh, -remove.sh,
+# -confirm.sh, the change scripts of 0.3.16 (dhcp-static, dns-host,
+# port-forward, firewall-rule, block, reboot) and their lists. Sourced from
+# the scripts' own folder, never run. Root-owned beside the scripts
+# (install.sh puts it there, 644).
 #
 # POSIX sh for busybox ash: no bashisms. OWRT_ROOT is a test-only prefix for
 # /sys, /proc and /var/run; leave it unset.
+#
+# Two ways to apply a plan, both staged in an rpcd session of our own (so
+# changes another tool staged in /tmp/.uci are never committed with ours):
+#   apply_plan  with rollback, for a change that can cut the router off from
+#               its dispatcher (network add/remove, port forwards, firewall
+#               rules): the caller confirms with openwrt-network-confirm.
+#   apply_now   without rollback, for a change that cannot (DHCP pins, DNS
+#               host records, client blocks): committed at once.
 #
 # Apply with rollback is OpenWrt's own (rpcd, the mechanism LuCI uses):
 #   ubus call session create        a session of our own (root may create one)
@@ -69,6 +79,71 @@ uci_rows() {
 # uci_has CONFIG SECTION: the section exists in the committed config
 uci_has() { uci -q get "$1.$2" > /dev/null 2>&1; }
 
+# uci_xmap CONFIG: "@type[n]<TAB>real name" for each anonymous section (uci
+# names it cfgXXXXXX; uci_rows names it @type[n], counted the same way), so
+# a plan can delete one by its real name
+uci_xmap() {
+    uci -q -X show "$1" 2> /dev/null | awk -F '=' -v c="$1" '
+    NF == 2 && index($1, ".") == length(c) + 1 && substr($1, 1, length(c) + 1) == c "." && $1 !~ /\..*\./ {
+        s = substr($1, length(c) + 2); t = $2
+        if (s ~ /^cfg[0-9a-f]+$/) printf "@%s[%d]\t%s\n", t, n[t] + 0, s
+        n[t]++
+    }'
+}
+
+# cename_ok VALUE: a name the 0.3.16 change scripts accept for what they
+# make (port forward, firewall rule): a-z first, then a-z 0-9 _, 1-20, no
+# "__" and no "_" at the end (cepf_NAME__2 is the second section of NAME)
+cename_ok() {
+    case "$1" in
+        ''|[!a-z]*|*[!a-z0-9_]*|*__*|*_) return 1 ;;
+    esac
+    [ "${#1}" -le 20 ]
+}
+
+# mac_ok VALUE: a MAC address, six pairs of hex digits joined by ":"
+mac_ok() {
+    case "$1" in
+        [0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]) return 0 ;;
+    esac
+    return 1
+}
+
+# NET_AWK: awk functions for IPv4 arithmetic and the router's networks, put
+# before a program that reads uci_rows of network prefixed "network<TAB>":
+#   ip2n(a) n2ip(n) p2(e) m2p(mask)   address <-> number, 2^e, mask -> prefix
+#   net_row()      call on each "network" row; collects interface addresses
+#   net_done()     call once in END: NETS networks, for i in 1..NETS:
+#                  nnet[i] interface, nbase[i] nsize[i] subnet, nrouter[i]
+#                  the router's address on it, nplen[i] the prefix length
+#   net_of(n)      the index of the network holding address number n, or 0
+# Loopback (127.0.0.0/8) is no network of the router here.
+# shellcheck disable=SC2016  # awk code: its $ are awk's
+NET_AWK='
+function ip2n(s,    a) { if (split(s, a, ".") != 4) return -1; return ((a[1] * 256 + a[2]) * 256 + a[3]) * 256 + a[4] }
+function n2ip(n,    a, i) { for (i = 4; i >= 1; i--) { a[i] = n % 256; n = (n - a[i]) / 256 }; return a[1] "." a[2] "." a[3] "." a[4] }
+function p2(e,    r) { r = 1; while (e-- > 0) r *= 2; return r }
+function m2p(m,    n, p, b) { n = ip2n(m); p = 0; for (b = 31; b >= 0; b--) { if (n >= p2(b)) { n -= p2(b); p++ } else break }; return p }
+function net_row() {
+    if ($2 == "S") { _nt[$3] = $4; return }
+    if (_nt[$3] != "interface") return
+    if ($4 == "ipaddr") _na[$3] = _na[$3] SUBSEP $5
+    if ($4 == "netmask") _nm[$3] = $5
+}
+function net_add(itf, s,    a, p, r) {
+    if (split(s, a, "/") == 2) p = a[2]; else p = (itf in _nm) ? m2p(_nm[itf]) : 32
+    if (a[1] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || p !~ /^[0-9]+$/ || p + 0 > 30) return
+    r = ip2n(a[1])
+    if (r >= 2130706432 && r < 2147483648) return
+    NETS++; nnet[NETS] = itf; nsize[NETS] = p2(32 - p); nbase[NETS] = r - r % nsize[NETS]; nrouter[NETS] = r; nplen[NETS] = p
+}
+function net_done(    s, k, l, i) {
+    NETS = 0
+    for (s in _na) { k = split(substr(_na[s], 2), l, SUBSEP); for (i = 1; i <= k; i++) net_add(s, l[i]) }
+}
+function net_of(n,    i) { for (i = 1; i <= NETS; i++) if (n >= nbase[i] && n < nbase[i] + nsize[i]) return i; return 0 }
+'
+
 # json_str VALUE: VALUE as a JSON string. Only for values the shape checks
 # allow, which apply_plan checks again: no quote, backslash or control
 # character, so nothing needs escaping.
@@ -91,7 +166,7 @@ rpcd_pending() {
 
 # state_read: OP, NAME, SID, WINDOW, STARTED from the state file; 1 if none
 state_read() {
-    OP='' NAME_S='' SID='' WINDOW='' STARTED=''
+    OP='' NAME_S='' SID='' WINDOW='' STARTED='' CHECK=''
     [ -f "$STATE" ] || return 1
     while IFS='=' read -r k v; do
         case "$k" in
@@ -100,6 +175,7 @@ state_read() {
             sid) SID="$v" ;;
             window) WINDOW="$v" ;;
             started) STARTED="$v" ;;
+            check) CHECK="$v" ;;
         esac
     done < "$STATE"
     case "$SID" in
@@ -112,7 +188,9 @@ state_read() {
 # A plan is TSV, one uci change per line, in order:
 #   add  <config> <type> <section>
 #   set  <config> <section> <option> <value>
-#   list <config> <section> <option> <value>     (one item; never two for one option)
+#   list <config> <section> <option> <items>     (the whole list: items
+#                                                  separated by one space; one
+#                                                  list line per option)
 #   del  <config> <section>
 # The preview prints it and the apply stages exactly it: one source for both.
 
@@ -121,17 +199,28 @@ plan_print() {
     awk -F "$TAB" -v q="'" '
     $1 == "add"  { printf "uci set %s.%s=%s\n", $2, $4, $3 }
     $1 == "set"  { printf "uci set %s.%s.%s=%s%s%s\n", $2, $3, $4, q, $5, q }
-    $1 == "list" { printf "uci add_list %s.%s.%s=%s%s%s\n", $2, $3, $4, q, $5, q }
+    $1 == "list" { k = split($5, it, " "); for (i = 1; i <= k; i++) printf "uci add_list %s.%s.%s=%s%s%s\n", $2, $3, $4, q, it[i], q }
     $1 == "del"  { printf "uci delete %s.%s\n", $2, $3 }' "$1"
 }
 
-# apply_plan FILE OP NAME WINDOW: stage FILE in a new rpcd session and apply
-# it with rollback. Prints nothing; sets FAIL_WHY on failure.
-# 0 applied and pending; 1 failed with the router as it was (nothing applied).
-apply_plan() {
-    plan="$1" op="$2" name="$3" window="$4"
+# json_list ITEMS: space-separated ITEMS as a JSON array of strings
+json_list() {
+    jl_out='' jl_sep=''
+    # shellcheck disable=SC2086  # split on the spaces on purpose; items are checked tokens
+    for jl_i in $1; do
+        jl_out="$jl_out$jl_sep$(json_str "$jl_i")"
+        jl_sep=,
+    done
+    printf '[%s]' "$jl_out"
+}
+
+# stage_plan FILE TIMEOUT: a new rpcd session (SID) with FILE staged in it.
+# 0 staged; 1 failed, FAIL_WHY set, the session (and what it staged) gone.
+stage_plan() {
+    plan="$1"
     FAIL_WHY=''
-    if ! out="$(ubus call session create "{\"timeout\":$((window + 300))}" 2>&1)"; then
+    SID_NEW=''
+    if ! out="$(ubus call session create "{\"timeout\":$2}" 2>&1)"; then
         FAIL_WHY="ubus session create failed: $out"
         return 1
     fi
@@ -156,7 +245,7 @@ apply_plan() {
         case "$a" in
             add)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"type\":$(json_str "$c"),\"name\":$(json_str "$d")}"; m=add ;;
             set)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"values\":{$(json_str "$d"):$(json_str "$e")}}"; m="set" ;;
-            list) msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"values\":{$(json_str "$d"):[$(json_str "$e")]}}"; m="set" ;;
+            list) msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c"),\"values\":{$(json_str "$d"):$(json_list "$e")}}"; m="set" ;;
             del)  msg="{\"ubus_rpc_session\":\"$sid\",\"config\":$(json_str "$b"),\"section\":$(json_str "$c")}"; m=delete ;;
             *) FAIL_WHY="plan line $n is not a uci change"; session_drop "$sid"; return 1 ;;
         esac
@@ -166,10 +255,41 @@ apply_plan() {
             return 1
         fi
     done < "$plan"
+    SID_NEW="$sid"
+    return 0
+}
+
+# apply_now FILE OP NAME: stage FILE in a new rpcd session and apply it
+# without rollback (rpcd commits it and sends config.change, on which procd
+# reloads what reads the configs). For a change that cannot cut the router
+# off. Prints nothing; sets FAIL_WHY on failure.
+# 0 applied; 1 failed with the router as it was (nothing applied).
+apply_now() {
+    stage_plan "$1" 300 || return 1
+    if ! out="$(ubus call uci apply "{\"ubus_rpc_session\":\"$SID_NEW\",\"rollback\":false}" 2>&1)"; then
+        FAIL_WHY="ubus call uci apply failed: $out"
+        session_drop "$SID_NEW"
+        return 1
+    fi
+    session_drop "$SID_NEW"
+    log "$2 $3 applied"
+    return 0
+}
+
+# apply_plan FILE OP NAME WINDOW [CHECK]: stage FILE in a new rpcd session
+# and apply it with rollback. CHECK (config.section=present|absent) tells
+# openwrt-network-confirm how to see whether the change is in place; without
+# it the network add/remove rule applies (network.NAME there or not).
+# Prints nothing; sets FAIL_WHY on failure.
+# 0 applied and pending; 1 failed with the router as it was (nothing applied).
+apply_plan() {
+    op="$2" name="$3" window="$4"
+    stage_plan "$1" $((window + 300)) || return 1
+    sid="$SID_NEW"
     # the state file first, so a confirm can find the session even if this
     # run is cut off right after the apply
     mkdir -p "${STATE%/*}"
-    if ! printf 'op=%s\nname=%s\nsid=%s\nwindow=%s\nstarted=%s\n' "$op" "$name" "$sid" "$window" "$(date +%s)" > "$STATE.new" ||
+    if ! printf 'op=%s\nname=%s\nsid=%s\nwindow=%s\nstarted=%s\ncheck=%s\n' "$op" "$name" "$sid" "$window" "$(date +%s)" "${5:-}" > "$STATE.new" ||
         ! mv -f "$STATE.new" "$STATE"; then
         rm -f "$STATE.new"
         FAIL_WHY="cannot write $STATE"
@@ -316,6 +436,27 @@ fw_prune() {
     FW_NOTE="firewall: reloaded, $fw_del stale chains deleted"
     [ -n "$fw_left" ] && FW_NOTE="$FW_NOTE; not deleted:$fw_left"
     [ "$fw_del" -gt 0 ] && log "deleted $fw_del firewall chains of zones no longer configured"
+    return 0
+}
+
+# service_reload NAME: after apply_now, reload a service now rather than when
+# procd's reload trigger fires (a moment later), so the change is live when
+# the script reports. Sets RELOAD_NOTE to one line. Never fails: the change
+# is committed already, and procd's own reload still follows.
+service_reload() {
+    if [ "$1" = firewall ] && command -v fw4 > /dev/null 2>&1; then
+        if fw4 -q reload > /dev/null 2>&1; then
+            RELOAD_NOTE="firewall: reloaded"
+        else
+            RELOAD_NOTE="firewall: fw4 reload failed (no CAP_NET_ADMIN?); procd reloads it from the committed config"
+        fi
+        return 0
+    fi
+    if [ -x "$ROOT/etc/init.d/$1" ] && "$ROOT/etc/init.d/$1" reload > /dev/null 2>&1; then
+        RELOAD_NOTE="$1: reloaded"
+    else
+        RELOAD_NOTE="$1: reload failed; procd reloads it from the committed config"
+    fi
     return 0
 }
 

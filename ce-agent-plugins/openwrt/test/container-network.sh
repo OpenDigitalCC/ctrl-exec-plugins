@@ -150,7 +150,8 @@ check "add again exits 0" 0 "$RC"
 snap added
 r openwrt-network-confirm confirm vlan201
 check "confirm exits 0" 0 "$RC"
-check "confirm says so" "CONFIRMED add vlan201: kept" "$OUT"
+check "confirm says so" "CONFIRMED add vlan201: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
+has "  then the firewall line (fw4 cannot load here)" "$OUT" "firewall: "
 sleep 12
 same added "confirmed: the change is still there after the window"
 r openwrt-network-confirm status
@@ -179,7 +180,7 @@ same added "rollback on request: the network is back as it was"
 r openwrt-network-remove remove --name vlan201 --window 10
 check "remove again exits 0" 0 "$RC"
 r openwrt-network-confirm confirm vlan201
-check "confirm the remove" "CONFIRMED remove vlan201: kept" "$OUT"
+check "confirm the remove" "CONFIRMED remove vlan201: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
 sleep 12
 same base "add then remove, both confirmed: configs as at the start"
 

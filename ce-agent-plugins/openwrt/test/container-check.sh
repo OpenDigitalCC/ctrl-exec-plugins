@@ -10,7 +10,7 @@ PKG="$1"
 FMT="$2"
 SHARE=/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt
 SD=/opt/ctrl-exec-scripts
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change"
 
 pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1${2:+ ($2)}"; }
@@ -68,7 +68,7 @@ has "dry-run prints the profile" "$out" "[profile openwrt]"
 check "dry-run left scripts.conf" "# allowlist" "$(cat /etc/ctrl-exec-agent/scripts.conf)"
 out="$(sh "$SHARE/install.sh" 2>&1)"
 check "install.sh exits 0" 0 "$?"
-check "a scripts.conf entry per script (22)" 22 "$(grep -c '^openwrt-.* profile=openwrt$' /etc/ctrl-exec-agent/scripts.conf)"
+check "a scripts.conf entry per script" "$(echo "$SCRIPTS" | wc -w)" "$(grep -c '^openwrt-.* profile=openwrt$' /etc/ctrl-exec-agent/scripts.conf)"
 cmp -s /tmp/ac.before /etc/ctrl-exec-agent/agent.conf && pass "agent.conf untouched" || fail "agent.conf untouched"
 has "installed scripts pass sh -n" "$out" "ok sh -n $SD/openwrt-log.sh"
 out="$(sh "$SHARE/install.sh" 2>&1)"
@@ -111,6 +111,13 @@ if [ -f "${0%/*}/container-network.sh" ]; then
     sh "${0%/*}/container-network.sh" "$SD"
 else
     fail "container-network.sh not found beside $0"
+fi
+
+# --- the 0.3.16 change scripts against real uci, ubusd and rpcd ------------------
+if [ -f "${0%/*}/container-changes.sh" ]; then
+    sh "${0%/*}/container-changes.sh" "$SD"
+else
+    fail "container-changes.sh not found beside $0"
 fi
 
 # --- the read scripts under this busybox ---------------------------------------

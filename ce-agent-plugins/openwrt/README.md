@@ -38,6 +38,8 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-vpn` | WireGuard interfaces and peers: port, keys (public only), endpoints, handshakes, traffic | no |
 | `openwrt-wifi` | radios, Wi-Fi networks, channels and each wireless interface's state | no |
 | `openwrt-packages` | the installed packages, and the upgradable ones when the lists exist | no |
+| `openwrt-dhcp-static-list` | the static DHCP leases (pins), and whether each is held now | no |
+| `openwrt-dhcp-static-change` | pin a device to an address (by MAC, or as it holds now), remove a pin | yes |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -286,6 +288,8 @@ openwrt-kernel-log = /opt/ctrl-exec-scripts/openwrt-kernel-log.sh profile=openwr
 openwrt-vpn = /opt/ctrl-exec-scripts/openwrt-vpn.sh profile=openwrt
 openwrt-wifi = /opt/ctrl-exec-scripts/openwrt-wifi.sh profile=openwrt
 openwrt-packages = /opt/ctrl-exec-scripts/openwrt-packages.sh profile=openwrt
+openwrt-dhcp-static-list = /opt/ctrl-exec-scripts/openwrt-dhcp-static-list.sh profile=openwrt
+openwrt-dhcp-static-change = /opt/ctrl-exec-scripts/openwrt-dhcp-static-change.sh profile=openwrt
 ```
 
 Leave out the lines for the operations a router should not offer. The
@@ -636,6 +640,70 @@ uci set firewall.ce_vlan201_dhcp=rule
 ...
 ```
 
+## The change scripts of 0.3.16
+
+DHCP pins (`openwrt-dhcp-static-*`) follow the rules of the network
+scripts, with a list script of their own so a grant can allow reading
+alone:
+
+- The caller names what to change; the script owns every `uci` change, and
+  there is no generic `uci set`. Arguments are plain tokens.
+- Checks first: a refusal is exit 3 with every reason on stderr, and nothing
+  changes. `--preview` prints the uci changes under `PREVIEW - nothing
+  changed` and exits 10; a preview of a refused change is refused too.
+- A change is staged in an rpcd session of the script's own and applied as
+  one unit, so a change another tool staged in `/tmp/.uci` (and has not
+  committed) is neither committed with it nor lost. `APPLIED - ...` heads
+  the output, then the uci changes, then the result.
+- Repeating a change is safe: a pin that is there already, identical, is
+  `NO CHANGE - ...` (exit 0); a remove of what is not there is exit 4.
+- Exit 0 done, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found,
+  10 preview.
+- While an apply with rollback is pending (a network change waiting for its
+  confirm, or LuCI's), every change is refused: rpcd drops a pending
+  rollback when another apply runs in its window.
+
+Whether a change uses rollback depends on whether it can cut the router
+off from its dispatcher. A pin cannot: it changes no address of the router
+and no route, so it is applied at once, without rollback and without a
+confirm.
+
+### DHCP pins
+
+`openwrt-dhcp-static-list.sh list [--json]`
+: Every `dhcp` `host` section (a static lease, made by this plugin, by LuCI
+  or by hand): name, MACs, address, `ours` (made by this plugin: option
+  `ce_managed 'openwrt-dhcp-static'`), and `held` when dnsmasq's lease file
+  has a lease of one of its MACs on its address now. A lease of the MAC on
+  another address (the device has not renewed since it was pinned) is
+  shown as `lease_address`. Text: one `pin ...` line each, `ok: N pins`
+  last. `--json`: `{"pins":[{"section","name","mac":[..],"address","ours",
+  "held","lease_address"}],"leases":"ok|absent|failed"}`. Exit 0, 2 usage.
+
+`openwrt-dhcp-static-change.sh pin --name NAME --mac MAC --address A.B.C.D [--preview]`
+: Adds `dhcp.cepin_<NAME>` (`-` in NAME as `_`): `name`, `mac` (lower
+  case), `ip`, `ce_managed 'openwrt-dhcp-static'`. NAME is a host name
+  (`a-z 0-9 -`, a letter or digit first and last, at most 32). Refused when
+  another host section has the name, the MAC or the address; when the
+  address lies outside every IPv4 network of the router (the configured
+  subnets of its interfaces; loopback is none), or is the network address,
+  the broadcast address or the router's own address of one. Then dnsmasq
+  is reloaded (`dnsmasq: reloaded`, or why not: procd reloads it from the
+  committed config anyway). The device gets the address when it next
+  renews its lease.
+
+`openwrt-dhcp-static-change.sh pin-current (--mac MAC | --address A.B.C.D) [--name NAME] [--preview]`
+: Pins a device to the address it holds now: the lease of MAC, or the lease
+  on that address, in dnsmasq's lease file. NAME defaults to the lease's
+  host name; a lease without a usable one is refused unless `--name` is
+  given. No such lease: exit 4. The rest as `pin`.
+
+`openwrt-dhcp-static-change.sh remove (--name NAME | --mac MAC) [--preview]`
+: Removes the pin with that name, or that lists that MAC: any host section,
+  also one made by LuCI or by hand (what the request asked: "remove a
+  pin"); the output names the removed pin and says whether it was ours.
+  More than one match is refused; none is exit 4.
+
 ## Examples
 
 ```sh
@@ -675,6 +743,11 @@ ced run router-01 openwrt-kernel-log -- tail --grep eth1
 ced run router-01 openwrt-vpn -- status
 ced run router-01 openwrt-wifi -- status
 ced run router-01 openwrt-packages -- upgradable
+ced run router-01 openwrt-dhcp-static-list -- list
+ced run router-01 openwrt-dhcp-static-change -- pin --name sw-01 --mac aa:bb:cc:00:00:03 \
+    --address 192.0.2.50 --preview
+ced run router-01 openwrt-dhcp-static-change -- pin-current --mac aa:bb:cc:00:00:03
+ced run router-01 openwrt-dhcp-static-change -- remove --name sw-01
 ```
 
 `openwrt-status -- show` on a router:

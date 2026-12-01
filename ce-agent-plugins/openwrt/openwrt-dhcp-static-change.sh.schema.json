@@ -1,0 +1,42 @@
+{
+  "version": "1",
+  "description": "Pin a device to an IPv4 address (a static DHCP lease), or remove a pin. pin: name, mac and address. pin-current: the device's current lease, by mac or address (name defaults to the lease's host name). remove: by name or mac; removes any pin, also one made by LuCI or by hand. Refused (exit 3, nothing changed) when the name, MAC or address is pinned already, the address lies outside every network of the router or is its network, broadcast or router address, or an apply with rollback is pending. An identical pin that exists is 'NO CHANGE' (exit 0). Applied at once without rollback (a pin cannot cut the router off), then dnsmasq is reloaded; prints 'APPLIED - dhcp-static ...', the uci changes and the resulting pin. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (no such lease or pin), 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "pin, pin-current or remove.",
+        "enum": ["pin", "pin-current", "remove"]
+      },
+      "name": {
+        "type": "string",
+        "description": "Host name of the pin: a-z 0-9 and -, a letter or digit first and last. Required for pin; optional for pin-current; remove by name.",
+        "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$"
+      },
+      "mac": {
+        "type": "string",
+        "description": "The device's MAC, such as aa:bb:cc:00:00:01. Required for pin; pin-current and remove by MAC.",
+        "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"
+      },
+      "address": {
+        "type": "string",
+        "description": "IPv4 address, such as 192.0.2.20. Required for pin; pin-current by the address the device holds now.",
+        "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$"
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": ["action"]
+  },
+  "argv": [ { "arg": "action" },
+    { "arg": "name", "flag": "--name" },
+    { "arg": "mac", "flag": "--mac" },
+    { "arg": "address", "flag": "--address" },
+    { "arg": "preview", "flag": "--preview" } ]
+}

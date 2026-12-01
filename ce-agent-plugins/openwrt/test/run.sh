@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -54,7 +54,11 @@ cat > "$B/uci" <<'EOF'
 #!/bin/sh
 echo "uci $*" >> "$STUB_LOG"
 [ "$1" = -q ] && shift
+[ "$1" = -X ] && shift
 case "$1" in
+    show)
+        [ -f "$STUB_DATA/uci.export.$2" ] || exit 1
+        awk -v c="$2" '$1 == "config" { n = $3; gsub(/\047/, "", n); if (n == "") printf "%s.cfg%02x%04x=%s\n", c, i, i, $2; else printf "%s.%s=%s\n", c, n, $2; i++ }' "$STUB_DATA/uci.export.$2" ;;
     export) [ -f "$STUB_DATA/uci.export.$2" ] || exit 1; cat "$STUB_DATA/uci.export.$2" ;;
     get)
         [ -f "$STUB_DATA/uci.$2" ] && { cat "$STUB_DATA/uci.$2"; exit 0; }
@@ -102,7 +106,10 @@ case "$2.$3" in
     uci.apply)
         [ -f "$STUB_DATA/fail.apply" ] && exit 2
         [ -f "$P" ] && exit 250
-        sid_of "$4" > "$P" ;;
+        case "$4" in
+            *'"rollback":true'*) sid_of "$4" > "$P" ;;
+            *) echo "now" >> "$STUB_DATA/applied" ;;
+        esac ;;
     uci.confirm|uci.rollback)
         [ -f "$P" ] || exit 251
         [ "$(sid_of "$4")" = "$(cat "$P")" ] || exit 250
@@ -1040,6 +1047,199 @@ run "$SH" openwrt-network-confirm status
 expect_eq "status: no fw4 reload" 0 "$(calls fw4)"
 done
 
+# --- the 0.3.16 change scripts (T-120) ----------------------------------------
+# chg_router: net_router plus two pins (one by hand, anonymous; one of ours),
+# a DNS host record and the leases pin-current reads.
+chg_router() {
+    net_router
+    rm -f "$D/applied" "$D"/init.*.fail
+    cat >> "$D/uci.export.dhcp" <<'EOF'
+
+config host
+	option name 'nas-01'
+	option mac 'AA:BB:CC:00:00:01'
+	option ip '192.0.2.20'
+
+config host 'cepin_printer_01'
+	option name 'printer-01'
+	option mac 'aa:bb:cc:00:00:02'
+	option ip '192.0.2.21'
+	option ce_managed 'openwrt-dhcp-static'
+
+config domain
+	option name 'nas'
+	option ip '192.0.2.20'
+
+config domain 'cedns_nas6'
+	option name 'nas'
+	option ip '2001:db8::20'
+	option ce_managed 'openwrt-dns-host'
+EOF
+    printf '%s\n' \
+        '1764590000 aa:bb:cc:00:00:01 192.0.2.20 nas-01 *' \
+        '1764590000 aa:bb:cc:00:00:02 192.0.2.150 printer-01 *' \
+        '1764590000 AA:BB:CC:00:00:03 192.0.2.233 sw-01 *' \
+        '1764590000 aa:bb:cc:00:00:04 192.0.2.234 * *' > "$R/tmp/dhcp.leases"
+}
+# order: the ubus calls of a change, staging calls folded into "stage"
+order() { grep '^ubus call' "$STUB_LOG" | awk '{ m = $4; if (m == "add" || m == "set" || m == "delete") m = "stage"; print m }' | uniq | paste -sd ' '; }
+# chg_refused WHAT WHY SCRIPT ARGS...: exit 3 with WHY on stderr
+chg_refused() {
+    local what="$1" why="$2"
+    shift 2
+    run "$SH" "$@"
+    expect_eq "$what: refused (exit 3)" 3 "$RC"
+    expect_has "$what: reason given" "$ERR" "$why"
+}
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dhcp-static-list ($SH)"
+chg_router
+run "$SH" openwrt-dhcp-static-list list
+expect_eq "list exits 0" 0 "$RC"
+expect_eq "a pin made by hand: anonymous, held now, MAC in lower case" "pin nas-01 mac=aa:bb:cc:00:00:01 address=192.0.2.20 held=yes section=@host[0] ours=no" "$(sed -n 1p <<< "$OUT")"
+expect_eq "our pin: not held, the device still on its old lease" "pin printer-01 mac=aa:bb:cc:00:00:02 address=192.0.2.21 held=no lease_address=192.0.2.150 section=cepin_printer_01 ours=yes" "$(sed -n 2p <<< "$OUT")"
+expect_eq "result line last" "ok: 2 pins" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-dhcp-static-list list --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "--json parses" "2 nas-01 True False aa:bb:cc:00:00:02 192.0.2.150 ok" "$(python3 -c '
+import json, sys
+d = json.load(sys.stdin); p = d["pins"]
+print(len(p), p[0]["name"], p[0]["held"], p[1]["held"], p[1]["mac"][0], p[1]["lease_address"], d["leases"])' <<< "$OUT" 2>&1)"
+fi
+rm -f "$R/tmp/dhcp.leases"
+run "$SH" openwrt-dhcp-static-list list
+expect_has "no lease file: said so" "$OUT" "leases: absent (held cannot be known)"
+expect_has "  and the pins still listed, held=no" "$OUT" "pin nas-01 mac=aa:bb:cc:00:00:01 address=192.0.2.20 held=no"
+run "$SH" openwrt-dhcp-static-list list --bogus
+expect_eq "unknown option refused" 2 "$RC"
+
+heading "openwrt-dhcp-static-change: arguments ($SH)"
+chg_router
+: > "$STUB_LOG"
+for bad in "pin --name sw-01 --mac aa:bb:cc:00:00:03" "pin --mac aa:bb:cc:00:00:03 --address 192.0.2.50" \
+    "pin --name Sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50" "pin --name -sw --mac aa:bb:cc:00:00:03 --address 192.0.2.50" \
+    "pin --name sw- --mac aa:bb:cc:00:00:03 --address 192.0.2.50" "pin --name sw_01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50" \
+    "pin --name abcdefghijabcdefghijabcdefghijabc --mac aa:bb:cc:00:00:03 --address 192.0.2.50" \
+    "pin --name sw-01 --mac aa:bb:cc:00:00 --address 192.0.2.50" "pin --name sw-01 --mac aa-bb-cc-00-00-03 --address 192.0.2.50" \
+    "pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.256" "pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.0/24" \
+    "pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.050" "pin --name sw-01 --mac aa:bb:cc:00:00:03 --address" \
+    "pin-current" "pin-current --mac aa:bb:cc:00:00:03 --address 192.0.2.233" \
+    "remove" "remove --name sw-01 --mac aa:bb:cc:00:00:03" "remove --address 192.0.2.20" \
+    "add --name sw-01" "pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50 --bogus"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dhcp-static-change $bad
+    expect_eq "dhcp-static '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+
+heading "openwrt-dhcp-static-change: preview and refusals ($SH)"
+chg_router
+: > "$STUB_LOG"
+run "$SH" openwrt-dhcp-static-change pin --name sw-01 --mac AA:BB:CC:00:00:03 --address 192.0.2.50 --preview
+expect_eq "preview exits 10" 10 "$RC"
+expect_eq "preview: heading and the uci changes" "PREVIEW - nothing changed|uci set dhcp.cepin_sw_01=host|uci set dhcp.cepin_sw_01.name='sw-01'|uci set dhcp.cepin_sw_01.mac='aa:bb:cc:00:00:03'|uci set dhcp.cepin_sw_01.ip='192.0.2.50'|uci set dhcp.cepin_sw_01.ce_managed='openwrt-dhcp-static'" "$(paste -sd '|' <<< "$OUT")"
+PIN_PREVIEW="$(tail -n +2 <<< "$OUT")"
+expect_eq "preview made no ubus call" 0 "$(calls ubus)"
+run "$SH" openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 10.200.5.5 --preview
+expect_eq "an address in a /16 network (old) passes" 10 "$RC"
+P="openwrt-dhcp-static-change pin --mac aa:bb:cc:00:00:03"
+# shellcheck disable=SC2086  # $P split into words on purpose
+{
+chg_refused "a name pinned already" "the name nas-01 is pinned already (dhcp.@host[0])" $P --name nas-01 --address 192.0.2.50
+chg_refused "a MAC pinned already (any case)" "MAC aa:bb:cc:00:00:01 is pinned already (dhcp.@host[0], 192.0.2.20)" openwrt-dhcp-static-change pin --name sw-01 --mac AA:bb:CC:00:00:01 --address 192.0.2.50
+chg_refused "an address pinned already" "address 192.0.2.21 is pinned already (dhcp.cepin_printer_01, printer-01)" $P --name sw-01 --address 192.0.2.21
+chg_refused "an address outside every network" "address 203.0.113.9 lies outside every network of the router" $P --name sw-01 --address 203.0.113.9
+chg_refused "a loopback address" "lies outside every network" $P --name sw-01 --address 127.0.0.5
+chg_refused "the network address" "is the network or broadcast address of network lan (192.0.2.0/24)" $P --name sw-01 --address 192.0.2.0
+chg_refused "the broadcast address" "is the network or broadcast address of network lan" $P --name sw-01 --address 192.0.2.255
+chg_refused "the router's lan address" "address 192.0.2.1 is the router address of network lan" $P --name sw-01 --address 192.0.2.1
+chg_refused "the router's mgmt address (CIDR ipaddr)" "address 198.51.100.10 is the router address of network mgmt" $P --name sw-01 --address 198.51.100.10
+chg_refused "several reasons" "the name nas-01 is pinned already" openwrt-dhcp-static-change pin --name nas-01 --mac aa:bb:cc:00:00:02 --address 192.0.2.20 --preview
+}
+expect_has "  all listed" "$ERR" "address 192.0.2.20 is pinned already"
+expect_eq "no change staged for any refusal" 0 "$(staged)"
+: > "$STUB_LOG"
+run "$SH" openwrt-dhcp-static-change pin --name printer-01 --mac AA:BB:CC:00:00:02 --address 192.0.2.21
+expect_eq "the same pin again: exit 0" 0 "$RC"
+expect_eq "  NO CHANGE, naming it" "NO CHANGE - printer-01 is pinned already: mac=aa:bb:cc:00:00:02 address=192.0.2.21 (section cepin_printer_01)" "$OUT"
+expect_eq "  nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
+
+heading "openwrt-dhcp-static-change: apply ($SH)"
+chg_router
+: > "$STUB_LOG"
+run "$SH" openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50
+expect_eq "pin exits 0" 0 "$RC"
+expect_eq "heading" "APPLIED - dhcp-static pin sw-01" "$(head -n 1 <<< "$OUT")"
+expect_eq "the applied changes are the preview's" "$PIN_PREVIEW" "$(sed -n '2,6p' <<< "$OUT")"
+expect_eq "then the resulting pin and the reload" "pin sw-01 mac=aa:bb:cc:00:00:03 address=192.0.2.50 section=cepin_sw_01|dnsmasq: reloaded" "$(tail -n 2 <<< "$OUT" | paste -sd '|')"
+expect_eq "call order: pending probe, session, grant, stage, apply, destroy" "confirm create grant stage apply destroy" "$(order)"
+expect_has "applied without rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":false'
+[ ! -f "$D/rpcd.pending" ] && [ ! -e "$R/var/run/openwrt-network.pending" ] && pass "nothing left pending, no state file" || fail "nothing left pending, no state file"
+expect_eq "dnsmasq reloaded once" "init dnsmasq reload" "$(grep '^init' "$STUB_LOG")"
+expect_has "logged" "$(grep '^logger' "$STUB_LOG")" "dhcp-static pin sw-01 applied"
+chg_router
+touch "$D/init.dnsmasq.fail"
+run "$SH" openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50
+expect_eq "a failing dnsmasq reload: still exit 0 (the pin is committed)" 0 "$RC"
+expect_eq "  and said" "dnsmasq: reload failed; procd reloads it from the committed config" "$(tail -n 1 <<< "$OUT")"
+chg_router
+: > "$STUB_LOG"
+run "$SH" openwrt-dhcp-static-change pin-current --mac aa:bb:cc:00:00:03 --preview
+expect_eq "pin-current by MAC: preview" 10 "$RC"
+expect_has "  the lease's address and host name" "$OUT" "uci set dhcp.cepin_sw_01.ip='192.0.2.233'"
+expect_has "  the MAC in lower case" "$OUT" "uci set dhcp.cepin_sw_01.mac='aa:bb:cc:00:00:03'"
+run "$SH" openwrt-dhcp-static-change pin-current --address 192.0.2.233 --name switch-1 --preview
+expect_has "pin-current by address, --name given" "$OUT" "uci set dhcp.cepin_switch_1.name='switch-1'"
+chg_refused "pin-current: a lease without a host name" "has no usable host name (*); give --name" openwrt-dhcp-static-change pin-current --address 192.0.2.234
+run "$SH" openwrt-dhcp-static-change pin-current --address 192.0.2.234 --name cam-01 --preview
+expect_eq "  with --name: preview" 10 "$RC"
+run "$SH" openwrt-dhcp-static-change pin-current --mac aa:bb:cc:00:00:09
+expect_eq "pin-current: no lease: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no current lease for aa:bb:cc:00:00:09"
+run "$SH" openwrt-dhcp-static-change pin-current --mac aa:bb:cc:00:00:01
+expect_eq "pin-current of a device pinned to its lease: NO CHANGE, exit 0" "0|NO CHANGE - nas-01 is pinned already: mac=aa:bb:cc:00:00:01 address=192.0.2.20 (section @host[0])" "$RC|$OUT"
+chg_refused "pin-current under another name" "MAC aa:bb:cc:00:00:01 is pinned already" openwrt-dhcp-static-change pin-current --mac aa:bb:cc:00:00:01 --name nas-02
+: > "$STUB_LOG"
+run "$SH" openwrt-dhcp-static-change pin-current --mac aa:bb:cc:00:00:03
+expect_eq "pin-current applied" "APPLIED - dhcp-static pin-current sw-01" "$(head -n 1 <<< "$OUT")"
+expect_eq "  the resulting pin" "pin sw-01 mac=aa:bb:cc:00:00:03 address=192.0.2.233 section=cepin_sw_01" "$(tail -n 2 <<< "$OUT" | head -n 1)"
+
+heading "openwrt-dhcp-static-change: remove ($SH)"
+chg_router
+: > "$STUB_LOG"
+run "$SH" openwrt-dhcp-static-change remove --name nas-01 --preview
+expect_eq "remove a pin made by hand, by name: preview, by its real section name" "PREVIEW - nothing changed|uci delete dhcp.cfg020002" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dhcp-static-change remove --mac AA:BB:CC:00:00:02
+expect_eq "remove ours by MAC: exit 0" 0 "$RC"
+expect_eq "  heading, change, the removed pin, reload" "APPLIED - dhcp-static remove aa:bb:cc:00:00:02|uci delete dhcp.cepin_printer_01|removed: pin printer-01 mac=aa:bb:cc:00:00:02 address=192.0.2.21 section=cepin_printer_01 ours=yes|dnsmasq: reloaded" "$(paste -sd '|' <<< "$OUT")"
+expect_has "  staged as a delete" "$(cat "$D/staged")" '"section":"cepin_printer_01"'
+run "$SH" openwrt-dhcp-static-change remove --name nosuch
+expect_eq "remove of no such pin: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no pin with name nosuch"
+printf '\nconfig host\n\toption name %s\n\toption mac %s\n' "'nas-01'" "'aa:bb:cc:00:00:07'" >> "$D/uci.export.dhcp"
+chg_refused "remove: a name two pins have" "more than one pin matches; nothing removed" openwrt-dhcp-static-change remove --name nas-01
+
+heading "openwrt-dhcp-static-change: pending and failures ($SH)"
+chg_router
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "a pin while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50
+run "$SH" openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50 --preview
+expect_eq "  a preview is not blocked" 10 "$RC"
+chg_router
+touch "$D/fail.apply"
+: > "$STUB_LOG"
+run "$SH" openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50
+expect_eq "an apply failure: exit 1" 1 "$RC"
+expect_has "  says nothing changed" "$ERR" "failed, nothing changed: ubus call uci apply failed"
+expect_eq "  no reload" 0 "$(calls init)"
+chg_router
+touch "$D/fail.stage.3"
+run "$SH" openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50
+expect_eq "a staging failure: exit 1" 1 "$RC"
+expect_has "  says which" "$ERR" "staging change 3"
+done
+
 # --- the network changes fail closed ---------------------------------------------
 # An awk that fails (here: one that exits 2 at once) must stop the add and the
 # remove before anything is staged: a check that cannot run is no check.
@@ -1763,6 +1963,13 @@ EOF
     check_render openwrt-network-remove '{"name": "lan", "preview": true}' 3
     check_render openwrt-network-confirm '{"action": "status"}' 0
     check_render openwrt-network-confirm '{"action": "confirm", "name": "vlan201"}' 1
+    chg_router
+    check_render openwrt-dhcp-static-list '{}' 0
+    check_render openwrt-dhcp-static-list '{"json": true, "text": true}' 0
+    check_render openwrt-dhcp-static-change '{"action": "pin", "name": "sw-01", "mac": "aa:bb:cc:00:00:03", "address": "192.0.2.50", "preview": true}' 10
+    check_render openwrt-dhcp-static-change '{"action": "pin-current", "mac": "aa:bb:cc:00:00:03", "preview": true}' 10
+    check_render openwrt-dhcp-static-change '{"action": "remove", "name": "nas-01", "preview": true}' 10
+    check_render openwrt-dhcp-static-change '{"action": "remove", "mac": "aa:bb:cc:00:00:09"}' 4
     read_router
     printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' > "$D/nslookup.out"
     printf '%s\n' '3 packets transmitted, 1 packets received, 66% packet loss' > "$D/ping.out"
@@ -1802,7 +2009,7 @@ EOF
     expect_eq "kernel-log schema lines bounds = script bounds" "1 1000" "$(bounds openwrt-kernel-log lines)"
     # every script that reports offers json, first among its options
     for s in $SCRIPTS; do
-        case "$s" in openwrt-firewall-reload|openwrt-service-restart|openwrt-network-add|openwrt-network-remove|openwrt-network-confirm) continue ;; esac
+        case "$s" in openwrt-firewall-reload|openwrt-service-restart|openwrt-network-add|openwrt-network-remove|openwrt-network-confirm|*-change|openwrt-reboot) continue ;; esac
         expect_eq "$s schema: json is the first property" json "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]; k=[x for x in p if x not in ("action","name","host","port","address","interface")]; print(k[0] if k else "-")' "$DIR/$s.sh.schema.json")"
     done 2> /dev/null
     expect_eq "add schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-network-add.sh.schema.json")"
@@ -1843,7 +2050,7 @@ done
 expect_lacks "no scripts.conf entry for a sidecar" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "schema.json"
 expect_has "a sidecar install reported" "$OUT" "changed installed /opt/ctrl-exec-scripts/openwrt-dns.sh.schema.json"
 expect_eq "an entry per script appended, each once" "$(wc -w <<< "$SCRIPTS")" "$(grep -c '^openwrt-.* profile=openwrt$' "$I/etc/ctrl-exec-agent/scripts.conf")"
-expect_eq "twenty-two scripts" 22 "$(wc -w <<< "$SCRIPTS")"
+expect_eq "the scripts install.sh installs are the ones tested" "$SCRIPTS" "$(sed -n 's/^SCRIPTS="\(.*\)"$/\1/p' "$DIR/install.sh")"
 [ -f "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && cmp -s "$DIR/openwrt-read.lib" "$I/opt/ctrl-exec-scripts/openwrt-read.lib" && pass "openwrt-read.lib installed beside the scripts, not executable" || fail "openwrt-read.lib installed beside the scripts, not executable"
 [ -f "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && cmp -s "$DIR/openwrt-network.lib" "$I/opt/ctrl-exec-scripts/openwrt-network.lib" && pass "openwrt-network.lib installed beside the scripts, not executable" || fail "openwrt-network.lib installed beside the scripts, not executable"
 expect_lacks "no scripts.conf entry for the library" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "openwrt-network.lib"

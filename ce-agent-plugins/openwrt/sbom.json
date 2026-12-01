@@ -157,6 +157,18 @@
     },
     {
       "type": "application",
+      "name": "openwrt-dhcp-static-list",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the static DHCP leases (dhcp host sections) and whether each is held now, as text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dhcp-static-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): pin a device to an IPv4 address (by MAC, or as it holds now) or remove a pin, staged in an rpcd session and applied at once; --preview changes nothing"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"

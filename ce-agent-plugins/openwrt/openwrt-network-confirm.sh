@@ -1,26 +1,29 @@
 #!/bin/sh
-# openwrt-network-confirm - keep, undo or look at the change that
-# openwrt-network-add or openwrt-network-remove applied with rollback.
+# openwrt-network-confirm - keep, undo or look at the change applied with
+# rollback by openwrt-network-add, openwrt-network-remove,
+# openwrt-port-forward-change or openwrt-firewall-rule-change (one confirm
+# for every kind: rpcd holds one pending apply at a time, whoever made it).
 #
 #   openwrt-network-confirm.sh confirm NAME
 #   openwrt-network-confirm.sh rollback NAME
 #   openwrt-network-confirm.sh status
 #
-# confirm   keeps the pending change to network NAME (rpcd cancels its
-#           rollback). Run it after checking that the router can still be
-#           reached; no confirm within the window = rpcd rolls back.
-# rollback  undoes the pending change to network NAME now.
+# confirm   keeps the pending change to NAME (rpcd cancels its rollback).
+#           Run it after checking that the router can still be reached; no
+#           confirm within the window = rpcd rolls back.
+# rollback  undoes the pending change to NAME now.
 # status    what is pending: ours (op, name, seconds left), another tool's
 #           (LuCI), or nothing.
-# NAME must be the network the pending change is about, so a confirm meant
-# for one change never keeps another.
+# NAME must be the network, port forward or rule the pending change is
+# about (the APPLIED line names it), so a confirm meant for one change never
+# keeps another.
 #
 # When rpcd has nothing pending any more, confirm says what became of the
 # change by looking at the config: "ROLLED BACK" (too late, exit 1) or
 # "KEPT" (the change is in place although rpcd had no rollback pending, for
 # example after an rpcd restart; exit 0, and logged).
 #
-# Firewall: the add and the remove always change firewall sections, and fw4
+# Firewall: every change with rollback touches firewall sections, and fw4
 # reload (procd runs it on rpcd's config.change) leaves the chains of a zone
 # that is no longer configured in place, empty. So once the change is kept
 # or undone (CONFIRMED, KEPT, ROLLED BACK), fw4 is reloaded and those chains
@@ -52,14 +55,20 @@ action="${1:-}"
 case "$action" in
     confirm|rollback)
         [ $# -eq 2 ] || usage
-        name_ok "$2" || { echo "openwrt-network-confirm: NAME: a-z first, then a-z 0-9 _, at most 12" >&2; usage; } ;;
+        name_ok "$2" || cename_ok "$2" || { echo "openwrt-network-confirm: NAME: a-z first, then a-z 0-9 _, at most 20" >&2; usage; } ;;
     status) [ $# -eq 1 ] || usage ;;
     *) usage ;;
 esac
 name="${2:-}"
 
-# in_place OP NAME: 0 when the config shows the change made
+# in_place OP NAME: 0 when the config shows the change made: the state's
+# check (config.section=present|absent), else (a network change, or a state
+# file from 0.3.15) network.NAME there after an add, gone after a remove
 in_place() {
+    case "$CHECK" in
+        *=present) uci_has "${CHECK%%.*}" "$(cs="${CHECK#*.}"; echo "${cs%=*}")"; return ;;
+        *=absent) ! uci_has "${CHECK%%.*}" "$(cs="${CHECK#*.}"; echo "${cs%=*}")"; return ;;
+    esac
     if [ "$1" = add ]; then uci_has network "$2"; else ! uci_has network "$2"; fi
 }
 

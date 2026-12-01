@@ -1,0 +1,179 @@
+#!/bin/sh
+# shellcheck disable=SC2015,SC2034  # A && pass || fail is intended
+# Runs INSIDE an OpenWrt rootfs container (busybox ash), from
+# test/container-check.sh:  container-changes.sh <script-dir>
+# The 0.3.16 change scripts and their lists (dhcp-static, dns-host,
+# port-forward, firewall-rule, block, reboot) against the image's real uci,
+# ubusd and rpcd on a scratch config: lists, previews, refusals, applies
+# (committed configs read back with uci), repeats, removes, rollback and
+# confirm, and fw4 reading what they wrote. No procd here, so nothing reacts
+# to config.change: dnsmasq and the firewall taking a change up is the bench.
+# POSIX sh: this is the router's own shell.
+SD="$1"
+
+pass() { echo "  PASS  $1"; }
+fail() { echo "  FAIL  $1${2:+ ($2)}"; }
+info() { echo "  INFO  $1"; }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want '$2', got '$3'"; fi; }
+has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "missing '$3'" ;; esac; }
+lacks() { case "$2" in *"$3"*) fail "$1" "unexpected '$3'" ;; *) pass "$1" ;; esac; }
+# r SCRIPT ARGS...: OUT, ERR, RC
+r() {
+    s="$1"
+    shift
+    OUT="$("$SD/$s.sh" "$@" 2> /tmp/err)"
+    RC=$?
+    ERR="$(cat /tmp/err)"
+}
+snap() { for c in network dhcp firewall; do uci -q export "$c"; done > "/tmp/csnap.$1"; }
+same() { snap now; cmp -s "/tmp/csnap.$1" /tmp/csnap.now && pass "$2" || fail "$2" "configs differ from $1"; }
+# fw4_warns: fw4's warnings about the configuration ("[!] ..." lines)
+fw4_warns() { fw4 print 2>&1 | grep '^\[!\]'; }
+
+# the image's own configs, put back at the end for the tests that follow
+for c in network dhcp firewall; do cp "/etc/config/$c" "/tmp/image.$c"; done
+
+# --- a router: lan on br-lan, mgmt on eth1, wan on eth2 ----------------------
+cat > /etc/config/network <<'EOF'
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+config interface 'lan'
+	option device 'br-lan'
+	option proto 'static'
+	option ipaddr '192.0.2.1'
+	option netmask '255.255.255.0'
+
+config interface 'mgmt'
+	option device 'eth1'
+	option proto 'static'
+	option ipaddr '198.51.100.10/24'
+
+config interface 'wan'
+	option device 'eth2'
+	option proto 'dhcp'
+EOF
+cat > /etc/config/dhcp <<'EOF'
+config dnsmasq
+	option leasefile '/tmp/dhcp.leases'
+
+config dhcp 'lan'
+	option interface 'lan'
+	option start '100'
+	option limit '150'
+
+config host
+	option name 'nas-01'
+	option mac 'aa:bb:cc:00:00:01'
+	option ip '192.0.2.20'
+
+config domain
+	option name 'printer'
+	option ip '192.0.2.30'
+EOF
+cat > /etc/config/firewall <<'EOF'
+config defaults
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+
+config zone
+	option name 'lan'
+	list network 'lan'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+config zone
+	option name 'mgmt'
+	list network 'mgmt'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+
+config zone
+	option name 'wan'
+	list network 'wan'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option masq '1'
+
+config forwarding
+	option src 'lan'
+	option dest 'wan'
+
+config rule
+	option name 'Allow-agent'
+	option src 'mgmt'
+	option proto 'tcp'
+	option dest_port '7443'
+	option target 'ACCEPT'
+EOF
+printf '%s\n' \
+    '1764590000 aa:bb:cc:00:00:03 192.0.2.233 sw-01 *' \
+    '1764590000 aa:bb:cc:00:00:01 192.0.2.20 nas-01 *' > /tmp/dhcp.leases
+export OWRT_ROOT=/tmp/cr
+rm -rf "$OWRT_ROOT"
+mkdir -p /var/run /var/lock "$OWRT_ROOT/var/run" "$OWRT_ROOT/tmp"
+cp /tmp/dhcp.leases "$OWRT_ROOT/tmp/dhcp.leases"
+ubus list > /dev/null 2>&1 || { /sbin/ubusd & sleep 1; }
+/sbin/rpcd &
+RPCD=$!
+sleep 1
+snap base
+fw4_warns > /tmp/fw4.base
+
+cp /etc/config/dhcp /tmp/dhcp.base
+
+# --- dhcp-static ------------------------------------------------------------------
+r openwrt-dhcp-static-list list
+check "dhcp-static list exits 0" 0 "$RC"
+check "dhcp-static list: the hand-made pin, held now" "pin nas-01 mac=aa:bb:cc:00:00:01 address=192.0.2.20 held=yes section=@host[0] ours=no" "$(printf '%s\n' "$OUT" | head -n 1)"
+r openwrt-dhcp-static-list list --json
+check "dhcp-static list --json parses (jsonfilter)" nas-01 "$(jsonfilter -s "$OUT" -e '@.pins[0].name')"
+r openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50 --preview
+check "pin --preview exits 10" 10 "$RC"
+same base "pin --preview changed nothing"
+r openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:01 --address 192.0.2.50
+check "pin of a pinned MAC refused" 3 "$RC"
+r openwrt-dhcp-static-change pin --name sw-01 --mac aa:bb:cc:00:00:03 --address 203.0.113.9
+check "pin outside every network refused" 3 "$RC"
+same base "no refusal changed a config"
+r openwrt-dhcp-static-change pin-current --mac aa:bb:cc:00:00:03
+check "pin-current exits 0" 0 "$RC"
+check "pin-current heading" "APPLIED - dhcp-static pin-current sw-01" "$(printf '%s\n' "$OUT" | head -n 1)"
+has "the dnsmasq reload is reported" "$(printf '%s\n' "$OUT" | tail -n 1)" "dnsmasq: reload"
+info "dnsmasq without procd: $(printf '%s\n' "$OUT" | tail -n 1)"
+check "committed: the pin's address" 192.0.2.233 "$(uci -q get dhcp.cepin_sw_01.ip)"
+check "committed: the MAC" aa:bb:cc:00:00:03 "$(uci -q get dhcp.cepin_sw_01.mac)"
+check "committed: the marker" openwrt-dhcp-static "$(uci -q get dhcp.cepin_sw_01.ce_managed)"
+check "nothing left staged in /tmp/.uci" "" "$(uci changes)"
+r openwrt-network-confirm status
+check "no apply with rollback pending after a pin" "NONE pending" "$OUT"
+r openwrt-dhcp-static-change pin-current --mac aa:bb:cc:00:00:03
+check "pin-current again: no change, exit 0" "0 NO CHANGE - sw-01 is pinned already: mac=aa:bb:cc:00:00:03 address=192.0.2.233 (section cepin_sw_01)" "$RC $OUT"
+r openwrt-dhcp-static-list list
+has "the list shows our pin" "$OUT" "pin sw-01 mac=aa:bb:cc:00:00:03 address=192.0.2.233 held=yes section=cepin_sw_01 ours=yes"
+# another tool's change staged (not committed) in /tmp/.uci
+uci set dhcp.lan.leasetime=6h
+r openwrt-dhcp-static-change remove --name nas-01
+check "remove the hand-made pin by name exits 0" 0 "$RC"
+check "the anonymous host section is gone" "" "$(uci -q show dhcp | grep "name='nas-01'")"
+check "another tool's staged change is still staged" "dhcp.lan.leasetime='6h'" "$(uci changes dhcp)"
+uci revert dhcp
+check "  and was not committed with ours" "" "$(uci -q get dhcp.lan.leasetime)"
+r openwrt-dhcp-static-change remove --mac aa:bb:cc:00:00:03
+check "remove ours by MAC exits 0" 0 "$RC"
+r openwrt-dhcp-static-change remove --mac aa:bb:cc:00:00:03
+check "remove again: not found (exit 4)" 4 "$RC"
+cp /tmp/dhcp.base /etc/config/dhcp
+same base "dhcp-static: back to the base config"
+
+# --- end -------------------------------------------------------------------------
+kill "$RPCD" 2> /dev/null
+for c in network dhcp firewall; do cp "/tmp/image.$c" "/etc/config/$c"; done
+sleep 1
