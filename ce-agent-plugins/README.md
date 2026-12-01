@@ -25,6 +25,10 @@ callable from the ctrl-exec control host.
 : Write a config file the agent's own map names, checked by the map's
   validate command.
 
+`kvm-host-network`
+: Read a Debian KVM host's network and guests, add or remove a VLAN bridge
+  (ifupdown), attach or detach a guest NIC (libvirt).
+
 `linux-audit`
 : Read-only Linux system audit.
 

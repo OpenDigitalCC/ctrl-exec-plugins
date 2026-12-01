@@ -1,0 +1,28 @@
+{
+  "version": "1",
+  "description": "Add a VLAN bridge br-<id> on vlan<id> on a trunk NIC: writes /etc/network/interfaces.d/<id> in the host's pattern and runs ifup br-<id>. Refused (exit 1, nothing changed): an id outside 1-4094; a trunk that does not exist or is a bridge, a VLAN device or lo; an id that already has an interfaces.d file, an ifupdown stanza or a device br-<id> or vlan<id>. Only the new names are created: the LAN bridge, the physical NICs' config and the host address are never edited. If ifup fails the file is removed again. With preview, runs every check, prints the file and the command and changes nothing. Exit 0 done, 1 refused or failed, 2 usage. Needs root.",
+  "read_only": false,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "preview": {
+        "type": "boolean",
+        "description": "Check and print the file and the command; change nothing."
+      },
+      "vlan_id": {
+        "type": "integer",
+        "description": "The VLAN id; names the file, the bridge br-<id> and the VLAN device vlan<id>.",
+        "minimum": 1,
+        "maximum": 4094
+      },
+      "trunk": {
+        "type": "string",
+        "description": "The trunk NIC the VLAN device sits on, such as eno1 or eth0. Must exist and be a plain NIC.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      }
+    },
+    "required": ["vlan_id", "trunk"]
+  },
+  "argv": [ { "arg": "preview", "flag": "--preview" }, { "arg": "vlan_id" }, { "arg": "trunk" } ]
+}

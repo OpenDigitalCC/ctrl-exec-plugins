@@ -1,0 +1,32 @@
+{
+  "version": "1",
+  "description": "Add a virtio NIC on a bridge to a libvirt guest (qemu:///system): virsh attach-interface --type bridge --source <bridge> --model virtio --mac <mac> --live --config (--config only when the guest is shut off). Refused (exit 1, nothing changed): an unknown guest; a bridge that is not an existing bridge device; a malformed or multicast MAC; a MAC already in use on any host interface or in any guest's saved or running definition. With preview, runs every check, prints the command and changes nothing. Exit 0 done, 1 refused or failed, 2 usage. Needs root.",
+  "read_only": false,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "preview": {
+        "type": "boolean",
+        "description": "Check and print the command; change nothing."
+      },
+      "guest": {
+        "type": "string",
+        "description": "The libvirt guest (domain) name, such as router-01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "bridge": {
+        "type": "string",
+        "description": "The host bridge the NIC goes on, such as br-201. Must exist.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      },
+      "mac": {
+        "type": "string",
+        "description": "The NIC's MAC address, such as 52:54:00:00:02:01. Must not be in use on the host.",
+        "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"
+      }
+    },
+    "required": ["guest", "bridge", "mac"]
+  },
+  "argv": [ { "arg": "preview", "flag": "--preview" }, { "arg": "guest" }, { "arg": "bridge" }, { "arg": "mac" } ]
+}

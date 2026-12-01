@@ -1,0 +1,27 @@
+{
+  "version": "1",
+  "description": "Remove a guest's NIC, found by guest and MAC: virsh detach-interface --live (when the running guest has it) and --config (when the saved definition has it). Refused (exit 1, nothing changed): an unknown guest; a MAC the guest has no NIC for. With preview, runs the checks, prints the command and changes nothing. Exit 0 done, 1 refused or failed, 2 usage. Needs root.",
+  "read_only": false,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "preview": {
+        "type": "boolean",
+        "description": "Check and print the command; change nothing."
+      },
+      "guest": {
+        "type": "string",
+        "description": "The libvirt guest (domain) name, such as router-01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      },
+      "mac": {
+        "type": "string",
+        "description": "The MAC address of the NIC to remove.",
+        "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"
+      }
+    },
+    "required": ["guest", "mac"]
+  },
+  "argv": [ { "arg": "preview", "flag": "--preview" }, { "arg": "guest" }, { "arg": "mac" } ]
+}

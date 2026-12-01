@@ -1,0 +1,120 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "kvm-host-network",
+      "version": "0.1.0",
+      "description": "Read and change the network of a Debian KVM host through a ctrl-exec agent: show interfaces, bridges, VLANs, routes, ifupdown files and libvirt guests; add or remove a VLAN bridge; attach or detach a guest NIC"
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "name": "kvm-net-show",
+      "version": "0.1.0",
+      "description": "Agent script (bash): host network and libvirt guests as JSON or text, credentials in ifupdown files left out"
+    },
+    {
+      "type": "application",
+      "name": "kvm-net-bridge-add",
+      "version": "0.1.0",
+      "description": "Agent script (bash): writes /etc/network/interfaces.d/<id> for br-<id> on vlan<id> and runs ifup"
+    },
+    {
+      "type": "application",
+      "name": "kvm-net-bridge-remove",
+      "version": "0.1.0",
+      "description": "Agent script (bash): ifdown br-<id> and delete its file, only for this plugin's pattern and only when no guest NIC is on it"
+    },
+    {
+      "type": "application",
+      "name": "kvm-net-nic-attach",
+      "version": "0.1.0",
+      "description": "Agent script (bash): virsh attach-interface of a virtio NIC on a bridge, live and saved definition"
+    },
+    {
+      "type": "application",
+      "name": "kvm-net-nic-detach",
+      "version": "0.1.0",
+      "description": "Agent script (bash): virsh detach-interface of a guest NIC by MAC, live and saved definition"
+    },
+    {
+      "type": "application",
+      "name": "kvm-net-lib",
+      "version": "0.1.0",
+      "description": "Shared library (bash, sourced by the scripts, installed in kvm-net-lib/): link, address, route, ifupdown and libvirt readers and the input checks"
+    },
+    {
+      "type": "application",
+      "name": "install.sh",
+      "version": "0.1.0",
+      "description": "Installer (POSIX sh): puts the scripts, the library and the scripts.conf entries in place without overwriting host config; --dry-run reports only"
+    },
+    {
+      "type": "library",
+      "name": "bash",
+      "version": "5.2",
+      "description": "GNU Bourne Again shell, 4.4 or later (associative arrays)",
+      "purl": "pkg:deb/debian/bash"
+    },
+    {
+      "type": "library",
+      "name": "iproute2",
+      "version": "6.x",
+      "description": "ip: link, address and route listing, link delete (Debian 13 or later)",
+      "purl": "pkg:deb/debian/iproute2"
+    },
+    {
+      "type": "library",
+      "name": "ifupdown",
+      "version": "0.8",
+      "description": "ifup and ifdown, which read /etc/network/interfaces and interfaces.d",
+      "purl": "pkg:deb/debian/ifupdown"
+    },
+    {
+      "type": "library",
+      "name": "libvirt-clients",
+      "version": "11.x",
+      "description": "virsh: list, domstate, domiflist, net-list, net-dumpxml, attach-interface, detach-interface against qemu:///system",
+      "purl": "pkg:deb/debian/libvirt-clients"
+    },
+    {
+      "type": "library",
+      "name": "coreutils",
+      "version": "9.x",
+      "description": "cat, chmod, cp, ln, mv, rm, stat, tail, uname, hostname (hostname package or coreutils)",
+      "purl": "pkg:deb/debian/coreutils"
+    },
+    {
+      "type": "library",
+      "name": "gawk",
+      "version": "5.x",
+      "description": "awk (mawk also works): parses the virsh domiflist table",
+      "purl": "pkg:deb/debian/gawk"
+    },
+    {
+      "type": "library",
+      "name": "grep",
+      "version": "3.x",
+      "description": "grep -E: finds iface stanzas",
+      "purl": "pkg:deb/debian/grep"
+    },
+    {
+      "type": "library",
+      "name": "sed",
+      "version": "4.x",
+      "description": "sed: install.sh and text output",
+      "purl": "pkg:deb/debian/sed"
+    },
+    {
+      "type": "library",
+      "name": "diffutils",
+      "version": "3.x",
+      "description": "cmp: install.sh compares installed and shipped files",
+      "purl": "pkg:deb/debian/diffutils"
+    }
+  ]
+}
