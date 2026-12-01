@@ -177,27 +177,31 @@ and the MCP bridge.
 > scripts print plain lines (one result line last) and have no JSON output, as
 > before.
 
-Every script exits 0 when done (or previewed), 1 when it refused or the tool it
-ran failed, 2 on a usage error, 4 when what the call names is not found (an
-unknown guest, a guest with no NIC with that MAC, no `interfaces.d` file for
-the id; before 0.3.15 these were exit 1). `kvm-net-nic-detach` also has exit 3,
-the unplug is pending (below). A refusal prints `<script>: refused: <why>` on
+Every script follows the plugin-wide exit codes: 0 done (or previewed), 1 failed
+(the tool it ran, `ifup`, `ifdown` or `virsh`, failed), 2 usage, 3 refused (the
+request is not allowed or not valid: a bad id, name or MAC, a thing that
+already exists, a bridge in use, a MAC in use, a file not in the plugin's
+pattern), 4 not found (an unknown guest, a bridge or trunk NIC that does not
+exist, a guest with no NIC with that MAC, no `interfaces.d` file for the id).
+`kvm-net-nic-detach` alone also has exit 5, the unplug is pending (below).
+Before 0.3.15 refusals and not-found cases were exit 1, and detach's pending
+was exit 3. A refusal prints `<script>: refused: <why>` on
 stderr, a not-found `<script>: not found: <what>`; both change nothing. The
 write scripts take `--preview` first: every check runs, the file or command is
 printed, nothing changes.
 
-| Script | 0 | 1 | 2 | 3 | 4 |
-| --- | --- | --- | --- | --- | --- |
-| `kvm-net-show` | read | a tool failed | usage | - | - |
-| `kvm-net-bridge-add` | done, previewed | refused, failed | usage | - | - |
-| `kvm-net-bridge-remove` | done, previewed | refused, failed | usage | - | no file for the id |
-| `kvm-net-nic-attach` | done, previewed | refused, failed | usage | - | unknown guest |
-| `kvm-net-nic-detach` | done, previewed | refused, failed | usage | unplug pending | unknown guest, no NIC with that MAC |
+| Script | 0 | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kvm-net-show` | read | a tool failed | usage | - | - | - |
+| `kvm-net-bridge-add` | done, previewed | `ifup` failed | usage | refused | trunk NIC not found | - |
+| `kvm-net-bridge-remove` | done, previewed | `ifdown` failed | usage | refused | no file for the id | - |
+| `kvm-net-nic-attach` | done, previewed | `virsh` failed | usage | refused | unknown guest, bridge not found | - |
+| `kvm-net-nic-detach` | done, previewed | `virsh` failed | usage | refused | unknown guest, no NIC with that MAC | unplug pending |
 
 Every argument is a plain token: letters, digits and `_ . : -` only (a VLAN id
 is digits, a name starts with a letter or digit, a MAC is colon-separated
 hex). No argument takes a path, a quoted string or a `/`; anything else is
-refused with exit 1 before anything is read or changed.
+refused with exit 3 before anything is read or changed.
 
 `kvm-net-show.sh show [--json]`
 : Changes nothing. Prints a readable text listing; with `--json` it prints JSON `{host, interfaces, bridges, vlans, routes, ifupdown,
@@ -220,8 +224,9 @@ refused with exit 1 before anything is read or changed.
   written to a temporary name and linked in place so it never overwrites) and
   runs `ifup br-<id>`. If `ifup` fails, or the bridge is not there afterwards,
   the file is removed again together with any `br-<id>` or `vlan<id>` it left,
-  and the script exits 1. Refused: an id that is not 1-4094; a trunk name that
-  is not an interface name; a trunk that does not exist, or is `lo`, a bridge
+  and the script exits 1. Not found (exit 4): a trunk that does not exist.
+  Refused (exit 3): an id that is not 1-4094; a trunk name that
+  is not an interface name; a trunk that is `lo`, a bridge
   or a VLAN device; an id that already has `interfaces.d/<id>`; any ifupdown
   file that already has `iface br-<id>` or `iface vlan<id>`; a device `br-<id>`
   or `vlan<id>` that already exists.
@@ -229,7 +234,8 @@ refused with exit 1 before anything is read or changed.
 `kvm-net-bridge-remove.sh [--preview] <vlan-id>`
 : Runs `ifdown br-<id>` (its `post-down` deletes `vlan<id>`; skipped when the
   bridge is not up) and deletes `interfaces.d/<id>`. If `ifdown` fails the file
-  is kept. Refused: an id that is not 1-4094; no file for the id; a file whose
+  is kept. Not found (exit 4): no file for the id. Refused (exit 3): an id that
+  is not 1-4094; a file whose
   every line is not exactly this plugin's pattern (any other line, stanza or
   address; the trunk NIC is the only free part); `br-<id>` that exists but is
   not a bridge; a guest NIC on the bridge, in a saved definition or in a
@@ -253,18 +259,18 @@ refused with exit 1 before anything is read or changed.
 : Finds the NIC of the guest with that MAC and runs `virsh -c qemu:///system
   detach-interface --domain <guest> --type <its type> --mac <mac>` with
   `--live` when the running guest has it and `--config` when the saved
-  definition has it. Refused (exit 1): a malformed MAC. Not found (exit 4): a
+  definition has it. Refused (exit 3): a malformed MAC. Not found (exit 4): a
   guest libvirt does not list; a guest with no NIC with that MAC in the saved
   definition or the running guest. `virsh` returns 0 once it has asked the running guest to
   release the device, not when the guest has, so the script reads the live and
   saved tables again (waiting up to 3 seconds for the guest). If the NIC is
   gone from both: exit 0, `removed`. If the running guest still has it (a guest
-  with no OS, or one that ignores the hot-unplug request): **exit 3**, stderr
+  with no OS, or one that ignores the hot-unplug request): **exit 5**, stderr
   `kvm-net-nic-detach: pending: guest <g>: NIC <mac> is still in the running
   guest: the unplug is pending, the guest did not acknowledge it; the saved
   definition no longer has it.` The saved definition has lost the NIC, the
   live one stays until the guest releases it or restarts. Running the detach
-  again asks the guest again (the NIC is still live) and exits 3 while it is
+  again asks the guest again (the NIC is still live) and exits 5 while it is
   there. Exit 1 if the saved definition still has the NIC after the detach.
 
 ## Examples

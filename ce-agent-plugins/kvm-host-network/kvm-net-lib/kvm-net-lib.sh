@@ -6,7 +6,7 @@
 # Reads the host the scripts run on: links, addresses and routes from
 # iproute2 (`ip -o`), the ifupdown files, and libvirt guests through virsh
 # against qemu:///system. Every function that finds a problem refuses with
-# `kn_refuse` (exit 1, message on stderr, nothing changed), `kn_notfound`
+# `kn_refuse` (exit 3, message on stderr, nothing changed), `kn_notfound`
 # (exit 4, the thing named does not exist) or `kn_fail`.
 #
 # Test-only environment (leave unset): KVM_NET_ROOT=DIR is a prefix for
@@ -25,14 +25,15 @@ KN_IFDIR="$KN_ROOT/etc/network/interfaces.d"
 KN_HOST_IFDIR=/etc/network/interfaces.d
 KN_URI=qemu:///system
 
-kn_refuse() { echo "$KN_ME: refused: $*" >&2; exit 1; }
+kn_refuse() { echo "$KN_ME: refused: $*" >&2; exit 3; }
 kn_fail() { echo "$KN_ME: failed: $*" >&2; exit 1; }
 # kn_notfound: the guest, NIC or file the call names does not exist (exit 4,
 # message on stderr, nothing changed). Not a refusal: a caller can tell "no
 # such thing" from "the request is not allowed".
 kn_notfound() { echo "$KN_ME: not found: $*" >&2; exit 4; }
-# kn_pending: the change is not complete yet (exit 3, message on stderr).
-kn_pending() { echo "$KN_ME: pending: $*" >&2; exit 3; }
+# kn_pending: the change is not complete yet (exit 5, message on stderr;
+# kvm-net-nic-detach only).
+kn_pending() { echo "$KN_ME: pending: $*" >&2; exit 5; }
 kn_usage() { echo "usage: $KN_USAGE" >&2; exit 2; }
 
 # --- shape checks -----------------------------------------------------------

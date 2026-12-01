@@ -10,15 +10,15 @@
 # so the NIC is in the running guest and in its saved definition. A guest that
 # is shut off gets --config only (the report says so).
 #
-# Not found (nothing changed, exit 4): a guest libvirt does not know.
-# Refused (nothing changed, exit 1): a bridge
-# that is not an existing bridge device on the host; a MAC that is malformed,
+# Not found (nothing changed, exit 4): a guest libvirt does not know; a bridge
+# that is not an existing device on the host.
+# Refused (nothing changed, exit 3): a bridge that is not a bridge device; a MAC that is malformed,
 # multicast, or already in use on the host - on any host interface, or in any
 # guest's saved definition or running definition (that guest included).
 # --preview runs every check and prints the command.
 #
-# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage,
-# 4 the guest is not found. Arguments are plain tokens (letters, digits, _ . : -).
+# Needs root. Exit: 0 done (or previewed), 1 failed (virsh failed), 2 usage,
+# 3 refused, 4 the guest or the bridge is not found. Arguments are plain tokens (letters, digits, _ . : -).
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-nic-attach
@@ -41,7 +41,7 @@ kn_check_mac "$3"
 mac="$KN_MAC"
 
 kn_load_links
-kn_link_exists "$bridge" || kn_refuse "bridge $bridge does not exist"
+kn_link_exists "$bridge" || kn_notfound "bridge $bridge does not exist"
 [[ ${L_KIND[$bridge]} == bridge ]] || kn_refuse "$bridge is not a bridge"
 for n in "${L_NAMES[@]}"; do
     [[ ${L_MAC[$n]} == "$mac" ]] && kn_refuse "MAC $mac is already in use on the host (interface $n)"

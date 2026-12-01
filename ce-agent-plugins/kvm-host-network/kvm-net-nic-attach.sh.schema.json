@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Add a virtio NIC on a bridge to a libvirt guest (qemu:///system): virsh attach-interface --type bridge --source <bridge> --model virtio --mac <mac> --live --config (--config only when the guest is shut off). Not found (exit 4, nothing changed): an unknown guest. Refused (exit 1, nothing changed): a bridge that is not an existing bridge device; a malformed or multicast MAC; a MAC already in use on any host interface or in any guest's saved or running definition. With preview, runs every check, prints the command and changes nothing. Exit 0 done, 1 refused or failed, 2 usage, 4 guest not found. Needs root.",
+  "description": "Add a virtio NIC on a bridge to a libvirt guest (qemu:///system): virsh attach-interface --type bridge --source <bridge> --model virtio --mac <mac> --live --config (--config only when the guest is shut off). Not found (exit 4, nothing changed): an unknown guest; a bridge that does not exist. Refused (exit 3, nothing changed): a bridge that is not a bridge device; a malformed or multicast MAC; a MAC already in use on any host interface or in any guest's saved or running definition. With preview, runs every check, prints the command and changes nothing. Exit 0 done, 1 failed (virsh failed), 2 usage, 3 refused, 4 guest or bridge not found. Needs root.",
   "read_only": false,
   "idempotent": false,
   "arguments": {

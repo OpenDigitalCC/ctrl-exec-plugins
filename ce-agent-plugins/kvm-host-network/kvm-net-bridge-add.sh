@@ -18,8 +18,9 @@
 #
 #   auto br-<id>
 #
-# Refused (nothing changed, exit 1): an id outside 1-4094; a trunk that is
-# not an existing device, or is a bridge, a VLAN device or lo; an id that
+# Not found (nothing changed, exit 4): a trunk that is not an existing device.
+# Refused (nothing changed, exit 3): an id outside 1-4094; a trunk that is
+# a bridge, a VLAN device or lo; an id that
 # already has a file in interfaces.d, an `iface br-<id>` or `iface vlan<id>`
 # in any ifupdown file, a device br-<id> or vlan<id>. Only the new names
 # br-<id> and vlan<id> are created: the LAN bridge, the physical NICs'
@@ -27,8 +28,8 @@
 # any device it half-created are removed again.
 # --preview runs every check, prints the file and the command, changes nothing.
 #
-# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage.
-# (Nothing here exits 4: a trunk that does not exist is a refused value.)
+# Needs root. Exit: 0 done (or previewed), 1 failed (ifup failed), 2 usage,
+# 3 refused, 4 the trunk NIC is not found.
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-bridge-add
@@ -54,7 +55,7 @@ file="$KN_IFDIR/$id"
 hostfile="$KN_HOST_IFDIR/$id"
 
 kn_load_links
-kn_link_exists "$trunk" || kn_refuse "trunk NIC $trunk does not exist"
+kn_link_exists "$trunk" || kn_notfound "trunk NIC $trunk does not exist"
 [[ $trunk != lo ]] || kn_refuse "trunk NIC lo is not a network card"
 [[ ${L_KIND[$trunk]} != bridge ]] || kn_refuse "trunk $trunk is a bridge, not a NIC"
 [[ ${L_KIND[$trunk]} != vlan ]] || kn_refuse "trunk $trunk is a VLAN device, not a NIC"

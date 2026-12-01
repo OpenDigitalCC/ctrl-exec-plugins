@@ -244,7 +244,7 @@ snapshot() { (cd "$R" && find . -type f | sort | xargs sha256sum) ; cat "$D/link
 # run SCRIPT ARGS...: OUT (stdout+stderr), RC
 run() { local s="$1"; shift; OUT="$(bash "$DIR/$s.sh" "$@" 2>&1)"; RC=$?; }
 mutated() { grep -Eq '^(ifup|ifdown) |^virsh .*(attach|detach)-interface|^ip link (add|del|set)' "$STUB_LOG"; }
-# refused ARGS...: the script must exit 1, name WHY, and change nothing
+# refused ARGS...: the script must exit 3, name WHY, and change nothing
 refused() { # label script why args...
     local label="$1" s="$2" why="$3"; shift 3
     local before after
@@ -252,7 +252,7 @@ refused() { # label script why args...
     : > "$STUB_LOG"
     run "$s" "$@"
     after="$(snapshot)"
-    expect_eq "$label: exit 1" 1 "$RC"
+    expect_eq "$label: exit 3" 3 "$RC"
     expect_has "$label: says why" "$OUT" "$why"
     if [ "$before" = "$after" ] && ! mutated; then pass "$label: nothing changed"; else fail "$label: nothing changed" "state or log changed"; fi
 }
@@ -400,7 +400,7 @@ expect_eq "ifup br-201 was run once" 1 "$(grep -c '^ifup br-201$' "$STUB_LOG")"
 expect_eq "no stray temp file left" 0 "$(find "$R/etc/network/interfaces.d" -name '.*' | wc -l)"
 expect_eq "the LAN interfaces file is untouched" "$lan_before" "$(sha256sum "$R/etc/network/interfaces")"
 run kvm-net-bridge-add 201 eno1
-expect_eq "second add of the same id is refused" 1 "$RC"
+expect_eq "second add of the same id is refused" 3 "$RC"
 expect_has "second add names the file" "$OUT" "/etc/network/interfaces.d/201 already exists"
 
 reset_host
@@ -414,7 +414,7 @@ printf 'iface br-150 inet manual\n' > "$R/etc/network/interfaces.d/other"
 refused "id defined in a differently named ifupdown file" kvm-net-bridge-add "already defines br-150" 150 eno1
 printf 'iface vlan160 inet manual\n' >> "$R/etc/network/interfaces"
 refused "vlan device defined in /etc/network/interfaces" kvm-net-bridge-add "already defines vlan160" 160 eno1
-refused "trunk does not exist" kvm-net-bridge-add "trunk NIC nosuch0 does not exist" 201 nosuch0
+notfound "trunk does not exist" kvm-net-bridge-add "trunk NIC nosuch0 does not exist" 201 nosuch0
 refused "trunk is the LAN bridge" kvm-net-bridge-add "is a bridge, not a NIC" 201 br0
 refused "trunk is a VLAN device" kvm-net-bridge-add "is a VLAN device" 201 vlan80
 refused "trunk is lo" kvm-net-bridge-add "lo is not a network card" 201 lo
@@ -426,7 +426,7 @@ refused "trunk name with a shell character" kvm-net-bridge-add "not a valid inte
 refused "trunk name too long" kvm-net-bridge-add "not a valid interface name" 201 aaaaaaaaaaaaaaaa
 refused "preview of a refused id still refuses" kvm-net-bridge-add "already exists" --preview 80 eno1
 run kvm-net-bridge-add --preview 4094 eth0
-expect_eq "preview with a missing trunk is refused" 1 "$RC"
+expect_eq "preview with a missing trunk is not found (exit 4)" 4 "$RC"
 
 # ifup failure: the file and the half-made devices go again
 reset_host
@@ -461,7 +461,7 @@ expect_has "shut-off guest gets --config only" "$(cat "$STUB_LOG")" "--mac 52:54
 expect_lacks "shut-off guest gets no --live" "$(cat "$STUB_LOG")" "--live"
 expect_has "attach says saved definition only" "$OUT" "saved definition only (guest is shut off)"
 run kvm-net-nic-attach router-01 br-120 52:54:00:00:12:01
-expect_eq "attaching the same MAC again is refused" 1 "$RC"
+expect_eq "attaching the same MAC again is refused" 3 "$RC"
 
 reset_host
 refused "MAC of a host interface" kvm-net-nic-attach "already in use on the host (interface eno1)" router-01 br-120 52:54:00:10:00:01
@@ -472,7 +472,7 @@ refused "MAC in the same guest's saved definition" kvm-net-nic-attach "already i
 # a MAC only in a running guest's live definition
 echo ' vnet7       bridge   br-80    virtio   52:54:00:00:77:01' >> "$D/virsh/live.router-01"
 refused "MAC only in a running definition" kvm-net-nic-attach "already in use by guest router-01 (live definition)" app-01 br-120 52:54:00:00:77:01
-refused "bridge does not exist" kvm-net-nic-attach "bridge br-999 does not exist" router-01 br-999 52:54:00:00:12:09
+notfound "bridge does not exist" kvm-net-nic-attach "bridge br-999 does not exist" router-01 br-999 52:54:00:00:12:09
 refused "bridge is not a bridge" kvm-net-nic-attach "eno1 is not a bridge" router-01 eno1 52:54:00:00:12:09
 notfound "guest does not exist" kvm-net-nic-attach "guest nosuch-01 does not exist" nosuch-01 br-120 52:54:00:00:12:09
 refused "MAC malformed" kvm-net-nic-attach "is not a MAC address" router-01 br-120 52:54:00:00:12
@@ -513,7 +513,7 @@ expect_lacks "live-only NIC: not --config" "$(cat "$STUB_LOG")" "--mac 52:54:00:
 reset_host
 touch "$D/virsh.pending"
 run kvm-net-nic-detach router-01 52:54:00:00:80:01
-expect_eq "unacknowledged unplug exits 3" 3 "$RC"
+expect_eq "unacknowledged unplug exits 5" 5 "$RC"
 expect_has "pending: says the unplug is pending" "$OUT" "pending"
 expect_has "pending: says the guest did not acknowledge" "$OUT" "the guest did not acknowledge"
 expect_has "pending: says the config was removed" "$OUT" "saved definition no longer has it"
@@ -521,7 +521,7 @@ expect_lacks "pending: not reported as removed" "$OUT" "removed ("
 expect_lacks "pending: the saved definition lost the NIC" "$(cat "$D/virsh/cfg.router-01")" "52:54:00:00:80:01"
 expect_has "pending: the live NIC is still there" "$(cat "$D/virsh/live.router-01")" "52:54:00:00:80:01"
 run kvm-net-nic-detach router-01 52:54:00:00:80:01
-expect_eq "second detach of the pending NIC exits 3 again, not 0" 3 "$RC"
+expect_eq "second detach of the pending NIC exits 5 again, not 0" 5 "$RC"
 # a shut-off guest has no live NIC: config only still exits 0 with the flag file present
 run kvm-net-nic-detach app-01 52:54:00:00:90:01
 expect_eq "shut-off guest detach is unaffected" 0 "$RC"
@@ -643,7 +643,7 @@ heading "Add, attach, refuse, detach, remove"
 reset_host
 run kvm-net-bridge-add 201 eno1;                                     expect_eq "e2e: add br-201" 0 "$RC"
 run kvm-net-nic-attach router-01 br-201 52:54:00:00:02:01;           expect_eq "e2e: attach a NIC" 0 "$RC"
-run kvm-net-bridge-remove 201;                                       expect_eq "e2e: remove refused while the NIC is there" 1 "$RC"
+run kvm-net-bridge-remove 201;                                       expect_eq "e2e: remove refused while the NIC is there" 3 "$RC"
 expect_has "e2e: names the guest" "$OUT" "guest router-01"
 [ -f "$R/etc/network/interfaces.d/201" ] && pass "e2e: file still there" || fail "e2e: file still there"
 run kvm-net-nic-detach router-01 52:54:00:00:02:01;                  expect_eq "e2e: detach the NIC" 0 "$RC"

@@ -8,7 +8,7 @@
 # /etc/network/interfaces.d/<id>.
 #
 # Not found (nothing changed, exit 4): no file for the id.
-# Refused (nothing changed, exit 1): an id outside 1-4094;
+# Refused (nothing changed, exit 3): an id outside 1-4094;
 # a file that is not exactly the pattern kvm-net-bridge-add writes (any other
 # line, any other stanza, an address); a bridge that has a guest NIC on it in
 # a saved definition or on a running guest (also through a libvirt network
@@ -18,8 +18,8 @@
 # bridge, the physical NICs and anything hand-written are never touched.
 # --preview runs every check and prints what it would do.
 #
-# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage,
-# 4 no file for the id.
+# Needs root. Exit: 0 done (or previewed), 1 failed (ifdown failed), 2 usage,
+# 3 refused, 4 no file for the id.
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-bridge-remove

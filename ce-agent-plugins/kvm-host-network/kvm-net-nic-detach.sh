@@ -13,20 +13,20 @@
 #
 # Not found (nothing changed, exit 4): a guest libvirt does not know; a MAC
 # the guest has no NIC for (in neither the saved definition nor the running
-# guest). Refused (nothing changed, exit 1): a MAC that is malformed.
+# guest). Refused (nothing changed, exit 3): a MAC that is malformed.
 # --preview runs every check and prints the command.
 #
 # After the detach the live and saved tables are read again. A hot-unplug the
 # guest does not acknowledge (no OS, no ACPI/PCIe handler) leaves the NIC in
 # the running guest although virsh returned 0; the saved definition is then
-# already without it. That is reported as pending, not as done, and exits 3.
+# already without it. That is reported as pending, not as done, and exits 5.
 # The wait for the guest is KVM_NET_DETACH_WAIT seconds (default 3, test-only
 # override). Running the same detach again finds the NIC in the running guest
 # and asks the guest again.
 #
-# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage,
+# Needs root. Exit: 0 done (or previewed), 1 failed, 2 usage, 3 refused,
 # 4 the guest or the NIC is not found,
-# 3 the NIC is gone from the saved definition but the running guest has not
+# 5 (this script only) the NIC is gone from the saved definition but the running guest has not
 # released it (the unplug is pending).
 set -euo pipefail
 exec 0< /dev/null
