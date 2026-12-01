@@ -257,6 +257,20 @@ refused() { # label script why args...
     if [ "$before" = "$after" ] && ! mutated; then pass "$label: nothing changed"; else fail "$label: nothing changed" "state or log changed"; fi
 }
 
+# notfound LABEL SCRIPT WHY ARGS...: exit 4 (not found), names WHY, changes nothing
+notfound() {
+    local label="$1" s="$2" why="$3"; shift 3
+    local before after
+    before="$(snapshot)"
+    : > "$STUB_LOG"
+    run "$s" "$@"
+    after="$(snapshot)"
+    expect_eq "$label: exit 4" 4 "$RC"
+    expect_has "$label: says not found" "$OUT" "not found: "
+    expect_has "$label: says why" "$OUT" "$why"
+    if [ "$before" = "$after" ] && ! mutated; then pass "$label: nothing changed"; else fail "$label: nothing changed" "state or log changed"; fi
+}
+
 # --- static ------------------------------------------------------------------
 heading "Static checks"
 for s in $SCRIPTS; do
@@ -283,7 +297,9 @@ for s in $SCRIPTS; do
     expect_has "$s: no arguments prints usage" "$OUT" "usage:"
 done
 run kvm-net-show list;            expect_eq "show: unknown subcommand exits 2" 2 "$RC"
-run kvm-net-show show --json;     expect_eq "show: unknown flag exits 2" 2 "$RC"
+run kvm-net-show show --bogus;    expect_eq "show: unknown flag exits 2" 2 "$RC"
+run kvm-net-show show --json --text; expect_eq "show: --json with --text exits 2" 2 "$RC"
+run kvm-net-show show --json extra;  expect_eq "show: extra argument exits 2" 2 "$RC"
 run kvm-net-bridge-add 80;        expect_eq "bridge-add: one argument exits 2" 2 "$RC"
 run kvm-net-bridge-add --preview; expect_eq "bridge-add: only the flag exits 2" 2 "$RC"
 run kvm-net-nic-attach a b;       expect_eq "nic-attach: two arguments exits 2" 2 "$RC"
@@ -295,7 +311,15 @@ heading "kvm-net-show"
 reset_host
 before="$(snapshot)"
 run kvm-net-show show
-expect_eq "show exits 0" 0 "$RC"
+expect_eq "show (default) exits 0" 0 "$RC"
+DEFAULT_OUT="$OUT"
+case "$DEFAULT_OUT" in
+    '{'*) fail "show prints text by default" "output starts with {" ;;
+    *) pass "show prints text by default" ;;
+esac
+expect_has "default output is the text listing" "$DEFAULT_OUT" "host: host-01"
+run kvm-net-show show --json
+expect_eq "show --json exits 0" 0 "$RC"
 J="$OUT"
 if command -v python3 > /dev/null 2>&1; then
     printf '%s' "$J" > "$T/show.json"
@@ -327,6 +351,7 @@ expect_has "redacted line keeps the option name" "$J" "wpa-psk <redacted>"
 expect_has "other lines are kept" "$J" "address 192.0.2.10/24"
 run kvm-net-show show --text
 expect_eq "show --text exits 0" 0 "$RC"
+expect_eq "show --text is the same as the default" "$DEFAULT_OUT" "$OUT"
 expect_has "text names the bridge members" "$OUT" "br-80  members=vnet1 vlan80"
 expect_has "text: route without via" "$OUT" "  192.0.2.0/24 dev br0 src 192.0.2.10 proto kernel"
 expect_has "text: bench route without via" "$OUT" "  192.168.250.0/24 dev enp1s0 src 192.168.250.20 proto kernel"
@@ -344,7 +369,7 @@ if command -v virsh > /dev/null 2>&1 && [ "$(command -v virsh)" != "$B/virsh" ];
     skip "show without libvirt (a real virsh is installed)"
 else
     mv "$B/virsh" "$B/virsh.off"
-    run kvm-net-show show
+    run kvm-net-show show --json
     mv "$B/virsh.off" "$B/virsh"
     expect_eq "show without virsh exits 0" 0 "$RC"
     expect_has "libvirt absent is reported" "$OUT" '"libvirt":"absent","guests":[]'
@@ -449,7 +474,7 @@ echo ' vnet7       bridge   br-80    virtio   52:54:00:00:77:01' >> "$D/virsh/li
 refused "MAC only in a running definition" kvm-net-nic-attach "already in use by guest router-01 (live definition)" app-01 br-120 52:54:00:00:77:01
 refused "bridge does not exist" kvm-net-nic-attach "bridge br-999 does not exist" router-01 br-999 52:54:00:00:12:09
 refused "bridge is not a bridge" kvm-net-nic-attach "eno1 is not a bridge" router-01 eno1 52:54:00:00:12:09
-refused "guest does not exist" kvm-net-nic-attach "guest nosuch-01 does not exist" nosuch-01 br-120 52:54:00:00:12:09
+notfound "guest does not exist" kvm-net-nic-attach "guest nosuch-01 does not exist" nosuch-01 br-120 52:54:00:00:12:09
 refused "MAC malformed" kvm-net-nic-attach "is not a MAC address" router-01 br-120 52:54:00:00:12
 refused "MAC multicast" kvm-net-nic-attach "multicast" router-01 br-120 53:54:00:00:12:09
 refused "guest name with a shell character" kvm-net-nic-attach "not a valid guest name" 'router-01;id' br-120 52:54:00:00:12:09
@@ -500,11 +525,11 @@ expect_eq "second detach of the pending NIC exits 3 again, not 0" 3 "$RC"
 # a shut-off guest has no live NIC: config only still exits 0 with the flag file present
 run kvm-net-nic-detach app-01 52:54:00:00:90:01
 expect_eq "shut-off guest detach is unaffected" 0 "$RC"
-refused "MAC in neither table (after a pending unplug)" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:12:09" router-01 52:54:00:00:12:09
+notfound "MAC in neither table (after a pending unplug)" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:12:09" router-01 52:54:00:00:12:09
 reset_host
-refused "guest has no such NIC" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:12:09" router-01 52:54:00:00:12:09
-refused "other guest's MAC" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:90:01" router-01 52:54:00:00:90:01
-refused "guest does not exist" kvm-net-nic-detach "guest nosuch-01 does not exist" nosuch-01 52:54:00:00:80:01
+notfound "guest has no such NIC" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:12:09" router-01 52:54:00:00:12:09
+notfound "other guest's MAC" kvm-net-nic-detach "has no NIC with MAC 52:54:00:00:90:01" router-01 52:54:00:00:90:01
+notfound "guest does not exist" kvm-net-nic-detach "guest nosuch-01 does not exist" nosuch-01 52:54:00:00:80:01
 refused "MAC malformed" kvm-net-nic-detach "is not a MAC address" router-01 nonsense
 
 # --- bridge-remove ----------------------------------------------------------
@@ -515,7 +540,7 @@ refused "guest NIC only in a saved definition" kvm-net-bridge-remove "guest app-
 refused "guest NIC through a libvirt network" kvm-net-bridge-remove "libvirt network net-100" 100
 refused "member other than the vlan device" kvm-net-bridge-remove "has a member other than vlan110: tapx" 110
 refused "hand-written file with an address" kvm-net-bridge-remove "is not in this plugin's pattern (line: iface br-130 inet static)" 130
-refused "id without a file" kvm-net-bridge-remove "does not exist: br-300 was not made by" 300
+notfound "id without a file" kvm-net-bridge-remove "does not exist: br-300 was not made by" 300
 refused "id outside the range" kvm-net-bridge-remove "VLAN id must be" 4095
 refused "id that is the LAN bridge's name" kvm-net-bridge-remove "VLAN id must be" br0
 echo 'iface vlan130 inet static' >> "$R/etc/network/interfaces.d/120"
@@ -563,7 +588,7 @@ expect_eq "ifdown br-120 was run" 1 "$(grep -c '^ifdown br-120$' "$STUB_LOG")"
 expect_lacks "the devices are gone" "$(cat "$D/links")" "br-120"
 [ -f "$R/etc/network/interfaces.d/80" ] && [ -f "$R/etc/network/interfaces" ] && pass "other files are untouched" || fail "other files are untouched"
 run kvm-net-bridge-remove 120
-expect_eq "removing again is refused" 1 "$RC"
+expect_eq "removing again is not found (exit 4)" 4 "$RC"
 # ifdown failure keeps the file
 reset_host
 touch "$D/ifdown.fail"
@@ -578,6 +603,40 @@ grep -Ev '^(9|8)120: ' "$D/links" > "$D/links.new"; mv "$D/links.new" "$D/links"
 run kvm-net-bridge-remove 120
 expect_eq "bridge not up: remove exits 0" 0 "$RC"
 expect_eq "bridge not up: no ifdown" 0 "$(grep -c '^ifdown' "$STUB_LOG")"
+
+# --- plain-token arguments -------------------------------------------------
+heading "Plain-token arguments"
+reset_host
+for bad in 'a b' 'a/b' 'a;b' 'a$b' 'a`b' 'a*b' "a'b" 'a"b' 'a|b' 'a\\b' 'a(b'; do
+    refused "guest with '$bad'" kvm-net-nic-attach "not a valid guest name" "$bad" br-120 52:54:00:00:12:09
+    refused "bridge with '$bad'" kvm-net-nic-attach "not a valid interface name" router-01 "$bad" 52:54:00:00:12:09
+    refused "trunk with '$bad'" kvm-net-bridge-add "not a valid interface name" 205 "$bad"
+    refused "detach guest with '$bad'" kvm-net-nic-detach "not a valid guest name" "$bad" 52:54:00:00:80:01
+    refused "mac with '$bad'" kvm-net-nic-detach "is not a MAC address" router-01 "52:54:00:00:80:$bad"
+    refused "id with '$bad'" kvm-net-bridge-remove "VLAN id must be" "$bad"
+done
+if command -v python3 > /dev/null 2>&1; then
+    # every sidecar pattern admits only the plain-token characters
+    out="$(python3 -I - "$DIR" <<'PY'
+import glob, json, re, sys
+allowed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.,:=@+-")
+errs = []
+for f in glob.glob(sys.argv[1] + "/*.schema.json"):
+    props = json.load(open(f))["arguments"].get("properties", {})
+    for name, d in props.items():
+        pat = d.get("pattern")
+        if not pat:
+            if d.get("type") == "string": errs.append("%s: %s has no pattern" % (f, name))
+            continue
+        pe = pat[:-1] + r"\Z" if pat.endswith("$") else pat  # ECMA $ does not match before a newline
+        for ch in "/ ;$`*'\"|\\(&<>\n\t":
+            if re.search(pe, "a" + ch + "b") or re.search(pe, "a1" + ch):
+                errs.append("%s: %s admits %r" % (f, name, ch))
+print("; ".join(errs) if errs else "ok")
+PY
+)"
+    expect_eq "sidecar patterns admit plain tokens only" ok "$out"
+fi
 
 # --- end to end -------------------------------------------------------------
 heading "Add, attach, refuse, detach, remove"
@@ -639,6 +698,8 @@ PY
     expect_eq "argv order of bridge-remove (preview, vlan_id) is accepted" 0 "$RC"
     run kvm-net-show show --text
     expect_eq "argv order of show (show, text) is accepted" 0 "$RC"
+    run kvm-net-show show --json
+    expect_eq "argv order of show (show, json) is accepted" 0 "$RC"
 else
     skip "schema checks (python3 not installed)"
 fi
@@ -670,7 +731,7 @@ if [ -f "$DIR/install.sh" ]; then
     expect_eq "agent.conf is never edited" "$(cat "$T/agent.conf.orig")" "$(cat "$I/etc/ctrl-exec-agent/agent.conf")"
     # an installed copy runs (library found next to it)
     OUT2="$(KVM_NET_ROOT="$R" bash "$I/opt/ctrl-exec-scripts/kvm-net-show.sh" show 2>&1)"
-    expect_has "an installed script finds its library" "$OUT2" '"host":"host-01"'
+    expect_has "an installed script finds its library" "$OUT2" 'host: host-01'
     inst
     expect_eq "second install exits 0" 0 "$RC"
     expect_has "second install changes nothing" "$OUT" "done: 0 changed"

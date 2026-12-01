@@ -2,9 +2,11 @@
 # shellcheck disable=SC2034  # KN_ME/KN_USAGE/L_* are read by the sourced library and its callers
 # kvm-net-show - the network of a Debian KVM host, read only.
 #
-#   kvm-net-show.sh show [--text]
+#   kvm-net-show.sh show [--json]
 #
-# Reports, as JSON (default) or text:
+# Prints a readable text listing by default and JSON with --json (--text is
+# accepted and does nothing: text is the default; the default was JSON before
+# 0.3.15). Reports:
 #   interfaces  name, state, MAC, kind (bridge, vlan or plain), master bridge,
 #               VLAN id and parent, addresses          (ip -o -d link, addr)
 #   bridges     name and members                       (derived from master)
@@ -26,16 +28,21 @@
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-show
-KN_USAGE="kvm-net-show.sh show [--text]"
+KN_USAGE="kvm-net-show.sh show [--json]"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=kvm-net-lib/kvm-net-lib.sh
 . "$HERE/kvm-net-lib/kvm-net-lib.sh"
 
 [[ ${1:-} == show ]] || kn_usage
-text=0
+text=1
 case "$#" in
     1) ;;
-    2) [[ $2 == --text ]] || kn_usage; text=1 ;;
+    2)
+        case "$2" in
+            --json) text=0 ;;
+            --text) text=1 ;;
+            *) kn_usage ;;
+        esac ;;
     *) kn_usage ;;
 esac
 

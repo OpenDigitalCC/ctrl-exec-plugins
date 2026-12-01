@@ -28,6 +28,7 @@
 # --preview runs every check, prints the file and the command, changes nothing.
 #
 # Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage.
+# (Nothing here exits 4: a trunk that does not exist is a refused value.)
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-bridge-add

@@ -17,7 +17,7 @@ host off or break a guest.
 
 | Script | What it does | Changes the host |
 |---|---|---|
-| `kvm-net-show` | interfaces and addresses, bridges and members, VLAN devices and parents, routes, the ifupdown files (credentials left out), libvirt guests and their NICs, as JSON or text | no |
+| `kvm-net-show` | interfaces and addresses, bridges and members, VLAN devices and parents, routes, the ifupdown files (credentials left out), libvirt guests and their NICs, as JSON (`--json`) or, by default, text | no |
 | `kvm-net-bridge-add` | writes `/etc/network/interfaces.d/<id>` for `br-<id>` on `vlan<id>` on a trunk NIC and runs `ifup br-<id>` | yes |
 | `kvm-net-bridge-remove` | `ifdown br-<id>` and deletes `/etc/network/interfaces.d/<id>`, only for a bridge this plugin's pattern made and only when no guest NIC is on it | yes |
 | `kvm-net-nic-attach` | adds a virtio NIC on a bridge to a guest, running and saved definition | yes |
@@ -170,13 +170,37 @@ and the MCP bridge.
 
 ## Subcommands
 
-Every script exits 0 when done (or previewed), 1 when it refused or the tool it
-ran failed, 2 on a usage error; `kvm-net-nic-detach` also has exit 3 (below). A refusal prints `<script>: refused: <why>` on
-stderr and changes nothing. The write scripts take `--preview` first: every
-check runs, the file or command is printed, nothing changes.
+> **Default output changed (0.3.15).** `kvm-net-show.sh show` used to print JSON
+> and needed `--text` for a readable listing. It now prints the readable
+> listing by default and JSON only with `--json`. `--text` is still accepted and
+> does nothing. A caller that parsed the JSON must add `--json`. The four write
+> scripts print plain lines (one result line last) and have no JSON output, as
+> before.
 
-`kvm-net-show.sh show [--text]`
-: Changes nothing. JSON `{host, interfaces, bridges, vlans, routes, ifupdown,
+Every script exits 0 when done (or previewed), 1 when it refused or the tool it
+ran failed, 2 on a usage error, 4 when what the call names is not found (an
+unknown guest, a guest with no NIC with that MAC, no `interfaces.d` file for
+the id; before 0.3.15 these were exit 1). `kvm-net-nic-detach` also has exit 3,
+the unplug is pending (below). A refusal prints `<script>: refused: <why>` on
+stderr, a not-found `<script>: not found: <what>`; both change nothing. The
+write scripts take `--preview` first: every check runs, the file or command is
+printed, nothing changes.
+
+| Script | 0 | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- | --- |
+| `kvm-net-show` | read | a tool failed | usage | - | - |
+| `kvm-net-bridge-add` | done, previewed | refused, failed | usage | - | - |
+| `kvm-net-bridge-remove` | done, previewed | refused, failed | usage | - | no file for the id |
+| `kvm-net-nic-attach` | done, previewed | refused, failed | usage | - | unknown guest |
+| `kvm-net-nic-detach` | done, previewed | refused, failed | usage | unplug pending | unknown guest, no NIC with that MAC |
+
+Every argument is a plain token: letters, digits and `_ . : -` only (a VLAN id
+is digits, a name starts with a letter or digit, a MAC is colon-separated
+hex). No argument takes a path, a quoted string or a `/`; anything else is
+refused with exit 1 before anything is read or changed.
+
+`kvm-net-show.sh show [--json]`
+: Changes nothing. Prints a readable text listing; with `--json` it prints JSON `{host, interfaces, bridges, vlans, routes, ifupdown,
   libvirt, guests}`: each interface has `name`, `state`, `mac`, `kind`
   (`bridge`, `vlan` or empty), `master`, `vlan_id` and `parent` for a VLAN
   device, and `addresses`; each bridge its `members`; each route `dst`, `via`,
@@ -188,8 +212,8 @@ check runs, the file or command is printed, nothing changes.
   ifupdown files the value of every option whose name contains `ssid`, `psk`,
   `pass`, `secret`, `key`, `wep`, `token` or `eap` (`wpa-psk`, `wpa-ssid`,
   `wireless-key`, ...) is replaced by `<redacted>` and the option is named in
-  `redacted` (text: `values left out: ...`). `--text` gives a readable
-  listing. Without libvirt, `libvirt` is `absent` and `guests` empty.
+  `redacted` (text: `values left out: ...`). `--text` is accepted and does
+  nothing (text is the default). Without libvirt, `libvirt` is `absent` and `guests` empty.
 
 `kvm-net-bridge-add.sh [--preview] <vlan-id> <trunk-nic>`
 : Writes `/etc/network/interfaces.d/<id>` (the pattern above, mode 644,
@@ -229,9 +253,9 @@ check runs, the file or command is printed, nothing changes.
 : Finds the NIC of the guest with that MAC and runs `virsh -c qemu:///system
   detach-interface --domain <guest> --type <its type> --mac <mac>` with
   `--live` when the running guest has it and `--config` when the saved
-  definition has it. Refused (exit 1): a malformed MAC; a guest libvirt does not
-  list; a guest with no NIC with that MAC in the saved definition or the
-  running guest. `virsh` returns 0 once it has asked the running guest to
+  definition has it. Refused (exit 1): a malformed MAC. Not found (exit 4): a
+  guest libvirt does not list; a guest with no NIC with that MAC in the saved
+  definition or the running guest. `virsh` returns 0 once it has asked the running guest to
   release the device, not when the guest has, so the script reads the live and
   saved tables again (waiting up to 3 seconds for the guest). If the NIC is
   gone from both: exit 0, `removed`. If the running guest still has it (a guest
@@ -249,7 +273,7 @@ Read the host, then add VLAN 201 and put the router's second NIC on it:
 
 ```sh
 ced run host-01 kvm-net-show -- show
-ced run host-01 kvm-net-show -- show --text
+ced run host-01 kvm-net-show -- show --json
 ced run host-01 kvm-net-bridge-add -- --preview 201 eno1
 ced run host-01 kvm-net-bridge-add -- 201 eno1
 ced run host-01 kvm-net-nic-attach -- --preview router-01 br-201 52:54:00:00:02:01

@@ -7,7 +7,8 @@
 # Runs `ifdown br-<id>` (the file's post-down deletes vlan<id>) and deletes
 # /etc/network/interfaces.d/<id>.
 #
-# Refused (nothing changed, exit 1): an id outside 1-4094; no file for the id;
+# Not found (nothing changed, exit 4): no file for the id.
+# Refused (nothing changed, exit 1): an id outside 1-4094;
 # a file that is not exactly the pattern kvm-net-bridge-add writes (any other
 # line, any other stanza, an address); a bridge that has a guest NIC on it in
 # a saved definition or on a running guest (also through a libvirt network
@@ -17,7 +18,8 @@
 # bridge, the physical NICs and anything hand-written are never touched.
 # --preview runs every check and prints what it would do.
 #
-# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage.
+# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage,
+# 4 no file for the id.
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-bridge-remove
@@ -40,7 +42,7 @@ vl="vlan$id"
 file="$KN_IFDIR/$id"
 hostfile="$KN_HOST_IFDIR/$id"
 
-[[ -f $file && ! -L $file ]] || kn_refuse "$hostfile does not exist: $br was not made by kvm-net-bridge-add"
+[[ -f $file && ! -L $file ]] || kn_notfound "$hostfile does not exist: $br was not made by kvm-net-bridge-add"
 
 # the file must be exactly our pattern (the trunk NIC is the only free part)
 nic='[A-Za-z0-9][A-Za-z0-9._-]{0,14}'

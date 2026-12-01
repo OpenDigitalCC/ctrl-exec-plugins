@@ -11,9 +11,9 @@
 # with --live when the running guest has it and --config when the saved
 # definition has it (normally both).
 #
-# Refused (nothing changed, exit 1): a guest libvirt does not know; a MAC that
-# is malformed or that the guest has no NIC for (in neither the saved
-# definition nor the running guest).
+# Not found (nothing changed, exit 4): a guest libvirt does not know; a MAC
+# the guest has no NIC for (in neither the saved definition nor the running
+# guest). Refused (nothing changed, exit 1): a MAC that is malformed.
 # --preview runs every check and prints the command.
 #
 # After the detach the live and saved tables are read again. A hot-unplug the
@@ -25,6 +25,7 @@
 # and asks the guest again.
 #
 # Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage,
+# 4 the guest or the NIC is not found,
 # 3 the NIC is gone from the saved definition but the running guest has not
 # released it (the unplug is pending).
 set -euo pipefail
@@ -66,9 +67,9 @@ find_nic() {
 }
 
 kn_load_guests
-kn_guest_exists "$guest" || kn_refuse "guest $guest does not exist"
+kn_guest_exists "$guest" || kn_notfound "guest $guest does not exist"
 find_nic
-(( in_config || in_live )) || kn_refuse "guest $guest has no NIC with MAC $mac"
+(( in_config || in_live )) || kn_notfound "guest $guest has no NIC with MAC $mac"
 [[ $type =~ ^[a-z]+$ ]] || kn_fail "unexpected NIC type '$type'"
 
 flags=()

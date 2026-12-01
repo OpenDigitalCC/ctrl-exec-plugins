@@ -10,13 +10,15 @@
 # so the NIC is in the running guest and in its saved definition. A guest that
 # is shut off gets --config only (the report says so).
 #
-# Refused (nothing changed, exit 1): a guest libvirt does not know; a bridge
+# Not found (nothing changed, exit 4): a guest libvirt does not know.
+# Refused (nothing changed, exit 1): a bridge
 # that is not an existing bridge device on the host; a MAC that is malformed,
 # multicast, or already in use on the host - on any host interface, or in any
 # guest's saved definition or running definition (that guest included).
 # --preview runs every check and prints the command.
 #
-# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage.
+# Needs root. Exit: 0 done (or previewed), 1 refused or failed, 2 usage,
+# 4 the guest is not found. Arguments are plain tokens (letters, digits, _ . : -).
 set -euo pipefail
 exec 0< /dev/null
 KN_ME=kvm-net-nic-attach
@@ -46,7 +48,7 @@ for n in "${L_NAMES[@]}"; do
 done
 
 kn_load_guests
-kn_guest_exists "$guest" || kn_refuse "guest $guest does not exist"
+kn_guest_exists "$guest" || kn_notfound "guest $guest does not exist"
 for row in "${NICS[@]:-}"; do
     [[ -n $row ]] || continue
     IFS=$'\t' read -r -a f <<< "$row"

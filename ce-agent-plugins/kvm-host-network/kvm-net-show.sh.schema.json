@@ -1,16 +1,20 @@
 {
   "version": "1",
-  "description": "Read the network of this Debian KVM host, changing nothing: {host, interfaces:[{name, state, mac, kind (bridge, vlan or empty), master, vlan_id, parent, addresses}], bridges:[{name, members}], vlans:[{name, vlan_id, parent}], routes:[{dst, via, dev, src, metric, proto}], ifupdown:[{file, content, redacted}] (/etc/network/interfaces and each interfaces.d file; the value of every credential-like option such as wpa-psk or wpa-ssid is replaced by <redacted> and the option is named in 'redacted'), libvirt (ok or absent), guests:[{name, state, nics:[{mac, model, type, source, in_config, live, device}]}]}. With text, a readable listing instead. Exit 0 ok, 1 a tool failed, 2 usage. Needs root.",
+  "description": "Read the network of this Debian KVM host, changing nothing. With json: {host, interfaces:[{name, state, mac, kind (bridge, vlan or empty), master, vlan_id, parent, addresses}], bridges:[{name, members}], vlans:[{name, vlan_id, parent}], routes:[{dst, via, dev, src, metric, proto}], ifupdown:[{file, content, redacted}] (/etc/network/interfaces and each interfaces.d file; the value of every credential-like option such as wpa-psk or wpa-ssid is replaced by <redacted> and the option is named in 'redacted'), libvirt (ok or absent), guests:[{name, state, nics:[{mac, model, type, source, in_config, live, device}]}]}. Without json the same facts are printed as a readable text listing (the default; text is accepted as a no-op alias). Exit 0 ok, 1 a tool failed, 2 usage. Needs root.",
   "read_only": true,
   "idempotent": true,
   "arguments": {
     "type": "object",
     "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "Print JSON instead of the default text listing."
+      },
       "text": {
         "type": "boolean",
-        "description": "A readable listing instead of JSON."
+        "description": "Accepted and does nothing: text is the default."
       }
     }
   },
-  "argv": [ "show", { "arg": "text", "flag": "--text" } ]
+  "argv": [ "show", { "arg": "json", "flag": "--json" }, { "arg": "text", "flag": "--text" } ]
 }
