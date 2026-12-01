@@ -10,7 +10,7 @@ PKG="$1"
 FMT="$2"
 SHARE=/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt
 SD=/opt/ctrl-exec-scripts
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages"
 
 pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1${2:+ ($2)}"; }
@@ -47,7 +47,9 @@ for s in $SCRIPTS; do
     [ -x "$SHARE/$s.sh" ] && pass "package has $s.sh, executable" || fail "package has $s.sh, executable"
     [ -f "$SHARE/$s.sh.schema.json" ] && pass "package has $s.sh.schema.json" || fail "package has $s.sh.schema.json"
 done
-[ -f "$SHARE/openwrt-network.lib" ] && [ ! -x "$SHARE/openwrt-network.lib" ] && pass "package has openwrt-network.lib, not executable" || fail "package has openwrt-network.lib, not executable"
+for l in openwrt-network.lib openwrt-read.lib; do
+    [ -f "$SHARE/$l" ] && [ ! -x "$SHARE/$l" ] && pass "package has $l, not executable" || fail "package has $l, not executable"
+done
 [ ! -e "$SHARE/test" ] && pass "package has no test/" || fail "package has no test/"
 check "files are root-owned" "root root" "$(ls -l "$SHARE/install.sh" | awk '{print $3, $4}')"
 [ ! -e "$SD" ] && pass "the package activated nothing (no $SD)" || fail "the package activated nothing (no $SD)"
@@ -66,7 +68,7 @@ has "dry-run prints the profile" "$out" "[profile openwrt]"
 check "dry-run left scripts.conf" "# allowlist" "$(cat /etc/ctrl-exec-agent/scripts.conf)"
 out="$(sh "$SHARE/install.sh" 2>&1)"
 check "install.sh exits 0" 0 "$?"
-check "eight scripts.conf entries" 8 "$(grep -c '^openwrt-.* profile=openwrt$' /etc/ctrl-exec-agent/scripts.conf)"
+check "a scripts.conf entry per script (22)" 22 "$(grep -c '^openwrt-.* profile=openwrt$' /etc/ctrl-exec-agent/scripts.conf)"
 cmp -s /tmp/ac.before /etc/ctrl-exec-agent/agent.conf && pass "agent.conf untouched" || fail "agent.conf untouched"
 has "installed scripts pass sh -n" "$out" "ok sh -n $SD/openwrt-log.sh"
 out="$(sh "$SHARE/install.sh" 2>&1)"
@@ -109,6 +111,13 @@ if [ -f "${0%/*}/container-network.sh" ]; then
     sh "${0%/*}/container-network.sh" "$SD"
 else
     fail "container-network.sh not found beside $0"
+fi
+
+# --- the read scripts under this busybox ---------------------------------------
+if [ -f "${0%/*}/container-reads.sh" ]; then
+    sh "${0%/*}/container-reads.sh" "$SD"
+else
+    fail "container-reads.sh not found beside $0"
 fi
 
 # --- remove the package -------------------------------------------------------

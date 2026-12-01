@@ -1,0 +1,43 @@
+{
+  "version": "1",
+  "description": "installed: the installed packages and versions (opkg, or apk on 25.12+). upgradable: the packages with an update, from the lists a previous opkg update left (never runs opkg update; with no lists the answer is unknown, never none). At most 3000. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 1 the package manager failed, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "installed or upgradable.",
+        "enum": [
+          "installed",
+          "upgradable"
+        ]
+      },
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    }
+  ]
+}

@@ -80,6 +80,7 @@ while read -r name image fmt; do
     cp "$pkg" "$T/in/plugin.$fmt"
     cp "$DIR/test/container-check.sh" "$T/in/check.sh"
     cp "$DIR/test/container-network.sh" "$T/in/container-network.sh"
+    cp "$DIR/test/container-reads.sh" "$T/in/container-reads.sh"
     docker run --rm --cpus 1 --memory 512m --network none \
         -v "$T/in:/in:ro" "$image" /bin/sh /in/check.sh "/in/plugin.$fmt" "$fmt" > "$T/out" 2>&1
     rc=$?

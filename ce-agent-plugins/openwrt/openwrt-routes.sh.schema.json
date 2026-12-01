@@ -1,0 +1,52 @@
+{
+  "version": "1",
+  "description": "routes: the IPv4 and IPv6 routes (ip route show table main, all or a named table), default routes marked. neighbours: the ARP and NDP table (address, device, MAC, router flag, state). At most 2000 entries. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 1 ip failed, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "routes or neighbours.",
+        "enum": [
+          "routes",
+          "neighbours"
+        ]
+      },
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "table": {
+        "type": "string",
+        "description": "routes only: main (default), all, or a table name.",
+        "pattern": "^[a-z0-9_]{1,32}$"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "table",
+      "flag": "--table"
+    }
+  ]
+}

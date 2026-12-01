@@ -1,0 +1,114 @@
+{
+  "version": "1",
+  "description": "Prove a path from the router: ping (1-10 echoes, at most 13 s), trace (traceroute, 1-30 hops, 2 s per hop) from an optional interface (a logical interface or a device), or tcp (a TCP connect to host and port within 1-15 s: connected, refused, unreachable or no answer). Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 reached, 1 not reached or failed, 2 usage, 4 no such interface. Needs root (raw sockets).",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "ping, trace or tcp.",
+        "enum": [
+          "ping",
+          "trace",
+          "tcp"
+        ]
+      },
+      "host": {
+        "type": "string",
+        "description": "An IPv4 or IPv6 address or a host name.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$",
+        "maxLength": 253
+      },
+      "port": {
+        "type": "integer",
+        "description": "tcp only (and required for it): the port.",
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "count": {
+        "type": "integer",
+        "description": "ping only: echoes to send (default 3).",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "hops": {
+        "type": "integer",
+        "description": "trace only: the most hops (default 20).",
+        "minimum": 1,
+        "maximum": 30
+      },
+      "timeout": {
+        "type": "integer",
+        "description": "tcp only: seconds to wait for the connection (default 5).",
+        "minimum": 1,
+        "maximum": 15
+      },
+      "from": {
+        "type": "string",
+        "description": "ping and trace only: the interface to send from: a logical interface (lan, wan) or a device (eth1).",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}$"
+      },
+      "family": {
+        "type": "string",
+        "description": "ping and trace only: 4 or 6.",
+        "enum": [
+          "4",
+          "6"
+        ]
+      }
+    },
+    "required": [
+      "action",
+      "host"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "host"
+    },
+    {
+      "arg": "port"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "count",
+      "flag": "--count"
+    },
+    {
+      "arg": "hops",
+      "flag": "--hops"
+    },
+    {
+      "arg": "timeout",
+      "flag": "--timeout"
+    },
+    {
+      "arg": "from",
+      "flag": "--from"
+    },
+    {
+      "arg": "family",
+      "flag": "--family"
+    }
+  ]
+}

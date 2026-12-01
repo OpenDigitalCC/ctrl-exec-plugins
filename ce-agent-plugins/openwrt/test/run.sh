@@ -4,8 +4,9 @@
 # Host-side: the four agent scripts run under the host's POSIX sh (dash where
 # /bin/sh is dash, and busybox ash too when busybox is installed) against STUB
 # ubus, uci, ip, logread and fw4 on PATH and stub init scripts under the
-# test-only OWRT_ROOT prefix (and under busybox ash, busybox awk too).
-# Covers each script's output, missing sources,
+# test-only OWRT_ROOT prefix (and under busybox ash, busybox awk too). The
+# read scripts (T-114) also against stub nft, nslookup, ping, traceroute, nc,
+# tcpdump, dmesg, wg, iwinfo and opkg. Covers each script's output, missing sources,
 # argument refusal (service names, actions, --lines bounds, --grep with
 # regular-expression characters taken literally), the schema sidecars against
 # the scripts' argv, and install.sh in a temp root. The openwrt-network-*
@@ -18,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -75,7 +76,13 @@ echo "ubus $*" >> "$STUB_LOG"
 P="$STUB_DATA/rpcd.pending"
 sid_of() { printf '%s' "$1" | sed -n 's/.*"ubus_rpc_session":"\([0-9a-f]*\)".*/\1/p'; }
 case "$1" in
-    list) [ -f "$STUB_DATA/ubus.list" ] && cat "$STUB_DATA/ubus.list"; exit 0 ;;
+    list)
+        [ -f "$STUB_DATA/ubus.list" ] || exit 4
+        case "$2" in
+            *'*'*) cat "$STUB_DATA/ubus.list" ;;
+            *) grep -qx -- "$2" "$STUB_DATA/ubus.list" || exit 4 ;;
+        esac
+        exit 0 ;;
     call) ;;
     *) exit 1 ;;
 esac
@@ -109,6 +116,8 @@ cat > "$B/ip" <<'EOF'
 #!/bin/sh
 echo "ip $*" >> "$STUB_LOG"
 [ -f "$STUB_DATA/ip.fail" ] && exit 1
+f="$STUB_DATA/ip.args.$(printf '%s' "$*" | tr ' ' '_')"
+[ -f "$f" ] && { cat "$f"; exit 0; }
 case "$*" in
     "addr show"|"-4 addr show") [ -f "$STUB_DATA/ip.addr" ] && cat "$STUB_DATA/ip.addr" ;;
     "-4 route show") [ -f "$STUB_DATA/ip.route4" ] && cat "$STUB_DATA/ip.route4" ;;
@@ -125,6 +134,70 @@ echo "logread $*" >> "$STUB_LOG"
 cat "$STUB_DATA/logread.out"
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$B/fw4"
+# the read scripts' tools: each logs its argv, answers from data/<tool>.*
+cat > "$B/nft" <<'EOF'
+#!/bin/sh
+echo "nft $*" >> "$STUB_LOG"
+[ -f "$STUB_DATA/nft.fail" ] && { echo "Operation not permitted (you must be root)" >&2; exit 1; }
+[ -f "$STUB_DATA/nft.missing" ] && { echo "Error: No such file or directory; did you mean table 'fw4' in family inet?" >&2; exit 1; }
+cat "$STUB_DATA/nft.out" 2> /dev/null
+EOF
+for t in nslookup ping traceroute; do
+    cat > "$B/$t" <<EOF
+#!/bin/sh
+echo "$t \$*" >> "\$STUB_LOG"
+cat "\$STUB_DATA/$t.out" 2> /dev/null
+exit "\$(cat "\$STUB_DATA/$t.rc" 2> /dev/null || echo 0)"
+EOF
+done
+cat > "$B/nc" <<'EOF'
+#!/bin/sh
+echo "nc $*" >> "$STUB_LOG"
+case "$(cat "$STUB_DATA/nc.mode" 2> /dev/null)" in
+    refused) echo "nc: can't connect to remote host ($1): Connection refused" >&2; exit 1 ;;
+    closed) exit 0 ;;
+    hang) exec sleep 30 ;;
+esac
+exit 1
+EOF
+cat > "$B/tcpdump" <<'EOF'
+#!/bin/sh
+echo "tcpdump $*" >> "$STUB_LOG"
+cat "$STUB_DATA/tcpdump.out" 2> /dev/null
+[ -f "$STUB_DATA/tcpdump.hang" ] && exec sleep 30
+exit "$(cat "$STUB_DATA/tcpdump.rc" 2> /dev/null || echo 0)"
+EOF
+cat > "$B/dmesg" <<'EOF'
+#!/bin/sh
+echo "dmesg $*" >> "$STUB_LOG"
+[ -f "$STUB_DATA/dmesg.fail" ] && { echo "dmesg: klogctl: Operation not permitted" >&2; exit 1; }
+cat "$STUB_DATA/dmesg.out"
+EOF
+cat > "$B/wg" <<'EOF'
+#!/bin/sh
+echo "wg $*" >> "$STUB_LOG"
+[ -f "$STUB_DATA/wg.fail" ] && exit 1
+case "$*" in
+    "show interfaces") cut -f 1 "$STUB_DATA/wg.dump" 2> /dev/null | sort -u ;;
+    "show all dump") cat "$STUB_DATA/wg.dump" 2> /dev/null ;;
+    *) exit 1 ;;
+esac
+EOF
+cat > "$B/iwinfo" <<'EOF'
+#!/bin/sh
+echo "iwinfo $*" >> "$STUB_LOG"
+cat "$STUB_DATA/iwinfo.$1" 2> /dev/null || exit 1
+EOF
+cat > "$B/opkg" <<'EOF'
+#!/bin/sh
+echo "opkg $*" >> "$STUB_LOG"
+[ -f "$STUB_DATA/opkg.fail" ] && { echo " * opkg_conf_load: Could not lock /var/lock/opkg.lock" >&2; exit 255; }
+case "$1" in
+    list-installed) cat "$STUB_DATA/opkg.installed" 2> /dev/null ;;
+    list-upgradable) cat "$STUB_DATA/opkg.upgradable" 2> /dev/null ;;
+    *) exit 1 ;;
+esac
+EOF
 # init script stub: logs, fails when data/init.<name>.fail exists
 cat > "$T/init-stub" <<'EOF'
 #!/bin/sh
@@ -154,7 +227,6 @@ if command -v busybox > /dev/null 2>&1 && busybox awk 'BEGIN { exit 0 }' 2> /dev
     ln -s "$(command -v busybox)" "$BBAWK/awk"
 fi
 
-
 # run SHELL SCRIPT ARGS...: OUT stdout, ERR stderr, RC exit
 run() {
     local sh="$1" s="$2"
@@ -175,7 +247,7 @@ for s in $SCRIPTS; do
     [ -x "$f" ] && pass "$s.sh is executable" || fail "$s.sh is executable"
     expect_eq "$s.sh shebang is #!/bin/sh" "#!/bin/sh" "$(head -n 1 "$f")"
     sh -n "$f" && pass "$s.sh parses (sh -n)" || fail "$s.sh parses (sh -n)"
-    if grep -v '^[[:space:]]*#' "$f" | grep -nE '(^|[[:space:]])\[\[[[:space:]]|\$\{[A-Za-z_]+//|<<<|\blocal\b|\bdeclare\b|\bsource\b' > "$T/bashisms"; then
+    if grep -v '^[[:space:]]*#' "$f" | grep -nE '(^|[[:space:]])\[\[[[:space:]]|\$\{[A-Za-z_]+//|<<<|^[[:space:]]*local[[:space:]]|\bdeclare\b|\bsource\b' > "$T/bashisms"; then
         fail "$s.sh has no bashisms" "$(head -n 1 "$T/bashisms")"
     else
         pass "$s.sh has no bashisms"
@@ -190,6 +262,11 @@ sh -n "$DIR/openwrt-network.lib" && pass "openwrt-network.lib parses (sh -n)" ||
 if command -v shellcheck > /dev/null 2>&1; then
     shellcheck -s sh "$DIR/openwrt-network.lib" > "$T/sc" 2>&1 && pass "openwrt-network.lib shellcheck -s sh clean" || fail "openwrt-network.lib shellcheck -s sh clean" "$(head -n 3 "$T/sc" | tr '\n' ' ')"
 fi
+sh -n "$DIR/openwrt-read.lib" && pass "openwrt-read.lib parses (sh -n)" || fail "openwrt-read.lib parses (sh -n)"
+if command -v shellcheck > /dev/null 2>&1; then
+    shellcheck -s sh "$DIR/openwrt-read.lib" > "$T/sc" 2>&1 && pass "openwrt-read.lib shellcheck -s sh clean" || fail "openwrt-read.lib shellcheck -s sh clean" "$(head -n 3 "$T/sc" | tr '\n' ' ')"
+fi
+[ ! -x "$DIR/openwrt-read.lib" ] && pass "openwrt-read.lib is not executable (sourced, never run)" || fail "openwrt-read.lib is not executable"
 [ ! -x "$DIR/openwrt-network.lib" ] && pass "openwrt-network.lib is not executable (sourced, never run)" || fail "openwrt-network.lib is not executable"
 sh -n "$DIR/install.sh" && pass "install.sh parses (sh -n)" || fail "install.sh parses (sh -n)"
 if command -v shellcheck > /dev/null 2>&1; then
@@ -868,6 +945,637 @@ expect_eq "remove: failing checks exit 1" 1 "$RC"
 expect_has "remove: says so" "$(cat "$T/err")" "failed: the checks could not run"
 expect_eq "remove: nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
 
+# --- the read scripts (T-114) ------------------------------------------------------
+# read_router: net_router plus what the reads look at: netifd's dump, sysfs
+# files, /proc files, the tools' answers.
+read_router() {
+    net_router
+    rm -f "$D"/ubus.* "$D"/nslookup.* "$D"/ping.* "$D"/traceroute.* "$D"/nc.* "$D"/tcpdump.* "$D"/dmesg.* "$D"/wg.* "$D"/iwinfo.* "$D"/opkg.* "$D"/nft.* "$D"/uci.system.*
+    rm -rf "$R/var" "$R/tmp/sysinfo" "$R/etc/opkg.conf" "$R/tmp/resolv.conf.d" "$R/etc/hosts"
+    printf '%s\n' "DISTRIB_ID='OpenWrt'" "DISTRIB_RELEASE='24.10.4'" "DISTRIB_REVISION='r28959-29397011cc'" "DISTRIB_TARGET='x86/64'" "DISTRIB_DESCRIPTION='OpenWrt 24.10.4 r28959-29397011cc'" > "$R/etc/openwrt_release"
+    mkdir -p "$R/proc/sys/kernel" "$R/proc/123" "$R/proc/sys/net/netfilter" "$R/proc/net" "$R/var/state" "$R/var/run"
+    echo '3725.12 7000.00' > "$R/proc/uptime"
+    echo '0.10 0.20 0.30 1/100 1234' > "$R/proc/loadavg"
+    printf '%s\n' 'MemTotal:         245000 kB' 'MemFree:          100000 kB' 'MemAvailable:     150000 kB' > "$R/proc/meminfo"
+    echo router-01 > "$R/proc/sys/kernel/hostname"
+    echo ntpd > "$R/proc/123/comm"
+    echo 'ntpd says time is valid' > "$R/var/state/dnsmasqsec"
+    echo '{ "kernel": "6.6.110", "hostname": "router-01", "system": "Example CPU", "model": "Example Router X1", "board_name": "example,x1", "release": { "target": "x86/64" } }' > "$D/ubus.system.board"
+    echo timeserver > "$D/uci.system.ntp"
+    echo 1 > "$D/uci.system.ntp.enabled"
+    echo '0.openwrt.pool.ntp.org 1.openwrt.pool.ntp.org' > "$D/uci.system.ntp.server"
+    echo UTC > "$D/uci.system.@system[0].zonename"
+    # sysfs: what the devices tell
+    for d in lo eth0 eth1 eth2 br-lan; do
+        mkdir -p "$R/sys/class/net/$d/statistics"
+        echo up > "$R/sys/class/net/$d/operstate"
+        echo 1 > "$R/sys/class/net/$d/carrier"
+        echo 1500 > "$R/sys/class/net/$d/mtu"
+        for c in rx_bytes tx_bytes rx_packets tx_packets rx_errors tx_errors rx_dropped tx_dropped; do echo 0 > "$R/sys/class/net/$d/statistics/$c"; done
+    done
+    echo aa:bb:cc:00:01:02 > "$R/sys/class/net/eth2/address"
+    echo 1000 > "$R/sys/class/net/eth2/speed"
+    echo full > "$R/sys/class/net/eth2/duplex"
+    echo 3 > "$R/sys/class/net/eth2/statistics/rx_errors"
+    echo 123456 > "$R/sys/class/net/eth2/statistics/rx_bytes"
+    echo down > "$R/sys/class/net/eth1/operstate"
+    echo 0 > "$R/sys/class/net/eth1/carrier"
+    echo -1 > "$R/sys/class/net/eth1/speed"
+    # netifd: lan, wan (DHCP lease), wan6 (delegated prefix), mgmt down
+    cat > "$D/ubus.network.interface.dump" <<'EOF'
+{
+	"interface": [
+		{
+			"interface": "lan",
+			"up": true,
+			"uptime": 3700,
+			"l3_device": "br-lan",
+			"proto": "static",
+			"device": "br-lan",
+			"ipv4-address": [ { "address": "192.0.2.1", "mask": 24 } ],
+			"ipv6-address": [ ],
+			"ipv6-prefix-assignment": [ { "address": "2001:db8:100::", "mask": 64, "preferred": 1800, "valid": 7200, "local-address": { "address": "2001:db8:100::1", "mask": 64 } } ],
+			"route": [ ],
+			"dns-server": [ ],
+			"data": { }
+		},
+		{
+			"interface": "wan",
+			"up": true,
+			"uptime": 3600,
+			"l3_device": "eth2",
+			"proto": "dhcp",
+			"device": "eth2",
+			"ipv4-address": [ { "address": "203.0.113.2", "mask": 24 } ],
+			"route": [ { "target": "0.0.0.0", "mask": 0, "nexthop": "203.0.113.1", "source": "203.0.113.2/32" } ],
+			"dns-server": [ "198.51.100.53" ],
+			"data": { "leasetime": 86400, "dhcpserver": "203.0.113.1", "auth_key": "SECRET-data" }
+		},
+		{
+			"interface": "wan6",
+			"up": true,
+			"uptime": 3500,
+			"l3_device": "eth2",
+			"proto": "dhcpv6",
+			"device": "eth2",
+			"ipv6-address": [ { "address": "2001:db8:1::2", "mask": 64, "preferred": 1800, "valid": 3600 } ],
+			"ipv6-prefix": [ { "address": "2001:db8:100::", "mask": 56, "preferred": 3600, "valid": 7200, "class": "wan6", "assigned": { "lan": { "address": "2001:db8:100::", "mask": 64 } } } ],
+			"route": [ { "target": "::", "mask": 0, "nexthop": "fe80::1", "source": "2001:db8:1::2/64" } ],
+			"dns-server": [ "2001:db8::53" ]
+		},
+		{
+			"interface": "mgmt",
+			"up": false,
+			"proto": "static",
+			"device": "eth1"
+		}
+	]
+}
+EOF
+    echo '{ "up": true, "l3_device": "br-lan", "device": "br-lan" }' > "$D/ubus.network.interface.lan.status"
+    echo '{ "up": true, "l3_device": "eth2", "device": "eth2" }' > "$D/ubus.network.interface.wan.status"
+}
+# rrun SHELL SCRIPT ARGS...: run, then JSON-check OUT with python when --json
+# was among the arguments ("json ok" or the error in JOUT)
+pyj() { python3 -c "import json, sys
+d = json.loads(sys.stdin.read())
+$1" <<< "$OUT" 2>&1; }
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-status ($SH)"
+read_router
+run "$SH" openwrt-status show
+expect_eq "status exits 0" 0 "$RC"
+expect_has "status: release and target" "$OUT" "release OpenWrt 24.10.4 r28959-29397011cc target=x86/64"
+expect_has "status: board from procd (ubus system board)" "$OUT" "board model=Example Router X1 board_name=example,x1 hostname=router-01 kernel=6.6.110"
+expect_has "status: uptime" "$OUT" "uptime 3725 s (1h 2m)"
+expect_has "status: load" "$OUT" "load 0.10 0.20 0.30"
+expect_has "status: memory" "$OUT" "memory total_kb=245000 available_kb=150000 free_kb=100000"
+expect_has "status: zone" "$OUT" "zone=UTC"
+expect_has "status: NTP" "$OUT" "ntp enabled=yes server=0.openwrt.pool.ntp.org,1.openwrt.pool.ntp.org ntpd=running synced_since_boot=yes"
+expect_has "status: storage lines" "$OUT" "storage / filesystem="
+expect_eq "status: result line last" "ok: router-01, up 1h 2m" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-status show --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "status --json" "x86/64 example,x1 3725 [0.1, 0.2, 0.3] 150000 True True True ['0.openwrt.pool.ntp.org', '1.openwrt.pool.ntp.org']" "$(pyj 'n = d["ntp"]; print(d["release"]["target"], d["board"]["board_name"], d["uptime_s"], d["load"], d["memory_kb"]["available"], n["enabled"], n["ntpd_running"], n["synced_since_boot"], n["server"])')"
+fi
+rm -f "$D/ubus.system.board" "$R/var/state/dnsmasqsec" "$R/proc/123/comm"
+mkdir -p "$R/tmp/sysinfo"
+echo 'Example Router X2' > "$R/tmp/sysinfo/model"
+run "$SH" openwrt-status show
+expect_has "status: without procd's board, /tmp/sysinfo and /proc" "$OUT" "board model=Example Router X2 board_name=- hostname=router-01"
+expect_has "status: no ntpd, no stratum yet" "$OUT" "ntpd=not-running synced_since_boot=no"
+run "$SH" openwrt-status show extra
+expect_eq "status: extra argument refused" 2 "$RC"
+
+heading "openwrt-interfaces ($SH)"
+read_router
+run "$SH" openwrt-interfaces show
+expect_eq "interfaces exits 0" 0 "$RC"
+expect_has "interfaces: lan" "$OUT" "interface lan up=yes proto=static device=br-lan uptime=1h1m ipv4=192.0.2.1/24 ipv6_assigned=2001:db8:100::/64"
+expect_has "interfaces: wan with gateway, DNS and the lease" "$OUT" "interface wan up=yes proto=dhcp device=eth2 uptime=1h0m ipv4=203.0.113.2/24 gateway=203.0.113.1 dns=198.51.100.53 leasetime=86400 dhcpserver=203.0.113.1"
+expect_has "interfaces: wan6 with its delegated prefix" "$OUT" "ipv6=2001:db8:1::2/64 ipv6_prefix=2001:db8:100::/56 gateway6=fe80::1"
+expect_has "interfaces: a down interface" "$OUT" "interface mgmt up=no proto=static device=eth1"
+expect_has "interfaces: device with speed, duplex and errors" "$OUT" "device eth2 operstate=up carrier=1 mac=aa:bb:cc:00:01:02 mtu=1500 speed=1000Mb/s duplex=full rx_bytes=123456 tx_bytes=0 rx_errors=3"
+expect_has "interfaces: no link, no speed" "$OUT" "device eth1 operstate=down carrier=0 mac=- mtu=1500 rx_bytes"
+expect_has "interfaces: bridge port" "$OUT" "port_of=br-lan"
+expect_has "interfaces: secret data named" "$OUT" "left out (secret): wan.data.auth_key"
+expect_lacks "interfaces: secret data not printed" "$OUT" "SECRET"
+expect_eq "interfaces: result line" "ok: 4 interfaces (3 up), 6 devices" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-interfaces show --json
+expect_lacks "interfaces --json: no secret" "$OUT" "SECRET"
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "interfaces --json" "wan dhcp ['203.0.113.2/24'] 203.0.113.1 86400 | eth2 1000 3 True | ['wan.data.auth_key'] ok ok" "$(pyj 'i = d["interfaces"][1]; v = {x["name"]: x for x in d["devices"]}["eth2"]; print(i["name"], i["proto"], i["ipv4"], i["gateway"], i["data"]["leasetime"], "|", v["name"], v["speed_mbps"], v["rx_errors"], v["carrier"], "|", d["left_out"], d["sources"]["netifd"], d["sources"]["sysfs"])')"
+fi
+rm -f "$D/ubus.network.interface.dump"
+run "$SH" openwrt-interfaces show
+expect_eq "interfaces: netifd not answering: still exit 0" 0 "$RC"
+expect_has "interfaces: netifd failure reported" "$OUT" "netifd: failed"
+
+heading "openwrt-routes ($SH)"
+read_router
+printf '%s\n' 'default via 203.0.113.1 dev eth2 proto static src 203.0.113.2' '192.0.2.0/24 dev br-lan proto kernel scope link src 192.0.2.1' 'unreachable 10.0.0.0/8 proto static metric 5' > "$D/ip.args.-4_route_show_table_main"
+printf '%s\n' 'default from 2001:db8::/48 via fe80::1 dev eth2 proto static metric 512' '2001:db8:100::/64 dev br-lan proto static metric 1024' > "$D/ip.args.-6_route_show_table_main"
+printf '%s\n' '192.0.2.10 dev br-lan lladdr aa:bb:cc:00:00:01 ref 1 used 0/0/0 probes 1 REACHABLE' '192.0.2.99 dev br-lan  FAILED' > "$D/ip.args.-4_neigh_show"
+echo 'fe80::1 dev eth2 lladdr aa:bb:cc:00:09:09 router STALE' > "$D/ip.args.-6_neigh_show"
+run "$SH" openwrt-routes routes
+expect_eq "routes exits 0" 0 "$RC"
+expect_has "routes: default route" "$OUT" "route ipv4 default via=203.0.113.1 dev=eth2 proto=static src=203.0.113.2 table=main"
+expect_has "routes: route type kept" "$OUT" "route ipv4 unreachable 10.0.0.0/8 proto=static metric=5 table=main"
+expect_has "routes: IPv6" "$OUT" "route ipv6 2001:db8:100::/64 dev=br-lan proto=static metric=1024 table=main"
+expect_eq "routes: result line" "ok: 5 routes (2 default), table main" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-routes routes --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "routes --json" "5 2 unreachable 1024" "$(pyj 'r = d["routes"]; print(len(r), sum(1 for x in r if x["default"]), r[2]["type"], r[4]["metric"])')"
+fi
+run "$SH" openwrt-routes routes --table all
+expect_eq "--table all asks ip for all tables (no stub answer: empty)" "ok: 0 routes (0 default), table all" "$(tail -n 1 <<< "$OUT")"
+expect_has "--table all reached ip" "$(cat "$STUB_LOG")" "ip -4 route show table all"
+for bad in 'a;b' 'Main' '' '../x'; do
+    run "$SH" openwrt-routes routes --table "$bad"
+    expect_eq "routes --table '$bad' refused" 2 "$RC"
+done
+run "$SH" openwrt-routes neighbours --table main
+expect_eq "neighbours takes no --table" 2 "$RC"
+run "$SH" openwrt-routes neighbours
+expect_has "neighbours: reachable" "$OUT" "neighbour ipv4 192.0.2.10 dev=br-lan mac=aa:bb:cc:00:00:01 state=REACHABLE"
+expect_has "neighbours: failed, no MAC" "$OUT" "neighbour ipv4 192.0.2.99 dev=br-lan state=FAILED"
+expect_has "neighbours: IPv6 router" "$OUT" "neighbour ipv6 fe80::1 dev=eth2 mac=aa:bb:cc:00:09:09 router state=STALE"
+expect_eq "neighbours: result line" "ok: 3 neighbours" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-routes neighbours --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "neighbours --json" "3 True FAILED False" "$(pyj 'n = d["neighbours"]; print(len(n), n[2]["router"], n[1]["state"], "mac" in n[1])')"
+fi
+touch "$D/ip.fail"
+run "$SH" openwrt-routes routes
+expect_eq "routes: ip failing exits 1" 1 "$RC"
+rm -f "$D/ip.fail"
+
+heading "openwrt-ipv6 ($SH)"
+read_router
+printf '\nconfig globals %s\n\toption ula_prefix %s\n' "'globals'" "'fd00:db8:1::/48'" >> "$D/uci.export.network"
+sed -i "s/^\toption netmask '255.255.255.0'\$/&\n\toption ip6assign '60'/" "$D/uci.export.network"
+printf '\toption ra %s\n\toption dhcpv6 %s\n\tlist ra_flags %s\n\tlist ra_flags %s\n\nconfig odhcpd %s\n\toption maindhcp %s\n' "'server'" "'server'" "'managed-config'" "'other-config'" "'odhcpd'" "'0'" >> "$D/uci.export.dhcp"
+run "$SH" openwrt-ipv6 show
+expect_eq "ipv6 exits 0" 0 "$RC"
+expect_has "ipv6: ULA prefix" "$OUT" "ula_prefix fd00:db8:1::/48"
+expect_has "ipv6: outer address and delegated prefix" "$OUT" "interface wan6 up=yes device=eth2 addresses=2001:db8:1::2/64(valid 3600s) delegated=2001:db8:100::/56(valid 7200s)"
+expect_has "ipv6: the prefix handed to lan" "$OUT" "interface lan up=yes device=br-lan assigned=2001:db8:100::/64(valid 7200s)"
+expect_has "ipv6: ip6assign" "$OUT" "network lan proto=static ip6assign=60"
+expect_has "ipv6: RA and DHCPv6 settings" "$OUT" "dhcp lan interface=lan ra=server dhcpv6=server ra_flags=managed-config,other-config"
+expect_has "ipv6: odhcpd" "$OUT" "odhcpd maindhcp=0"
+expect_has "ipv6: default route" "$OUT" "route6 default via=fe80::1 dev=pppoe-wan"
+expect_eq "ipv6: result line" "ok: 2 interfaces with IPv6, delegated 2001:db8:100::/56(valid 7200s), 1 default routes" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-ipv6 show --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "ipv6 --json" "fd00:db8:1::/48 2001:db8:100::/56 7200 ['managed-config', 'other-config'] 60 ok" "$(pyj 'w = [i for i in d["interfaces"] if i["name"] == "wan6"][0]; l = [x for x in d["dhcp"] if x["name"] == "lan"][0]; n = [x for x in d["networks"] if x["name"] == "lan"][0]; print(d["ula_prefix"], w["delegated"][0]["address"], w["delegated"][0]["valid"], l["options"]["ra_flags"], n["options"]["ip6assign"], d["sources"]["netifd"])')"
+fi
+
+heading "openwrt-firewall-show ($SH)"
+read_router
+printf '\nconfig zone\n\toption name %s\n\tlist network %s\n\toption input %s\n\nconfig redirect\n\toption name %s\n\toption src %s\n\toption src_dport %s\n\toption dest_ip %s\n\toption dest_port %s\n\nconfig rule\n\toption name %s\n\toption src %s\n\toption proto %s\n\toption dest_port %s\n\toption target %s\n' \
+    "'guest'" "'guest'" "'REJECT'" "'ssh-to-nas'" "'wan'" "'2222'" "'192.0.2.10'" "'22'" "'Allow-DHCP-Renew'" "'wan'" "'udp'" "'68'" "'ACCEPT'" >> "$D/uci.export.firewall"
+cat > "$D/nft.out" <<'EOF'
+table inet fw4 {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname { "eth2", "pppoe-wan" } jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+	}
+	chain input_lan {
+		jump accept_from_lan
+	}
+	chain input_wan {
+		meta nfproto ipv4 udp dport 68 counter packets 12 bytes 4100 accept comment "!fw4: Allow-DHCP-Renew"
+		jump reject_from_wan
+	}
+	chain forward_lan {
+		jump accept_to_wan comment "!fw4: Accept lan to wan forwarding"
+		jump accept_to_lan
+	}
+	chain forward_wan {
+		jump drop_to_wan
+	}
+	chain output_lan {
+		jump accept_to_lan
+	}
+	chain output_wan {
+		jump accept_to_wan
+	}
+	chain accept_from_lan {
+		iifname "br-lan" counter packets 500 bytes 64000 accept comment "!fw4: accept lan IPv4/IPv6 traffic"
+	}
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+	chain dstnat_wan {
+		meta nfproto ipv4 tcp dport 2222 counter packets 3 bytes 180 dnat ip to 192.0.2.10:22 comment "!fw4: ssh-to-nas"
+	}
+}
+EOF
+run "$SH" openwrt-firewall-show show
+expect_eq "firewall-show exits 0" 0 "$RC"
+expect_has "firewall-show: lan configured and applied" "$OUT" "zone @zone[0] name=lan network=lan input=ACCEPT output=ACCEPT forward=ACCEPT | applied: loaded devices=br-lan input=accept output=accept forward=accept masq=no"
+expect_has "firewall-show: wan applied: devices, policies, masquerade" "$OUT" "| applied: loaded devices=eth2,pppoe-wan input=reject output=accept forward=drop masq=yes"
+expect_has "firewall-show: a zone fw4 did not load" "$OUT" "zone @zone[2] name=guest network=guest input=REJECT | applied: NOT LOADED"
+expect_has "firewall-show: forwarding" "$OUT" "forwarding @forwarding[0] src=lan dest=wan"
+expect_has "firewall-show: port forward" "$OUT" "redirect @redirect[0] name=ssh-to-nas src=wan src_dport=2222 dest_ip=192.0.2.10 dest_port=22"
+expect_has "firewall-show: rule counter" "$OUT" 'counter input_wan "Allow-DHCP-Renew" packets=12 bytes=4100'
+expect_has "firewall-show: redirect counter" "$OUT" 'counter dstnat_wan "ssh-to-nas" packets=3 bytes=180'
+expect_eq "firewall-show: result line" "ok: fw4 loaded, 3 zones configured, 2 loaded, 3 counters" "$(tail -n 1 <<< "$OUT")"
+expect_has "firewall-show: nft asked for the fw4 table only" "$(grep '^nft' "$STUB_LOG" | tail -n 1)" "nft list table inet fw4"
+run "$SH" openwrt-firewall-show show --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "firewall-show --json" "fw4 True ['eth2', 'pppoe-wan'] reject drop True False 3 ssh-to-nas" "$(pyj 'a = d["applied"]; z = {x["name"]: x for x in a["zones"]}; print(d["engine"], a["loaded"], z["wan"]["devices"], z["wan"]["input"], z["wan"]["forward"], z["wan"]["masq"], z["guest"]["loaded"], len(a["counters"]), [x for x in d["config"] if x["type"] == "redirect"][0]["options"]["name"])')"
+fi
+touch "$D/nft.missing"
+run "$SH" openwrt-firewall-show show
+expect_eq "firewall-show: fw4 table not loaded: reported, exit 0" "ok: fw4 table NOT LOADED; 3 zones configured|0" "$(tail -n 1 <<< "$OUT")|$RC"
+rm -f "$D/nft.missing"
+touch "$D/nft.fail"
+run "$SH" openwrt-firewall-show show
+expect_has "firewall-show: nft refused (not root): configuration only" "$(tail -n 1 <<< "$OUT")" "configuration only: nft could not read the ruleset"
+rm -f "$D/nft.fail"
+mv "$B/nft" "$T/nft.save"
+run "$SH" openwrt-firewall-show show
+expect_has "firewall-show: no nft: absent with its package" "$(tail -n 1 <<< "$OUT")" "nft absent (package nftables-json)"
+mv "$T/nft.save" "$B/nft"
+mv "$B/fw4" "$T/fw4.save"
+run "$SH" openwrt-firewall-show show
+expect_has "firewall-show: fw3 is configuration only" "$(tail -n 1 <<< "$OUT")" "ok: fw3 (iptables): configuration only"
+mv "$T/fw4.save" "$B/fw4"
+
+heading "openwrt-dhcp-leases ($SH)"
+read_router
+printf '\nconfig dhcp %s\n\toption interface %s\n\toption start %s\n\toption limit %s\n\nconfig dhcp %s\n\toption interface %s\n\toption ignore %s\n' "'old'" "'old'" "'10'" "'5'" "'wan'" "'wan'" "'1'" >> "$D/uci.export.dhcp"
+future=$(( $(date +%s) + 3600 ))
+printf '%s\n' "$future AA:BB:CC:00:00:01 192.0.2.10 laptop-01 01:aa:bb:cc:00:00:01" '0 aa:bb:cc:00:00:02 192.0.2.11 * *' '1000 aa:bb:cc:00:00:03 10.200.0.12 printer-01 *' '1000 aa:bb:cc:00:00:04 198.51.100.77 stray *' > "$R/tmp/dhcp.leases"
+echo '{ "device": { "br-lan": { "leases": [ { "duid": "000100012f8a", "iaid": 1, "hostname": "laptop-01", "assigned": 4660, "flags": [ "bound" ], "ipv6-addr": [ { "address": "2001:db8:100::1234", "preferred-lifetime": 3600, "valid-lifetime": 7200 } ], "valid": 7000 } ] } } }' > "$D/ubus.dhcp.ipv6leases"
+run "$SH" openwrt-dhcp-leases list
+expect_eq "dhcp-leases exits 0" 0 "$RC"
+expect_has "dhcp-leases: lan pool with its range" "$OUT" "pool lan interface=lan subnet=192.0.2.0/24 range=192.0.2.100-192.0.2.249 leasetime=12h"
+expect_has "dhcp-leases: a /16 pool" "$OUT" "pool old interface=old subnet=10.200.0.0/16 range=10.200.0.10-10.200.0.14 leasetime=12h"
+expect_has "dhcp-leases: a pool with ignore" "$OUT" "pool wan interface=wan subnet=- ignore=1 (no DHCPv4)"
+expect_has "dhcp-leases: a lease with time left" "$OUT" "lease ipv4 192.0.2.10 mac=aa:bb:cc:00:00:01 hostname=laptop-01 network=lan expires_in="
+expect_has "dhcp-leases: an infinite lease, hostname * unknown" "$OUT" "lease ipv4 192.0.2.11 mac=aa:bb:cc:00:00:02 hostname=- network=lan expires_in=never"
+expect_has "dhcp-leases: expired, in the /16" "$OUT" "lease ipv4 10.200.0.12 mac=aa:bb:cc:00:00:03 hostname=printer-01 network=old expires_in=expired"
+expect_has "dhcp-leases: an address in no pool" "$OUT" "lease ipv4 198.51.100.77 mac=aa:bb:cc:00:00:04 hostname=stray network=- expires_in=expired"
+expect_has "dhcp-leases: DHCPv6 lease, network by device" "$OUT" "lease ipv6 2001:db8:100::1234 duid=000100012f8a iaid=1 hostname=laptop-01 device=br-lan network=lan valid=7000s"
+expect_eq "dhcp-leases: result line" "ok: 5 leases" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-dhcp-leases list --network old
+expect_has "dhcp-leases --network: its pool" "$OUT" "pool old interface=old"
+expect_lacks "dhcp-leases --network: no other pool" "$OUT" "pool lan"
+expect_lacks "dhcp-leases --network: no other network's lease" "$OUT" "192.0.2.10"
+expect_eq "dhcp-leases --network: result line" "ok: 1 leases on old" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-dhcp-leases list --network nosuch
+expect_eq "dhcp-leases --network unknown: exit 4" 4 "$RC"
+run "$SH" openwrt-dhcp-leases list --network 'a;b'
+expect_eq "dhcp-leases --network 'a;b' refused" 2 "$RC"
+run "$SH" openwrt-dhcp-leases list --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "dhcp-leases --json" "3 5 192.0.2.100 True 0 ['2001:db8:100::1234'] lan ok ok" "$(pyj 'p = d["pools"]; l = d["leases"]; print(len(p), len(l), p[0]["first"], 0 < l[0]["remaining_s"] <= 3600, l[1]["expires"], l[4]["addresses"], l[4]["network"], d["sources"]["dnsmasq"], d["sources"]["odhcpd"])')"
+fi
+rm -f "$D/ubus.dhcp.ipv6leases" "$R/tmp/dhcp.leases"
+run "$SH" openwrt-dhcp-leases list
+expect_eq "dhcp-leases: no lease file, no odhcpd: exit 0" 0 "$RC"
+expect_has "dhcp-leases: sources reported" "$OUT" "sources: dnsmasq=absent odhcpd=absent"
+
+heading "openwrt-dns ($SH)"
+read_router
+printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' '' 'Name:	nas.lan' 'Address: 2001:db8:100::20' '' > "$D/nslookup.out"
+run "$SH" openwrt-dns resolve nas.lan
+expect_eq "resolve exits 0" 0 "$RC"
+expect_eq "resolve: the addresses, then the result" "address 192.0.2.20|address 2001:db8:100::20|ok: nas.lan has 2 addresses (server 127.0.0.1)" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "resolve: the router's own resolver (no server argument)" "nslookup nas.lan" "$(grep '^nslookup' "$STUB_LOG" | tail -n 1)"
+run "$SH" openwrt-dns resolve nas.lan --type aaaa --json
+expect_eq "resolve --type aaaa asks for AAAA" "nslookup -type=aaaa nas.lan" "$(grep '^nslookup' "$STUB_LOG" | tail -n 1)"
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "resolve --json" "127.0.0.1 ['192.0.2.20', '2001:db8:100::20'] ok" "$(pyj 'print(d["server"], d["addresses"], d["result"])')"
+fi
+printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'www.example.com	canonical name = example.com' 'Name:	example.com' 'Address: 198.51.100.80' > "$D/nslookup.out"
+run "$SH" openwrt-dns resolve www.example.com
+expect_has "resolve: a CNAME" "$OUT" "cname example.com"
+printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' "** server can't find nosuch.example: NXDOMAIN" > "$D/nslookup.out"
+echo 1 > "$D/nslookup.rc"
+run "$SH" openwrt-dns resolve nosuch.example
+expect_eq "resolve: NXDOMAIN is not found (exit 4)" "4|not found: nosuch.example does not exist (NXDOMAIN, server 127.0.0.1)" "$RC|$OUT"
+printf '%s\n' ';; connection timed out; no servers could be reached' > "$D/nslookup.out"
+run "$SH" openwrt-dns resolve nas.lan --json
+expect_eq "resolve: no server is failed (exit 1)" '1|{"name":"nas.lan","type":"a+aaaa","addresses":[],"cnames":[],"result":"timeout"}' "$RC|$OUT"
+rm -f "$D/nslookup.rc"
+: > "$STUB_LOG"
+for bad in 'a;b' '-x' 'a b' '$(id)' '.lan' 'a..b' "$(printf 'x%.0s' $(seq 1 254))"; do
+    run "$SH" openwrt-dns resolve "$bad"
+    expect_eq "resolve name '${bad:0:20}' refused" 2 "$RC"
+done
+run "$SH" openwrt-dns resolve nas.lan --type mx
+expect_eq "resolve --type mx refused" 2 "$RC"
+run "$SH" openwrt-dns show --type a
+expect_eq "show takes no --type" 2 "$RC"
+expect_eq "no nslookup ran for any refused argument" 0 "$(calls nslookup)"
+printf '\toption domain %s\n\toption local %s\n\tlist server %s\n\tlist address %s\n\nconfig domain\n\toption name %s\n\toption ip %s\n\nconfig host\n\toption name %s\n\toption mac %s\n\toption ip %s\n\nconfig cname\n\toption cname %s\n\toption target %s\n' \
+    "'lan'" "'/lan/'" "'/corp.example/192.0.2.53'" "'/ads.example/0.0.0.0'" "'nas'" "'192.0.2.20'" "'printer-01'" "'aa:bb:cc:00:00:03'" "'192.0.2.30'" "'files.lan'" "'nas.lan'" > "$T/dnsmasq.add"
+awk -v add="$T/dnsmasq.add" '{ print } /^config dnsmasq$/ { while ((getline l < add) > 0) { if (l == "") break; print l } }' "$D/uci.export.dhcp" > "$T/dhcp.new"
+sed -n '/^config domain$/,$p' "$T/dnsmasq.add" | sed '1s/^/\n/' >> "$T/dhcp.new"
+cp "$T/dhcp.new" "$D/uci.export.dhcp"
+mkdir -p "$R/tmp/resolv.conf.d"
+printf '%s\n' '# Interface wan' 'nameserver 198.51.100.53' '# Interface wan6' 'nameserver 2001:db8::53' > "$R/tmp/resolv.conf.d/resolv.conf.auto"
+printf '127.0.0.1\tlocalhost\n::1 localhost ip6-localhost # loopback\n' > "$R/etc/hosts"
+run "$SH" openwrt-dns show
+expect_eq "show exits 0" 0 "$RC"
+expect_has "show: a uci upstream" "$OUT" "upstream /corp.example/192.0.2.53 from=uci"
+expect_has "show: upstream from the resolv file, by interface" "$OUT" "upstream 198.51.100.53 from=/tmp/resolv.conf.d/resolv.conf.auto interface=wan"
+expect_has "show: dnsmasq settings" "$OUT" "dnsmasq domain=lan local=/lan/ noresolv=0"
+expect_has "show: domain record" "$OUT" "record domain nas 192.0.2.20 from=uci"
+expect_has "show: host record" "$OUT" "record host printer-01 192.0.2.30 mac=aa:bb:cc:00:00:03 from=uci"
+expect_has "show: cname" "$OUT" "record cname files.lan nas.lan from=uci"
+expect_has "show: address entry" "$OUT" "record address /ads.example/0.0.0.0 from=uci"
+expect_has "show: /etc/hosts, tab or space, comment dropped" "$OUT" "record hosts ip6-localhost ::1 from=/etc/hosts"
+expect_eq "show: result line" "ok: 3 upstream servers, 7 local records" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-dns show --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "show --json" "3 wan 7 host aa:bb:cc:00:00:03" "$(pyj 'u = d["upstream"]; r = d["records"]; print(len(u), u[1]["interface"], len(r), r[1]["kind"], r[1]["mac"])')"
+fi
+
+heading "openwrt-reach ($SH)"
+read_router
+printf '%s\n' 'PING 192.0.2.10 (192.0.2.10): 56 data bytes' '64 bytes from 192.0.2.10: seq=0 ttl=64 time=0.512 ms' '' '--- 192.0.2.10 ping statistics ---' '3 packets transmitted, 3 packets received, 0% packet loss' 'round-trip min/avg/max = 0.500/0.600/0.800 ms' > "$D/ping.out"
+: > "$STUB_LOG"
+run "$SH" openwrt-reach ping 192.0.2.10
+expect_eq "ping exits 0" 0 "$RC"
+expect_eq "ping: bounded count, wait and deadline" "ping -c 3 -W 2 -w 6 192.0.2.10" "$(grep '^ping' "$STUB_LOG")"
+expect_eq "ping: result line" "ok: 192.0.2.10 replied 3/3, rtt min/avg/max 0.500/0.600/0.800 ms" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-reach ping 192.0.2.10 --from lan --count 10 --family 4 --json
+expect_eq "ping --from a logical interface: its device" "ping -c 10 -W 2 -w 13 -I br-lan -4 192.0.2.10" "$(grep '^ping' "$STUB_LOG" | tail -n 1)"
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "ping --json" "3 3 0 0.6 br-lan reached" "$(pyj 'print(d["sent"], d["received"], d["loss_pct"], d["rtt_ms"]["avg"], d["device"], d["result"])')"
+fi
+run "$SH" openwrt-reach ping 2001:db8::1 --from eth1
+expect_eq "ping --from a device; IPv6 host" "ping -c 3 -W 2 -w 6 -I eth1 2001:db8::1" "$(grep '^ping' "$STUB_LOG" | tail -n 1)"
+run "$SH" openwrt-reach ping 192.0.2.10 --from nosuch0
+expect_eq "ping --from an unknown interface: exit 4" 4 "$RC"
+printf '%s\n' 'PING 192.0.2.99 (192.0.2.99): 56 data bytes' '' '--- 192.0.2.99 ping statistics ---' '3 packets transmitted, 0 packets received, 100% packet loss' > "$D/ping.out"
+echo 1 > "$D/ping.rc"
+run "$SH" openwrt-reach ping 192.0.2.99
+expect_eq "ping: no reply exits 1" "1|failed: no reply from 192.0.2.99, 0/3" "$RC|$(tail -n 1 <<< "$OUT")"
+rm -f "$D/ping.rc"
+: > "$STUB_LOG"
+for bad in "ping 192.0.2.1 --count 0" "ping 192.0.2.1 --count 11" "ping 192.0.2.1 --family 5" "ping 192.0.2.1 --hops 3" "ping a;b" "ping 192.0.2.1 --from ../x" "ping 192.0.2.1 --from -x" "trace 192.0.2.1 --hops 31" "trace 192.0.2.1 --count 3" "tcp 192.0.2.1" "tcp 192.0.2.1 0" "tcp 192.0.2.1 65536" "tcp 192.0.2.1 22 --timeout 16" "tcp 192.0.2.1 22 --from lan" "nmap 192.0.2.1"; do
+    # shellcheck disable=SC2086  # split into words on purpose
+    run "$SH" openwrt-reach $bad
+    expect_eq "reach $bad refused (exit 2)" 2 "$RC"
+done
+expect_eq "no tool ran for any refused argument" 0 "$(grep -cE '^(ping|traceroute|nc) ' "$STUB_LOG")"
+printf '%s\n' 'traceroute to 192.0.2.99 (192.0.2.99), 20 hops max, 46 byte packets' ' 1  192.0.2.1  0.512 ms' ' 2  *' ' 3  192.0.2.99  1.204 ms' > "$D/traceroute.out"
+run "$SH" openwrt-reach trace 192.0.2.99 --from wan
+expect_eq "trace exits 0 when it reaches HOST" 0 "$RC"
+expect_eq "trace: bounded, numeric, from the device" "traceroute -n -q 1 -w 2 -m 20 -i eth2 192.0.2.99" "$(grep '^traceroute' "$STUB_LOG" | tail -n 1)"
+expect_has "trace: a silent hop" "$OUT" " 2  *"
+expect_eq "trace: result line" "ok: reached 192.0.2.99 (192.0.2.99) in 3 hops (from eth2)" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-reach trace 192.0.2.99 --json --hops 5
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "trace --json" "3 None 1.204 True" "$(pyj 'h = d["hops"]; print(len(h), h[1]["address"], h[2]["rtt_ms"], d["reached"])')"
+fi
+printf '%s\n' 'traceroute to 192.0.2.99 (192.0.2.99), 2 hops max, 46 byte packets' ' 1  192.0.2.1  0.512 ms' ' 2  *' > "$D/traceroute.out"
+run "$SH" openwrt-reach trace 192.0.2.99 --hops 2
+expect_eq "trace: not reached exits 1" "1|failed: 192.0.2.99 not reached in 2 hops" "$RC|$(tail -n 1 <<< "$OUT")"
+echo refused > "$D/nc.mode"
+run "$SH" openwrt-reach tcp 192.0.2.10 22
+expect_eq "tcp: refused exits 1" 1 "$RC"
+expect_has "tcp: refused named" "$OUT" "failed: refused: 192.0.2.10 port 22"
+echo closed > "$D/nc.mode"
+run "$SH" openwrt-reach tcp 192.0.2.10 22 --json
+expect_eq "tcp: connected (nc ended cleanly)" '0|{"host":"192.0.2.10","port":22,"result":"connected"}' "$RC|$OUT"
+echo hang > "$D/nc.mode"
+run "$SH" openwrt-reach tcp 192.0.2.10 22 --timeout 1
+expect_eq "tcp: no answer within the timeout exits 1" "1|failed: no answer from 192.0.2.10 port 22 within 1 s" "$RC|$OUT"
+rm -f "$D/nc.mode"
+
+heading "openwrt-capture ($SH)"
+read_router
+printf '%s\n' '12:00:00.000001 IP6 2001:db8::1 > 2001:db8:1::2: ICMP6, echo request, id 1, seq 1, length 64' '12:00:01.000001 IP6 2001:db8::1 > 2001:db8:1::2: ICMP6, echo request, id 1, seq 2, length 64' > "$D/tcpdump.out"
+: > "$STUB_LOG"
+run "$SH" openwrt-capture capture --interface wan --family 6 --proto icmp6 --host 2001:db8::1
+expect_eq "capture exits 0" 0 "$RC"
+expect_eq "capture: the filter built from the fixed words; device from netifd" "tcpdump -n -l -p -i eth2 -c 50 -s 96 ip6 and icmp6 and host 2001:db8::1" "$(grep '^tcpdump' "$STUB_LOG")"
+expect_has "capture: packet lines" "$OUT" "ICMP6, echo request, id 1, seq 2"
+expect_eq "capture: result line" "ok: 2 packets on wan (eth2), filter: ip6 and icmp6 and host 2001:db8::1; stopped: ended (at most 50 packets, 10 s)" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-capture capture --interface eth1 --proto tcp --port 443 --count 2 --json
+expect_eq "capture: tcp port filter on a device" "tcpdump -n -l -p -i eth1 -c 2 -s 96 tcp and port 443" "$(grep '^tcpdump' "$STUB_LOG" | tail -n 1)"
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "capture --json: count reached" "2 count tcp and port 443" "$(pyj 'print(d["captured"], d["stopped"], d["filter"])')"
+fi
+touch "$D/tcpdump.hang"
+run "$SH" openwrt-capture capture --interface eth1 --seconds 1
+expect_eq "capture: stopped at the time limit" "ok: 2 packets on eth1 (eth1), filter: none; stopped: time (at most 50 packets, 1 s)" "$(tail -n 1 <<< "$OUT")"
+rm -f "$D/tcpdump.hang"
+: > "$STUB_LOG"
+for bad in "--host 192.0.2.1" "--interface eth1 --proto icmp --port 22" "--interface eth1 --family 4 --proto icmp6" "--interface eth1 --family 6 --proto arp" "--interface eth1 --host example.com" "--interface eth1 --host 192.0.2.1 --family 6" "--interface eth1 --count 1001" "--interface eth1 --count 0" "--interface eth1 --seconds 61" "--interface eth1 --proto ip" "--interface eth1 --filter tcp" "--interface eth1 --port 1;id" "--interface eth1 --port 0" "--interface a/b"; do
+    # shellcheck disable=SC2086  # split into words on purpose
+    run "$SH" openwrt-capture capture $bad
+    expect_eq "capture $bad refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-capture capture --interface eth1 --host 'host 192.0.2.1 or port 22'
+expect_eq "capture: a raw expression in --host refused" 2 "$RC"
+expect_eq "no tcpdump ran for any refused argument" 0 "$(calls tcpdump)"
+run "$SH" openwrt-capture capture --interface nosuch0
+expect_eq "capture: unknown interface exits 4" 4 "$RC"
+echo 1 > "$D/tcpdump.rc"
+echo 'tcpdump: eth1: You do not have permission to capture on that device' > "$D/tcpdump.out"
+run "$SH" openwrt-capture capture --interface eth1
+expect_eq "capture: tcpdump failing exits 1" 1 "$RC"
+expect_has "capture: its message passed on" "$OUT" "failed: tcpdump on eth1 exited 1: tcpdump: eth1: You do not have permission"
+rm -f "$D/tcpdump.rc"
+mv "$B/tcpdump" "$T/tcpdump.save"
+run "$SH" openwrt-capture capture --interface eth1
+expect_eq "capture: no tcpdump: absent with its package, exit 0" "0|absent: tcpdump (install package tcpdump-mini or tcpdump); nothing captured" "$RC|$OUT"
+run "$SH" openwrt-capture capture --interface eth1 --json
+expect_eq "capture --json: absent" '{"absent":{"tool":"tcpdump","package":"tcpdump-mini or tcpdump"}}' "$OUT"
+mv "$T/tcpdump.save" "$B/tcpdump"
+
+heading "openwrt-conntrack ($SH)"
+read_router
+echo 4 > "$R/proc/sys/net/netfilter/nf_conntrack_count"
+echo 15360 > "$R/proc/sys/net/netfilter/nf_conntrack_max"
+cat > "$R/proc/net/nf_conntrack" <<'EOF'
+ipv4     2 tcp      6 431999 ESTABLISHED src=192.0.2.10 dst=198.51.100.20 sport=51234 dport=443 packets=10 bytes=1200 src=198.51.100.20 dst=203.0.113.2 sport=443 dport=51234 packets=8 bytes=9000 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=192.0.2.10 dst=198.51.100.53 sport=40000 dport=53 packets=1 bytes=60 src=198.51.100.53 dst=203.0.113.2 sport=53 dport=40000 packets=1 bytes=120 mark=0 zone=0 use=2
+ipv4     2 udp      17 25 src=192.0.2.11 dst=198.51.100.53 sport=40001 dport=53 [UNREPLIED] src=198.51.100.53 dst=203.0.113.2 sport=53 dport=40001 mark=0 zone=0 use=2
+ipv6     10 tcp      6 100 SYN_SENT src=2001:0db8:0100:0000:0000:0000:0000:1234 dst=2001:0db8:0000:0000:0000:0000:0000:0001 sport=50000 dport=22 [UNREPLIED] src=2001:0db8:0000:0000:0000:0000:0000:0001 dst=2001:0db8:0100:0000:0000:0000:0000:1234 sport=22 dport=50000 mark=0 zone=0 use=2
+EOF
+run "$SH" openwrt-conntrack count
+expect_eq "conntrack count" "0|ok: 4 connections tracked, limit 15360 (0.0%)" "$RC|$OUT"
+run "$SH" openwrt-conntrack count --json
+expect_eq "conntrack count --json" '{"count":4,"max":15360,"use_pct":0.0}' "$OUT"
+run "$SH" openwrt-conntrack host 192.0.2.10
+expect_eq "conntrack host: its entries" "ipv4 tcp ESTABLISHED 431999s: 192.0.2.10 port 51234 -> 198.51.100.20 port 443 (10 pkts, 1200 bytes) | reply 198.51.100.20 port 443 -> 203.0.113.2 port 51234 (8 pkts, 9000 bytes) [ASSURED]" "$(head -n 1 <<< "$OUT")"
+expect_eq "conntrack host: result line" "ok: 2 entries for 192.0.2.10, 4 in the table" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-conntrack host 203.0.113.2 --limit 1
+expect_has "conntrack host: the reply side counts too; --limit lists fewer" "$OUT" "truncated: 2 more entries for 203.0.113.2 (at most 1 listed)"
+run "$SH" openwrt-conntrack host 2001:db8:100::1234 --json
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "conntrack host: IPv6 in short form matches the kernel's full form" "1 SYN_SENT 22 ['UNREPLIED']" "$(pyj 'e = d["entries"][0]; print(d["matched"], e["state"], e["orig"]["dport"], e["flags"])')"
+fi
+run "$SH" openwrt-conntrack top
+expect_eq "conntrack top" "client 192.0.2.10 entries=2|client 192.0.2.11 entries=1|client 2001:0db8:0100:0000:0000:0000:0000:1234 entries=1|ok: 3 clients listed, 4 entries in the table" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-conntrack top --limit 1 --json
+expect_eq "conntrack top --json --limit 1" '{"clients":[{"address":"192.0.2.10","entries":2}],"total":4}' "$OUT"
+for bad in "host example.com" "host 192.0.2.300" "host" "host 192.0.2.1 --limit 501" "top --limit 101" "count --limit 5" "flush 192.0.2.1"; do
+    # shellcheck disable=SC2086  # split into words on purpose
+    run "$SH" openwrt-conntrack $bad
+    expect_eq "conntrack $bad refused (exit 2)" 2 "$RC"
+done
+rm -f "$R/proc/net/nf_conntrack"
+run "$SH" openwrt-conntrack top
+expect_eq "conntrack: no table: absent with its package, exit 0" "0|absent: /proc/net/nf_conntrack (package kmod-nf-conntrack)" "$RC|$OUT"
+
+heading "openwrt-kernel-log ($SH)"
+read_router
+seq 1 1200 | sed 's/^/[    1.000000] e1000e: line /' > "$D/dmesg.out"
+printf '%s\n' '[    2.000000] a.b*c[1] literal' '[    3.000000] eth2: Link is Up - 1Gbps/Full' >> "$D/dmesg.out"
+run "$SH" openwrt-kernel-log tail
+expect_eq "kernel-log: default 100 lines, newest last" "100|[    3.000000] eth2: Link is Up - 1Gbps/Full" "$(wc -l <<< "$OUT")|$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-kernel-log tail --grep 'a.b*c[1]'
+expect_eq "kernel-log --grep is literal" "[    2.000000] a.b*c[1] literal" "$OUT"
+run "$SH" openwrt-kernel-log tail --lines 1 --json
+expect_eq "kernel-log --json" '{"lines":["[    3.000000] eth2: Link is Up - 1Gbps/Full"],"count":1,"lines_max":1}' "$OUT"
+for bad in "--lines 0" "--lines 1001" "--lines x" "--grep" "--since 1h"; do
+    # shellcheck disable=SC2086  # split into words on purpose
+    run "$SH" openwrt-kernel-log tail $bad
+    expect_eq "kernel-log $bad refused (exit 2)" 2 "$RC"
+done
+touch "$D/dmesg.fail"
+run "$SH" openwrt-kernel-log tail
+expect_eq "kernel-log: dmesg failing exits 1" 1 "$RC"
+expect_has "kernel-log: its message passed on" "$ERR" "dmesg failed"
+rm -f "$D/dmesg.fail"
+
+heading "openwrt-vpn ($SH)"
+read_router
+mkdir -p "$R/sys/class/net/wg0"
+echo unknown > "$R/sys/class/net/wg0/operstate"
+hs=$(( $(date +%s) - 100 ))
+printf 'wg0\tSECRET-priv-live\tPUBSRV0000000000000000000000000000000000000=\t51820\toff\n' > "$D/wg.dump"
+printf 'wg0\tPUB-not-secret-but-named-key\tSECRET-psk-live\t203.0.113.50:51820\t10.99.0.2/32\t%s\t1000\t2000\t25\n' "$hs" >> "$D/wg.dump"
+printf 'wg0\tPUBLIVEONLY000000000000000000000000000000000=\t(none)\t(none)\t10.99.0.3/32,2001:db8:99::3/128\t0\t0\t0\toff\n' >> "$D/wg.dump"
+run "$SH" openwrt-vpn status
+expect_eq "vpn exits 0" 0 "$RC"
+expect_lacks "vpn: no secret printed" "$OUT" "SECRET"
+expect_has "vpn: interface" "$OUT" "interface wg0 state=unknown listen_port=51820 public_key=PUBSRV0000000000000000000000000000000000000= addresses=10.99.0.1/24"
+expect_has "vpn: a configured peer, joined with the live one" "$OUT" "peer wg0 description=it's a peer public_key=PUB-not-secret-but-named-key endpoint=203.0.113.50:51820 allowed_ips=10.99.0.2/32 handshake=10"
+expect_has "vpn: its traffic and keepalive" "$OUT" "s-ago rx_bytes=1000 tx_bytes=2000 keepalive=25"
+expect_has "vpn: a live peer not in the config" "$OUT" "public_key=PUBLIVEONLY000000000000000000000000000000000= endpoint=- allowed_ips=10.99.0.3/32,2001:db8:99::3/128 handshake=never rx_bytes=0 tx_bytes=0 keepalive=- configured=no"
+expect_has "vpn: the secrets named" "$OUT" "left out (secret): network.wg0.private_key,network.@wireguard_wg0[0].preshared_key,wg0: private key (wg show),wg0: pre-shared keys of its peers (wg show)"
+expect_eq "vpn: result line" "ok: 1 WireGuard interface, 2 peers, 1 with a handshake in the last 180 s" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-vpn status --json
+expect_lacks "vpn --json: no secret" "$OUT" "SECRET"
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "vpn --json" "wg0 51820 2 True True True ['10.99.0.3/32', '2001:db8:99::3/128'] False ok" "$(pyj 'i = d["interfaces"][0]; p = i["peers"]; print(i["name"], i["listen_port"], len(p), p[0]["configured"], p[0]["live"], 99 <= p[0]["handshake_age_s"] <= 105, p[1]["allowed_ips"], p[1]["configured"], d["sources"]["wg"])')"
+fi
+run "$SH" openwrt-vpn status --interface wg9
+expect_eq "vpn: unknown interface exits 4" 4 "$RC"
+run "$SH" openwrt-vpn status --interface 'wg0;id'
+expect_eq "vpn: bad interface name refused" 2 "$RC"
+mv "$B/wg" "$T/wg.save"
+run "$SH" openwrt-vpn status
+expect_has "vpn: no wg: config only, absent with its package" "$OUT" "wg: absent (package wireguard-tools): configuration only, no live state"
+expect_has "vpn: no wg: the configured peer still listed" "$OUT" "public_key=PUB-not-secret-but-named-key endpoint=- allowed_ips=10.99.0.2/32 handshake=-"
+expect_lacks "vpn: no wg: no secret" "$OUT" "SECRET"
+mv "$T/wg.save" "$B/wg"
+
+heading "openwrt-wifi ($SH)"
+read_router
+cat > "$D/ubus.network.wireless.status" <<'EOF'
+{
+	"radio0": {
+		"up": true, "pending": false, "autostart": true, "disabled": false, "retry_setup_failed": false,
+		"config": { "channel": "6", "band": "2g", "htmode": "HT20", "country": "DE" },
+		"interfaces": [
+			{ "section": "default_radio0", "ifname": "phy0-ap0", "config": { "mode": "ap", "ssid": "example-net", "encryption": "psk2", "key": "SECRET-wifi", "network": [ "lan" ] }, "vlans": [ ], "stations": [ ] },
+			{ "section": "wwan", "ifname": "phy0-sta0", "config": { "mode": "sta", "ssid": "upstream-net", "encryption": "sae", "sae_password": "SECRET-sta", "network": [ "wwan" ] }, "vlans": [ ], "stations": [ ] }
+		]
+	}
+}
+EOF
+for d in phy0-ap0 phy0-sta0; do mkdir -p "$R/sys/class/net/$d"; done
+echo up > "$R/sys/class/net/phy0-ap0/operstate"
+echo 1 > "$R/sys/class/net/phy0-ap0/carrier"
+echo down > "$R/sys/class/net/phy0-sta0/operstate"
+echo 0 > "$R/sys/class/net/phy0-sta0/carrier"
+printf '%s\n' 'phy0-sta0 ESSID: unknown' '          Access Point: Not-Associated' '          Mode: Client  Channel: unknown (unknown)  HT Mode: unknown' '          Signal: unknown  Link Quality: unknown/70' '          Bit Rate: unknown' > "$D/iwinfo.phy0-sta0"
+printf '%s\n' 'phy0-ap0  ESSID: "example-net"' '          Access Point: AA:BB:CC:00:0A:01' '          Mode: Master  Channel: 6 (2.437 GHz)  HT Mode: HT20' '          Signal: -40 dBm  Link Quality: 70/70' '          Bit Rate: 72.2 MBit/s' > "$D/iwinfo.phy0-ap0"
+run "$SH" openwrt-wifi status
+expect_eq "wifi exits 0" 0 "$RC"
+expect_lacks "wifi: no key printed" "$OUT" "SECRET"
+expect_has "wifi: radio" "$OUT" "radio radio0 up=yes disabled=no channel=6 band=2g htmode=HT20 country=DE"
+expect_has "wifi: access point" "$OUT" "wifi-iface default_radio0 radio=radio0 ifname=phy0-ap0 mode=ap ssid=example-net encryption=psk2 network=lan | operstate=up carrier=1 essid=example-net access_point=AA:BB:CC:00:0A:01 channel=6 signal=-40 quality=70/70 bitrate=72.2 MBit/s"
+expect_has "wifi: a client without carrier" "$OUT" "wifi-iface wwan radio=radio0 ifname=phy0-sta0 mode=sta ssid=upstream-net encryption=sae network=wwan | operstate=down carrier=0 essid=unknown access_point=Not-Associated"
+expect_has "wifi: the keys named" "$OUT" "left out (secret): wireless.default_radio0.key,wireless.wwan.sae_password"
+expect_eq "wifi: result line" "ok: 1 radio (1 up), 2 Wi-Fi networks" "$(tail -n 1 <<< "$OUT")"
+run "$SH" openwrt-wifi status --json
+expect_lacks "wifi --json: no key" "$OUT" "SECRET"
+if command -v python3 > /dev/null 2>&1; then
+    expect_eq "wifi --json" "radio0 6 ['lan'] Not-Associated False 2" "$(pyj 'r = d["radios"][0]; print(r["name"], r["config"]["channel"], r["interfaces"][0]["config"]["network"], r["interfaces"][1]["live"]["access_point"], r["interfaces"][1]["carrier"], len(d["left_out"]))')"
+fi
+mv "$B/iwinfo" "$T/iwinfo.save"
+run "$SH" openwrt-wifi status
+expect_has "wifi: no iwinfo: absent with its package" "$OUT" "iwinfo: absent (package iwinfo): no live radio state"
+mv "$T/iwinfo.save" "$B/iwinfo"
+echo '{ }' > "$D/ubus.network.wireless.status"
+run "$SH" openwrt-wifi status
+expect_eq "wifi: a router without Wi-Fi" "0|ok: 0 radios (0 up), 0 Wi-Fi networks" "$RC|$OUT"
+
+heading "openwrt-packages ($SH)"
+read_router
+printf '%s\n' 'base-files - 1665~29397011cc' 'busybox - 1.36.1-r2' 'ctrl-exec-plugin-openwrt - 0.3.15' > "$D/opkg.installed"
+echo 'busybox - 1.36.1-r2 - 1.36.1-r3' > "$D/opkg.upgradable"
+run "$SH" openwrt-packages installed
+expect_eq "packages installed" "base-files 1665~29397011cc|busybox 1.36.1-r2|ctrl-exec-plugin-openwrt 0.3.15|ok: 3 packages installed (opkg)" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-packages installed --json
+expect_eq "packages installed --json" '{"manager":"opkg","packages":[{"name":"base-files","version":"1665~29397011cc"},{"name":"busybox","version":"1.36.1-r2"},{"name":"ctrl-exec-plugin-openwrt","version":"0.3.15"}],"count":3,"truncated":0}' "$OUT"
+: > "$STUB_LOG"
+run "$SH" openwrt-packages upgradable
+expect_eq "packages upgradable without lists: unknown, never none" "0|ok: upgradable unknown: no package lists (opkg update has not run since boot)" "$RC|$OUT"
+expect_eq "  and opkg list-upgradable not run" 0 "$(calls opkg)"
+mkdir -p "$R/var/opkg-lists"
+touch "$R/var/opkg-lists/openwrt_core"
+run "$SH" openwrt-packages upgradable --json
+expect_eq "packages upgradable with lists" '{"manager":"opkg","lists":"present","packages":[{"name":"busybox","installed":"1.36.1-r2","available":"1.36.1-r3"}],"count":1,"truncated":0}' "$OUT"
+rm -rf "$R/var/opkg-lists"
+mkdir -p "$R/srv/lists"
+touch "$R/srv/lists/x"
+printf 'dest root /\nlists_dir ext /srv/lists\n' > "$R/etc/opkg.conf"
+run "$SH" openwrt-packages upgradable
+expect_eq "packages: lists_dir from /etc/opkg.conf" "busybox 1.36.1-r2 -> 1.36.1-r3|ok: 1 packages upgradable (opkg lists)" "$(paste -sd '|' <<< "$OUT")"
+touch "$D/opkg.fail"
+run "$SH" openwrt-packages installed
+expect_eq "packages: opkg failing exits 1" 1 "$RC"
+rm -f "$D/opkg.fail" "$R/etc/opkg.conf"
+run "$SH" openwrt-packages list
+expect_eq "packages: unknown subcommand refused" 2 "$RC"
+done
+
 # --- schema sidecars ---------------------------------------------------------
 heading "Schema sidecars"
 if command -v python3 > /dev/null 2>&1; then
@@ -930,6 +1638,48 @@ EOF
     check_render openwrt-network-remove '{"name": "lan", "preview": true}' 3
     check_render openwrt-network-confirm '{"action": "status"}' 0
     check_render openwrt-network-confirm '{"action": "confirm", "name": "vlan201"}' 1
+    read_router
+    printf '%s\n' 'Server:		127.0.0.1' 'Address:	127.0.0.1:53' '' 'Name:	nas.lan' 'Address: 192.0.2.20' > "$D/nslookup.out"
+    printf '%s\n' '3 packets transmitted, 1 packets received, 66% packet loss' > "$D/ping.out"
+    echo closed > "$D/nc.mode"
+    echo '[    1.000000] x' > "$D/dmesg.out"
+    echo 'busybox - 1.36.1-r2' > "$D/opkg.installed"
+    check_render openwrt-status '{}' 0
+    check_render openwrt-status '{"json": true}' 0
+    check_render openwrt-interfaces '{"json": true, "text": true}' 0
+    check_render openwrt-routes '{"action": "routes", "table": "main"}' 0
+    check_render openwrt-routes '{"action": "neighbours", "json": true}' 0
+    check_render openwrt-ipv6 '{}' 0
+    check_render openwrt-firewall-show '{"json": true}' 0
+    check_render openwrt-dhcp-leases '{"network": "lan"}' 0
+    check_render openwrt-dhcp-leases '{"network": "nosuch"}' 4
+    check_render openwrt-dns '{"action": "show"}' 0
+    check_render openwrt-dns '{"action": "resolve", "name": "nas.lan", "type": "a", "json": true}' 0
+    check_render openwrt-reach '{"action": "ping", "host": "192.0.2.10", "count": 1, "from": "lan", "family": "4"}' 0
+    check_render openwrt-reach '{"action": "trace", "host": "192.0.2.10", "hops": 1}' 1
+    check_render openwrt-reach '{"action": "tcp", "host": "192.0.2.10", "port": 22, "timeout": 1, "json": true}' 0
+    check_render openwrt-capture '{"interface": "eth1", "proto": "tcp", "port": 22, "host": "192.0.2.10", "family": "4", "count": 1, "seconds": 1}' 0
+    check_render openwrt-conntrack '{"action": "count"}' 0
+    check_render openwrt-conntrack '{"action": "host", "address": "192.0.2.10", "limit": 5}' 0
+    check_render openwrt-conntrack '{"action": "top", "limit": 5}' 0
+    check_render openwrt-kernel-log '{"lines": 5, "grep": "x", "json": true}' 0
+    check_render openwrt-vpn '{"interface": "wg0"}' 0
+    check_render openwrt-wifi '{}' 0
+    check_render openwrt-packages '{"action": "installed"}' 0
+    check_render openwrt-packages '{"action": "upgradable", "json": true}' 0
+    # the schema's bounds agree with the script's
+    bounds() { python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"][sys.argv[2]]; print(p["minimum"], p["maximum"])' "$DIR/$1.sh.schema.json" "$2"; }
+    expect_eq "reach schema count bounds = script bounds" "1 10" "$(bounds openwrt-reach count)"
+    expect_eq "reach schema hops bounds = script bounds" "1 30" "$(bounds openwrt-reach hops)"
+    expect_eq "reach schema timeout bounds = script bounds" "1 15" "$(bounds openwrt-reach timeout)"
+    expect_eq "capture schema count bounds = script bounds" "1 1000" "$(bounds openwrt-capture count)"
+    expect_eq "capture schema seconds bounds = script bounds" "1 60" "$(bounds openwrt-capture seconds)"
+    expect_eq "kernel-log schema lines bounds = script bounds" "1 1000" "$(bounds openwrt-kernel-log lines)"
+    # every script that reports offers json, first among its options
+    for s in $SCRIPTS; do
+        case "$s" in openwrt-firewall-reload|openwrt-service-restart|openwrt-network-add|openwrt-network-remove|openwrt-network-confirm) continue ;; esac
+        expect_eq "$s schema: json is the first property" json "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]; k=[x for x in p if x not in ("action","name","host","port","address","interface")]; print(k[0] if k else "-")' "$DIR/$s.sh.schema.json")"
+    done 2> /dev/null
     expect_eq "add schema window bounds = script bounds" "10 600" "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["arguments"]["properties"]["window"]; print(p["minimum"], p["maximum"])' "$DIR/openwrt-network-add.sh.schema.json")"
     expect_eq "confirm schema actions = script actions" "confirm rollback status" "$(python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["arguments"]["properties"]["action"]["enum"])))' "$DIR/openwrt-network-confirm.sh.schema.json")"
     # the schema's own bounds agree with the script's
@@ -961,7 +1711,9 @@ expect_eq "install exits 0" 0 "$RC"
 for s in $SCRIPTS; do
     [ -x "$I/opt/ctrl-exec-scripts/$s.sh" ] && cmp -s "$DIR/$s.sh" "$I/opt/ctrl-exec-scripts/$s.sh" && pass "installed $s.sh" || fail "installed $s.sh"
 done
-expect_eq "eight entries appended, each once" 8 "$(grep -c '^openwrt-.* profile=openwrt$' "$I/etc/ctrl-exec-agent/scripts.conf")"
+expect_eq "an entry per script appended, each once" "$(wc -w <<< "$SCRIPTS")" "$(grep -c '^openwrt-.* profile=openwrt$' "$I/etc/ctrl-exec-agent/scripts.conf")"
+expect_eq "twenty-two scripts" 22 "$(wc -w <<< "$SCRIPTS")"
+[ -f "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-read.lib" ] && cmp -s "$DIR/openwrt-read.lib" "$I/opt/ctrl-exec-scripts/openwrt-read.lib" && pass "openwrt-read.lib installed beside the scripts, not executable" || fail "openwrt-read.lib installed beside the scripts, not executable"
 [ -f "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && [ ! -x "$I/opt/ctrl-exec-scripts/openwrt-network.lib" ] && cmp -s "$DIR/openwrt-network.lib" "$I/opt/ctrl-exec-scripts/openwrt-network.lib" && pass "openwrt-network.lib installed beside the scripts, not executable" || fail "openwrt-network.lib installed beside the scripts, not executable"
 expect_lacks "no scripts.conf entry for the library" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "openwrt-network.lib"
 expect_has "the library checked with sh -n" "$OUT" "ok sh -n /opt/ctrl-exec-scripts/openwrt-network.lib"

@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "description": "The firewall as configured (every uci firewall section: defaults, zones, forwardings, port forwards, rules, nat) and as applied by fw4 (nft list table inet fw4): table loaded or not, per zone loaded or not, its devices and subnets, input/output/forward policy as loaded, masquerade, and every rule counter (packets, bytes) by its fw4 comment. At most 1000 counters. On fw3 the configuration only. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage. Needs root for nft.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [
+    "show",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    }
+  ]
+}

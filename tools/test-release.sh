@@ -93,23 +93,29 @@ else
         [ "$(field Architecture)" = all ] && ok "ipk Architecture all" || bad "ipk Architecture is '$(field Architecture)'"
         [ "$(field Depends)" = "busybox, ubus, uci, logd, rpcd" ] && ok "ipk Depends on OpenWrt packages only (rpcd for the network scripts)" || bad "ipk Depends is '$(field Depends)'"
         grep -q 'network' "$ctl" && ok "ipk description names the network scripts" || bad "ipk description does not name the network scripts"
+        grep -q 'Twenty-two' "$ctl" && grep -q 'WireGuard' "$ctl" && ok "ipk description names the read scripts" || bad "ipk description does not name the read scripts"
         [ -x "$T/ipk/control/postinst" ] && ok "ipk postinst executable" || bad "ipk postinst"
         bad_owner="$(tar -tvzf "$T/ipk/outer/data.tar.gz" | awk '$2 != "0/0"' | head -n 1)"
         [ -z "$bad_owner" ] && ok "ipk data owned 0/0" || bad "ipk data not root-owned: $bad_owner"
         share="$T/ipk/data/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt"
         for s in openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log \
-            openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm; do
+            openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm \
+            openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show \
+            openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack \
+            openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages; do
             if [ -x "$share/$s.sh" ] && cmp -s "$share/$s.sh" "$REPO/ce-agent-plugins/openwrt/$s.sh"; then
                 ok "ipk carries the tree's $s.sh, executable"
             else
                 bad "ipk $s.sh missing, not executable or different from the tree"
             fi
         done
-        if [ -f "$share/openwrt-network.lib" ] && [ ! -x "$share/openwrt-network.lib" ] && cmp -s "$share/openwrt-network.lib" "$REPO/ce-agent-plugins/openwrt/openwrt-network.lib"; then
-            ok "ipk carries the tree's openwrt-network.lib, not executable"
-        else
-            bad "ipk openwrt-network.lib missing, executable or different from the tree"
-        fi
+        for l in openwrt-network.lib openwrt-read.lib; do
+            if [ -f "$share/$l" ] && [ ! -x "$share/$l" ] && cmp -s "$share/$l" "$REPO/ce-agent-plugins/openwrt/$l"; then
+                ok "ipk carries the tree's $l, not executable"
+            else
+                bad "ipk $l missing, executable or different from the tree"
+            fi
+        done
         [ -x "$share/install.sh" ] && ok "ipk carries install.sh" || bad "ipk install.sh"
         [ ! -e "$share/test" ] && ok "ipk has no test/" || bad "ipk ships test/"
         others="$(find "$T/ipk/data" -type f ! -path "$share/*" | head -n 1)"

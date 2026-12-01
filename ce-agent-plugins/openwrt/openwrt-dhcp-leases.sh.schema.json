@@ -1,0 +1,39 @@
+{
+  "version": "1",
+  "description": "The DHCP pools (subnet, address range, lease time, ignore, dhcpv4/dhcpv6/ra) and the current leases: IPv4 from dnsmasq (address, MAC, host name, seconds left or never, the network whose subnet holds it), IPv6 from odhcpd (addresses, DUID, IAID, host name, seconds valid, network). Optionally one network only. At most 2000 leases. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage, 4 no such network.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "network": {
+        "type": "string",
+        "description": "Only this network's pool and leases (the dhcp section name, such as lan).",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}$"
+      }
+    }
+  },
+  "argv": [
+    "list",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "network",
+      "flag": "--network"
+    }
+  ]
+}

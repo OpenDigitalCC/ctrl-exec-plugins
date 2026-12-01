@@ -35,10 +35,11 @@ while [ $# -gt 0 ]; do
 done
 SCRIPT_DIR="$ROOT$SCRIPT_DIR_HOST"
 AGENT_DIR="$ROOT/etc/ctrl-exec-agent"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm"
-# sourced by the openwrt-network-* scripts from their own folder (644, no
-# scripts.conf entry: it is not run)
-LIBS="openwrt-network.lib"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages"
+# sourced by the scripts from their own folder (644, no scripts.conf entry:
+# they are not run): openwrt-network.lib by the network scripts and some
+# reads, openwrt-read.lib by the reads
+LIBS="openwrt-network.lib openwrt-read.lib"
 PROFILE=openwrt
 
 CHANGED=0 WARNED=0 FAILED=0
@@ -55,8 +56,9 @@ own_root() { [ -n "${OWRT_ALLOW_NONROOT:-}" ] || chown root:root "$1"; }
 profile_snippet() {
     cat <<EOF
   [profile $PROFILE]
-  # no run_as: the scripts run as root (firewall reload, init scripts and
-  # the ubus calls of logread, hostapd and rpcd need it under OpenWrt's defaults)
+  # no run_as: the scripts run as root (firewall reload, init scripts, the
+  # ubus calls of logread, hostapd and rpcd, nft, dmesg, ping, tcpdump, wg
+  # and the conntrack table need it under OpenWrt's defaults)
   no_new_privileges = yes
 EOF
 }

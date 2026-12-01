@@ -1,0 +1,64 @@
+{
+  "version": "1",
+  "description": "resolve: resolve a name with the router's own resolver (nslookup; dnsmasq by default), A and AAAA or one of them; stopped after 15 s; the server asked, the addresses, any CNAME. show: dnsmasq's upstream servers (uci, and the resolv file with the interface each came from) and the local records (uci domain, host, cname, address entries, /etc/hosts; at most 1000). Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 1 failed (timeout, no server), 2 usage, 4 not found (NXDOMAIN or no address of the type).",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "resolve or show.",
+        "enum": [
+          "resolve",
+          "show"
+        ]
+      },
+      "name": {
+        "type": "string",
+        "description": "resolve only: the host name or address to resolve.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$",
+        "maxLength": 253
+      },
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "type": {
+        "type": "string",
+        "description": "resolve only: a or aaaa (default both).",
+        "enum": [
+          "a",
+          "aaaa"
+        ]
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "name"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "type",
+      "flag": "--type"
+    }
+  ]
+}

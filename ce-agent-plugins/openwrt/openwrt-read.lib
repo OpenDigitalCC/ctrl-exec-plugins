@@ -1,0 +1,258 @@
+# shellcheck shell=sh disable=SC2034  # variables are for the scripts that source this
+# openwrt-read.lib - shared by the openwrt read scripts (status, interfaces,
+# routes, ipv6, firewall-show, dhcp-leases, dns, reach, capture, conntrack,
+# kernel-log, vpn, wifi, packages). Sourced from the scripts' own folder,
+# never run. Root-owned beside the scripts (install.sh puts it there, 644).
+#
+# POSIX sh for busybox ash: no bashisms. OWRT_ROOT is a test-only prefix for
+# /etc, /sys, /proc, /tmp and /var; leave it unset.
+#
+# What every read script shares:
+# - Text by default, one JSON object with --json (--text accepted, a no-op).
+# - Exit 0 done, 1 failed, 2 usage, 3 refused, 4 not found.
+# - Arguments are plain tokens, checked here (*_ok); anything else is usage.
+# - A tool the router lacks is reported absent with the package that has it.
+# - Temporary files are private (umask 077) and removed on exit.
+
+umask 077
+ROOT="${OWRT_ROOT:-}"
+TAB="$(printf '\t')"
+TMPD=''
+BG_SUB=''
+BG_PIDF=''
+BG_RCF=''
+BG_RC=''
+BG_N=0
+
+# tmp_init NAME: a private temporary folder in TMPD, removed on exit (with
+# any command bg_start left running)
+tmp_init() {
+    TMPD="${TMPDIR:-/tmp}/$1.$$"
+    rm -rf "$TMPD"
+    mkdir -m 700 "$TMPD" || exit 1
+    trap 'bg_stop; rm -rf "$TMPD"' EXIT
+    trap 'exit 130' INT TERM
+}
+
+# --- argument checks: 0 when VALUE has the shape -----------------------------
+
+# ifname_ok VALUE: an interface or device name: letters, digits and . _ @ -,
+# a letter or digit first, at most 32 characters
+ifname_ok() {
+    case "$1" in
+        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.@-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 32 ]
+}
+
+# num_ok VALUE MIN MAX: a whole number MIN-MAX, no leading zero
+num_ok() {
+    case "$1" in
+        ''|*[!0-9]*|0?*) return 1 ;;
+    esac
+    [ "${#1}" -le 6 ] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
+# ip4_ok VALUE: a dotted IPv4 address, no leading zeros
+ip4_ok() {
+    case "$1" in
+        ''|*[!0-9.]*) return 1 ;;
+    esac
+    awk -v a="$1" 'BEGIN {
+        if (split(a, p, ".") != 4) exit 1
+        for (i = 1; i <= 4; i++) if (p[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || p[i] + 0 > 255) exit 1
+        exit 0
+    }'
+}
+
+# ip6_ok VALUE: an IPv6 address in the usual forms (hex groups, one "::",
+# an IPv4 tail), at most 45 characters
+ip6_ok() {
+    case "$1" in
+        ''|*[!0-9A-Fa-f:.]*|*:::*|*::*::*) return 1 ;;
+        *:*) ;;
+        *) return 1 ;;
+    esac
+    [ "${#1}" -le 45 ] || return 1
+    awk -v a="$1" 'BEGIN {
+        n = split(a, g, ":")
+        if (n < 3 || n > 9) exit 1
+        for (i = 1; i <= n; i++) {
+            if (g[i] == "") continue
+            if (i == n && g[i] ~ /\./) continue
+            if (g[i] !~ /^[0-9A-Fa-f][0-9A-Fa-f]?[0-9A-Fa-f]?[0-9A-Fa-f]?$/) exit 1
+        }
+        exit 0
+    }'
+}
+
+# host_ok VALUE: a host name: letters, digits, . - _, a letter or digit
+# first, no "..", at most 253 characters
+host_ok() {
+    case "$1" in
+        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*) return 1 ;;
+    esac
+    [ "${#1}" -le 253 ]
+}
+
+# target_ok VALUE: an IPv4 or IPv6 address or a host name
+target_ok() { ip4_ok "$1" || ip6_ok "$1" || host_ok "$1"; }
+
+# --- JSON ----------------------------------------------------------------------
+
+# AWK_LIB: awk functions for the renderers, put before a script's program:
+#   esc(s)  s escaped for a JSON string     js(s)  s as a JSON string
+#   jn(v)   v as a JSON number, or null     jb(v)  1/true/yes/on -> true, else false
+#   dash(v) v, or "-" when empty
+AWK_LIB='
+function esc(s,    out, i, c, n) {
+    if (!_ctl_set) { _ctl = ""; for (i = 1; i < 32; i++) _ctl = _ctl sprintf("%c", i); _ctl_set = 1 }
+    out = ""; n = length(s)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") out = out "\\\\"
+        else if (c == "\"") out = out "\\\""
+        else if (c < " ") out = out sprintf("\\u%04x", index(_ctl, c))
+        else out = out c
+    }
+    return out
+}
+function js(s) { return "\"" esc(s) "\"" }
+function jn(v) { return (v ~ /^-?[0-9]+(\.[0-9]+)?$/) ? v : "null" }
+function jb(v) { return (v == "1" || v == "true" || v == "yes" || v == "on") ? "true" : "false" }
+function dash(v) { return (v == "") ? "-" : v }
+'
+
+# jflat: JSON on stdin (ubus prints it) as "path<TAB>value" lines, one per
+# string, number, true, false or null; path is the keys and array indexes
+# from the top joined by "/" (interface/0/ipv4-address/0/address). String
+# escapes are undone (\n, \r, \t become a space); empty objects and arrays
+# give no line. One pass, no buffering: any JSON layout, strings never span
+# lines in JSON.
+jflat() {
+    awk '
+    function emit(v,    p, j) {
+        p = ""
+        for (j = 1; j <= d; j++) p = p (j > 1 ? "/" : "") k[j]
+        print p "\t" v
+    }
+    {
+        n = length($0); i = 1
+        while (i <= n) {
+            c = substr($0, i, 1)
+            if (c == " " || c == "\t" || c == "\r") { i++; continue }
+            if (c == "{") { d++; t[d] = "o"; k[d] = ""; ek[d] = 1; i++; continue }
+            if (c == "[") { d++; t[d] = "a"; k[d] = 0; i++; continue }
+            if (c == "}" || c == "]") { if (d > 0) d--; i++; continue }
+            if (c == ",") { if (t[d] == "a") k[d]++; else ek[d] = 1; i++; continue }
+            if (c == ":") { ek[d] = 0; i++; continue }
+            if (c == "\"") {
+                v = ""; i++
+                while (i <= n) {
+                    c = substr($0, i, 1)
+                    if (c == "\\") {
+                        c = substr($0, i + 1, 1); i += 2
+                        if (c == "n" || c == "r" || c == "t") v = v " "
+                        else if (c == "u") v = v "\\u"
+                        else v = v c
+                        continue
+                    }
+                    if (c == "\"") { i++; break }
+                    v = v c; i++
+                }
+                if (t[d] == "o" && ek[d]) k[d] = v
+                else if (d > 0) emit(v)
+                continue
+            }
+            v = ""
+            while (i <= n) {
+                c = substr($0, i, 1)
+                if (c == "," || c == "}" || c == "]" || c == " " || c == "\t" || c == "\r") break
+                v = v c; i++
+            }
+            if (d > 0) emit(v)
+        }
+    }'
+}
+
+# --- the router ------------------------------------------------------------------
+
+# iface_dev NAME: DEV = the network device of logical interface NAME
+# (netifd's l3_device, else its device), or NAME itself when it is a network
+# device. 1 when it is neither.
+iface_dev() {
+    DEV=''
+    if command -v ubus > /dev/null 2>&1; then
+        DEV="$(ubus call "network.interface.$1" status 2> /dev/null | jflat |
+            awk -F "$TAB" '$1 == "l3_device" { l = $2 } $1 == "device" { d = $2 } END { print (l != "") ? l : d }')"
+    fi
+    [ -n "$DEV" ] && return 0
+    if [ -e "$ROOT/sys/class/net/$1" ]; then
+        DEV="$1"
+        return 0
+    fi
+    return 1
+}
+
+# --- a command with a time limit (busybox on OpenWrt has no timeout) ---------------
+
+# bg_start OUT CMD...: start CMD in the background, stdin /dev/null, stdout
+# and stderr to OUT. Needs tmp_init. bg_pid prints its pid once it has one.
+bg_start() {
+    _bo="$1"
+    shift
+    BG_N=$((BG_N + 1))
+    BG_PIDF="$TMPD/bg.$BG_N.pid"
+    BG_RCF="$TMPD/bg.$BG_N.rc"
+    (
+        "$@" < /dev/null > "$_bo" 2>&1 &
+        echo "$!" > "$BG_PIDF"
+        wait "$!"
+        echo "$?" > "$BG_RCF.new"
+        mv -f "$BG_RCF.new" "$BG_RCF"
+    ) &
+    BG_SUB=$!
+}
+
+bg_pid() { [ -n "$BG_PIDF" ] && cat "$BG_PIDF" 2> /dev/null; }
+
+# bg_wait SECONDS [CHECK]: wait for the command bg_start started, at most
+# SECONDS (checked once a second). CHECK, a function, is asked before each
+# second: when it returns 0 the wait ends there, the command still running.
+# Returns 0 the command ended (BG_RC its exit), 1 stopped at the limit
+# (BG_RC 124), 2 CHECK ended the wait (BG_RC empty).
+bg_wait() {
+    _bl="$1"
+    _bt=0
+    BG_RC=''
+    while [ ! -f "$BG_RCF" ]; do
+        if [ -n "${2:-}" ] && "$2"; then
+            return 2
+        fi
+        if [ "$_bt" -ge "$_bl" ]; then
+            bg_stop
+            BG_RC=124
+            return 1
+        fi
+        sleep 1
+        _bt=$((_bt + 1))
+    done
+    BG_RC="$(cat "$BG_RCF")"
+    wait "$BG_SUB" 2> /dev/null
+    BG_SUB=''
+    return 0
+}
+
+# bg_stop: stop the command bg_start started, if it still runs
+bg_stop() {
+    [ -n "$BG_SUB" ] || return 0
+    _bp="$(bg_pid)"
+    if [ -n "$_bp" ]; then
+        kill "$_bp" 2> /dev/null
+        wait "$BG_SUB" 2> /dev/null
+    else
+        kill "$BG_SUB" 2> /dev/null
+    fi
+    BG_SUB=''
+    return 0
+}

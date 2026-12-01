@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T12:26:51Z
+Generated: 2026-12-01T12:29:36Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -27,7 +27,36 @@ Generated: 2026-12-01T12:26:51Z
   PASS  package has openwrt-network-remove.sh.schema.json
   PASS  package has openwrt-network-confirm.sh, executable
   PASS  package has openwrt-network-confirm.sh.schema.json
+  PASS  package has openwrt-status.sh, executable
+  PASS  package has openwrt-status.sh.schema.json
+  PASS  package has openwrt-interfaces.sh, executable
+  PASS  package has openwrt-interfaces.sh.schema.json
+  PASS  package has openwrt-routes.sh, executable
+  PASS  package has openwrt-routes.sh.schema.json
+  PASS  package has openwrt-ipv6.sh, executable
+  PASS  package has openwrt-ipv6.sh.schema.json
+  PASS  package has openwrt-firewall-show.sh, executable
+  PASS  package has openwrt-firewall-show.sh.schema.json
+  PASS  package has openwrt-dhcp-leases.sh, executable
+  PASS  package has openwrt-dhcp-leases.sh.schema.json
+  PASS  package has openwrt-dns.sh, executable
+  PASS  package has openwrt-dns.sh.schema.json
+  PASS  package has openwrt-reach.sh, executable
+  PASS  package has openwrt-reach.sh.schema.json
+  PASS  package has openwrt-capture.sh, executable
+  PASS  package has openwrt-capture.sh.schema.json
+  PASS  package has openwrt-conntrack.sh, executable
+  PASS  package has openwrt-conntrack.sh.schema.json
+  PASS  package has openwrt-kernel-log.sh, executable
+  PASS  package has openwrt-kernel-log.sh.schema.json
+  PASS  package has openwrt-vpn.sh, executable
+  PASS  package has openwrt-vpn.sh.schema.json
+  PASS  package has openwrt-wifi.sh, executable
+  PASS  package has openwrt-wifi.sh.schema.json
+  PASS  package has openwrt-packages.sh, executable
+  PASS  package has openwrt-packages.sh.schema.json
   PASS  package has openwrt-network.lib, not executable
+  PASS  package has openwrt-read.lib, not executable
   PASS  package has no test/
   PASS  files are root-owned
   PASS  the package activated nothing (no /opt/ctrl-exec-scripts)
@@ -38,7 +67,7 @@ Generated: 2026-12-01T12:26:51Z
   PASS  dry-run changed nothing
   PASS  dry-run left scripts.conf
   PASS  install.sh exits 0
-  PASS  eight scripts.conf entries
+  PASS  a scripts.conf entry per script (22)
   PASS  agent.conf untouched
   PASS  installed scripts pass sh -n
   PASS  second run changes nothing
@@ -50,6 +79,20 @@ Generated: 2026-12-01T12:26:51Z
   PASS  openwrt-network-add: no args exits 2
   PASS  openwrt-network-remove: no args exits 2
   PASS  openwrt-network-confirm: no args exits 2
+  PASS  openwrt-status: no args exits 2
+  PASS  openwrt-interfaces: no args exits 2
+  PASS  openwrt-routes: no args exits 2
+  PASS  openwrt-ipv6: no args exits 2
+  PASS  openwrt-firewall-show: no args exits 2
+  PASS  openwrt-dhcp-leases: no args exits 2
+  PASS  openwrt-dns: no args exits 2
+  PASS  openwrt-reach: no args exits 2
+  PASS  openwrt-capture: no args exits 2
+  PASS  openwrt-conntrack: no args exits 2
+  PASS  openwrt-kernel-log: no args exits 2
+  PASS  openwrt-vpn: no args exits 2
+  PASS  openwrt-wifi: no args exits 2
+  PASS  openwrt-packages: no args exits 2
   PASS  service name '-x' refused
   PASS  service name '..' refused
   PASS  service name '../network' refused
@@ -146,9 +189,90 @@ Generated: 2026-12-01T12:26:51Z
   PASS  and says nothing changed
   PASS  add without rpcd changed no config
   PASS  add without rpcd left no pending state
+  PASS  openwrt-status: no args exits 2
+  PASS  openwrt-status: unknown subcommand exits 2
+  PASS  openwrt-interfaces: no args exits 2
+  PASS  openwrt-interfaces: unknown subcommand exits 2
+  PASS  openwrt-routes: no args exits 2
+  PASS  openwrt-routes: unknown subcommand exits 2
+  PASS  openwrt-ipv6: no args exits 2
+  PASS  openwrt-ipv6: unknown subcommand exits 2
+  PASS  openwrt-firewall-show: no args exits 2
+  PASS  openwrt-firewall-show: unknown subcommand exits 2
+  PASS  openwrt-dhcp-leases: no args exits 2
+  PASS  openwrt-dhcp-leases: unknown subcommand exits 2
+  PASS  openwrt-dns: no args exits 2
+  PASS  openwrt-dns: unknown subcommand exits 2
+  PASS  openwrt-reach: no args exits 2
+  PASS  openwrt-reach: unknown subcommand exits 2
+  PASS  openwrt-capture: no args exits 2
+  PASS  openwrt-capture: unknown subcommand exits 2
+  PASS  openwrt-conntrack: no args exits 2
+  PASS  openwrt-conntrack: unknown subcommand exits 2
+  PASS  openwrt-kernel-log: no args exits 2
+  PASS  openwrt-kernel-log: unknown subcommand exits 2
+  PASS  openwrt-vpn: no args exits 2
+  PASS  openwrt-vpn: unknown subcommand exits 2
+  PASS  openwrt-wifi: no args exits 2
+  PASS  openwrt-wifi: unknown subcommand exits 2
+  PASS  openwrt-packages: no args exits 2
+  PASS  openwrt-packages: unknown subcommand exits 2
+  PASS  status exits 0
+  PASS  status: release from /etc/openwrt_release
+  PASS  status: storage from busybox df -kP
+  PASS  status: result line
+  PASS  status --json parses: target
+  PASS  status --json: uptime is a number
+  PASS  status --json: memory total from /proc/meminfo
+  PASS  interfaces exits 0 (no netifd here)
+  PASS  interfaces: the loopback device from sysfs
+  PASS  interfaces --json parses: lo
+  PASS  routes exits 0 (busybox ip)
+  PASS  routes: result line
+  PASS  routes --table all --json: the local table
+  PASS  neighbours --json parses
+  PASS  ipv6 exits 0
+  PASS  ipv6 --json: real uci read
+  PASS  firewall-show exits 0
+  PASS  firewall-show: the image's lan zone
+  PASS  firewall-show: nft not permitted here: configuration only
+  PASS  firewall-show --json parses: engine
+  PASS  dhcp-leases exits 0
+  PASS  dhcp-leases: lan pool from the image's config
+  PASS  dhcp-leases: the lease in lan
+  PASS  dhcp-leases --json: remaining seconds
+  PASS  dns show exits 0
+  PASS  dns show --json: the image's dnsmasq domain
+  PASS  dns resolve: an answer or a failure, no hang (exit 1, 1 s)
+  PASS  dns resolve: within its 15 s limit
+  PASS  dns resolve: a bad name refused
+  PASS  ping 127.0.0.1 exits 0
+  PASS  ping: busybox summary parsed
+  PASS  ping ::1 from lo --json
+  PASS  trace 127.0.0.1 reaches it
+  PASS  trace: result line
+  PASS  tcp to a closed port: refused, exit 1
+  PASS  tcp: refused named
+  PASS  tcp to a listening server: connected (ESTABLISHED seen in /proc/net/tcp)
+  PASS  tcp: answered before the timeout ran out
+  PASS  tcp: the server's banner is not passed on
+  PASS  ping --from an unknown interface: exit 4
+  PASS  capture without tcpdump: absent, exit 0
+  PASS  capture: a raw expression refused
+  PASS  vpn without wireguard-tools: config only
+  PASS  wifi: no netifd, no radios: exit 0
+  PASS  wifi: result line
+  PASS  conntrack count: ok: 0 connections tracked, limit 262144 (0.0%)
+  PASS  conntrack top: exit 0
+  PASS  kernel-log: dmesg refused here (no CAP_SYSLOG): exit 1 with its reason
+  PASS  packages installed exits 0 (real opkg)
+  PASS  packages: busybox listed
+  PASS  packages --json: manager opkg
+  PASS  packages --json: more than 100 packages
+  PASS  packages upgradable without lists: missing, not none
   PASS  opkg remove exits 0
   PASS  package files removed (opkg leaves empty folders)
   PASS  installed scripts stay (operator's to remove)
 
-Results: 144 passed, 0 failed, 0 skipped
+Results: 268 passed, 0 failed, 0 skipped
 VERDICT: PASS

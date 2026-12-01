@@ -1,0 +1,39 @@
+{
+  "version": "1",
+  "description": "WireGuard status: per interface its state, listening port, public key and addresses, and per peer the description, public key, endpoint, allowed IPs, last handshake, rx/tx bytes and keepalive, from uci and from wg show (package wireguard-tools; without it the configuration only). Private and pre-shared keys never reach the output and are named as left out. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage, 4 no such WireGuard interface. Needs root for wg.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "interface": {
+        "type": "string",
+        "description": "Only this WireGuard interface.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}$"
+      }
+    }
+  },
+  "argv": [
+    "status",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "interface",
+      "flag": "--interface"
+    }
+  ]
+}

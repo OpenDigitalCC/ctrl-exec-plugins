@@ -9,9 +9,10 @@ brand: odcc
 ## Purpose
 
 A ctrl-exec agent on an OpenWrt router has nothing OpenWrt-specific to run
-out of the box. This plugin adds eight agent scripts, each allowlisted and
-profiled on its own, that use the router's own shell and tools (busybox `ash`,
-`ubus`, `uci`, `logread`, `rpcd`):
+out of the box. This plugin adds twenty-two agent scripts, each allowlisted
+and profiled on its own, that use the router's own shell and tools (busybox
+`ash`, `ubus`, `uci`, `logread`, `rpcd`, `nft`). Reading and changing are
+separate scripts, so a grant by script name can allow reading alone:
 
 | Script | What it does | Changes the router |
 |---|---|---|
@@ -23,6 +24,20 @@ profiled on its own, that use the router's own shell and tools (busybox `ash`,
 | `openwrt-network-add` | add a network (interface, DHCP, zone, forwardings) as one unit, with rollback | yes |
 | `openwrt-network-remove` | remove a network `openwrt-network-add` made, with rollback | yes |
 | `openwrt-network-confirm` | keep (`confirm`), undo (`rollback`) or look at (`status`) a pending network change | yes |
+| `openwrt-status` | release, board, uptime, load, memory, free storage, clock and NTP | no |
+| `openwrt-interfaces` | logical interfaces (netifd) and devices (link, MAC, MTU, speed, counters), the WAN lease | no |
+| `openwrt-routes` | IPv4 and IPv6 routes, default routes, the ARP and NDP table | no |
+| `openwrt-ipv6` | outer IPv6 addresses, the delegated prefix, each network's prefix, RA and DHCPv6 settings | no |
+| `openwrt-firewall-show` | the firewall as configured and as fw4 loaded it, with packet counters | no |
+| `openwrt-dhcp-leases` | the DHCP pools and the current IPv4 and IPv6 leases | no |
+| `openwrt-dns` | resolve a name as the router does; the upstream servers and the local records | no |
+| `openwrt-reach` | ping, traceroute and a TCP connect test from the router, bounded | no |
+| `openwrt-capture` | a bounded packet capture on one interface, filter from a fixed vocabulary | no |
+| `openwrt-conntrack` | the connection table: size and limit, one address's entries, the busiest clients | no |
+| `openwrt-kernel-log` | the tail of `dmesg`, optionally filtered by a fixed text | no |
+| `openwrt-vpn` | WireGuard interfaces and peers: port, keys (public only), endpoints, handshakes, traffic | no |
+| `openwrt-wifi` | radios, Wi-Fi networks, channels and each wireless interface's state | no |
+| `openwrt-packages` | the installed packages, and the upgradable ones when the lists exist | no |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -37,6 +52,21 @@ The network scripts are the opposite: narrow. The caller names a network and
 its properties; the scripts own every `uci` call, there is no generic `uci set`,
 and a network change is applied with OpenWrt's own rollback (see "Network
 changes with rollback" below).
+
+The read scripts follow one set of rules:
+
+- Arguments are plain tokens (letters, digits and `_ . , : = @ + -`); a
+  capture filter is built from fixed fields, never taken as an expression.
+  Anything else is a usage error (exit 2) and runs nothing.
+- Secrets (private and pre-shared keys, passwords, Wi-Fi keys) never reach
+  the output; each one is named under "left out".
+- Exit 0 done, 1 failed, 2 usage, 3 refused, 4 not found.
+- Text by default, plain lines with one result line (`ok: ...`, `failed:
+  ...`, `not found: ...`, `absent: ...`) last; `--json` gives one object.
+- A tool the router lacks is reported absent with the package that has it,
+  and is not an error (exit 0).
+- Everything is bounded: counts, lines, packets, seconds, with the maxima
+  stated per script below.
 
 ## Output: text by default, `--json` for JSON
 
@@ -78,8 +108,21 @@ Tested on
 | procd init scripts, `firewall4` or `firewall` | the router (default) | firewall reload, service restart |
 | ctrl-exec agent, with the executor for root | the router | everything |
 
-All of these are in a default OpenWrt release image; nothing else is
-installed. No bash and no Perl in the scripts. `ip neigh` and `ip addr` work
+Used by the read scripts (busybox applets unless named):
+
+| What | Where | Used by |
+|---|---|---|
+| `nft` (`nftables-json`) | the router (default with `firewall4`) | `openwrt-firewall-show` (the applied ruleset) |
+| `ping`, `traceroute`, `nc`, `nslookup`, `dmesg`, `df` | busybox (default) | `openwrt-reach`, `openwrt-dns`, `openwrt-kernel-log`, `openwrt-status` |
+| `opkg` (24.10) or `apk` (25.12+) | the router (default) | `openwrt-packages` |
+| `/proc/net/nf_conntrack` (`kmod-nf-conntrack`) | the router (default with `firewall4`) | `openwrt-conntrack` |
+| netifd and odhcpd over `ubus` | the router (default) | `openwrt-interfaces`, `-ipv6`, `-dhcp-leases`, `-wifi`, `--from` in `-reach` and `-capture` |
+| `tcpdump-mini` or `tcpdump` | optional, not in the default image | `openwrt-capture`; without it the capture reports it absent |
+| `wireguard-tools` (`wg`) | optional | `openwrt-vpn` live state; without it the configuration only |
+| `iwinfo` | optional (default on images with Wi-Fi) | `openwrt-wifi` live state |
+
+All of the required ones are in a default OpenWrt release image; nothing
+else is installed. No bash and no Perl in the scripts. `ip neigh` and `ip addr` work
 with busybox `ip` or `ip-full`. The dependencies are declared in `sbom.json`
 (OpenWrt packages, not Debian ones) and in the package's `Depends:` (busybox,
 ubus, uci, logd, rpcd).
@@ -143,11 +186,11 @@ sh /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt/install.sh
 
 `install.sh [--script-dir DIR] [--dry-run]` (POSIX sh, runs under busybox):
 
-- puts the eight scripts in the script directory (default
-  `/opt/ctrl-exec-scripts`, root:root 755) and `openwrt-network.lib` beside
-  them (root:root 644; the network scripts source it from their own folder,
-  it is never run and has no `scripts.conf` entry), replacing only our own
-  files when they differ;
+- puts the twenty-two scripts in the script directory (default
+  `/opt/ctrl-exec-scripts`, root:root 755) and the libraries
+  `openwrt-network.lib` and `openwrt-read.lib` beside them (root:root 644;
+  the scripts source them from their own folder, they are never run and have
+  no `scripts.conf` entry), replacing only our own files when they differ;
 - stops before changing anything if `agent.conf` sets `script_dirs` and the
   script directory is not under it;
 - appends `<name> = <dir>/<name>.sh profile=openwrt` to
@@ -162,7 +205,7 @@ an edited `scripts.conf` or `agent.conf` by itself before the next request.
 
 ### Root, and the profile
 
-Under OpenWrt's defaults every script needs root:
+Under OpenWrt's defaults most scripts need root:
 
 | Script | Why root |
 |---|---|
@@ -172,13 +215,21 @@ Under OpenWrt's defaults every script needs root:
 | `openwrt-clients` | hostapd's `get_clients` is over ubus too; the leases and `ip neigh` alone work as any user, and Wi-Fi is then reported `failed` |
 | `openwrt-network-add`, `-remove`, `-confirm` | rpcd sessions and `uci` writes over ubus; `/var/run/openwrt-network.pending` |
 | `openwrt-network-show` | none under OpenWrt's defaults (the configs are world-readable); a config it cannot read is reported `failed` |
+| `openwrt-firewall-show` | `nft` reads the ruleset as root only; without it the configuration alone is shown |
+| `openwrt-reach`, `openwrt-capture` | raw sockets (`ping`, `traceroute`, `tcpdump`) |
+| `openwrt-conntrack` | `/proc/net/nf_conntrack` is readable by root only |
+| `openwrt-kernel-log` | OpenWrt restricts `dmesg` to root |
+| `openwrt-vpn` | `wg show` needs root |
+| `openwrt-packages` | `opkg` takes its lock in `/var/lock` |
+| `openwrt-status`, `-interfaces`, `-routes`, `-ipv6`, `-dhcp-leases`, `-dns`, `-wifi` | none under OpenWrt's defaults |
 
 The profile `install.sh` prints, to add to `/etc/ctrl-exec-agent/agent.conf`:
 
 ```ini
 [profile openwrt]
-# no run_as: the scripts run as root (firewall reload, init scripts and
-# the ubus calls of logread, hostapd and rpcd need it under OpenWrt's defaults)
+# no run_as: the scripts run as root (firewall reload, init scripts, the
+# ubus calls of logread, hostapd and rpcd, nft, dmesg, ping, tcpdump, wg
+# and the conntrack table need it under OpenWrt's defaults)
 no_new_privileges = yes
 ```
 
@@ -200,9 +251,26 @@ openwrt-network-show = /opt/ctrl-exec-scripts/openwrt-network-show.sh profile=op
 openwrt-network-add = /opt/ctrl-exec-scripts/openwrt-network-add.sh profile=openwrt
 openwrt-network-remove = /opt/ctrl-exec-scripts/openwrt-network-remove.sh profile=openwrt
 openwrt-network-confirm = /opt/ctrl-exec-scripts/openwrt-network-confirm.sh profile=openwrt
+openwrt-status = /opt/ctrl-exec-scripts/openwrt-status.sh profile=openwrt
+openwrt-interfaces = /opt/ctrl-exec-scripts/openwrt-interfaces.sh profile=openwrt
+openwrt-routes = /opt/ctrl-exec-scripts/openwrt-routes.sh profile=openwrt
+openwrt-ipv6 = /opt/ctrl-exec-scripts/openwrt-ipv6.sh profile=openwrt
+openwrt-firewall-show = /opt/ctrl-exec-scripts/openwrt-firewall-show.sh profile=openwrt
+openwrt-dhcp-leases = /opt/ctrl-exec-scripts/openwrt-dhcp-leases.sh profile=openwrt
+openwrt-dns = /opt/ctrl-exec-scripts/openwrt-dns.sh profile=openwrt
+openwrt-reach = /opt/ctrl-exec-scripts/openwrt-reach.sh profile=openwrt
+openwrt-capture = /opt/ctrl-exec-scripts/openwrt-capture.sh profile=openwrt
+openwrt-conntrack = /opt/ctrl-exec-scripts/openwrt-conntrack.sh profile=openwrt
+openwrt-kernel-log = /opt/ctrl-exec-scripts/openwrt-kernel-log.sh profile=openwrt
+openwrt-vpn = /opt/ctrl-exec-scripts/openwrt-vpn.sh profile=openwrt
+openwrt-wifi = /opt/ctrl-exec-scripts/openwrt-wifi.sh profile=openwrt
+openwrt-packages = /opt/ctrl-exec-scripts/openwrt-packages.sh profile=openwrt
 ```
 
-Leave out the lines for the operations a router should not offer. A caller
+Leave out the lines for the operations a router should not offer. The
+scripts that change nothing are `openwrt-clients`, `openwrt-log`,
+`openwrt-network-show` and the fourteen from `openwrt-status` on: a caller
+allowed only those can read the router and change nothing. A caller
 allowed `openwrt-network-add` or `-remove` must also be allowed
 `openwrt-network-confirm`, or every change it makes rolls back. Each
 script has a schema sidecar (`<script>.sh.schema.json`) giving it typed
@@ -298,6 +366,157 @@ arguments in `/openapi-live.json` and the MCP bridge.
   done, 1 too late or nothing pending, 2 usage, 3 the pending change is not
   for NAME or not ours.
 
+`openwrt-status.sh show [--json]`
+: Release, revision and target (`/etc/openwrt_release`); model, board name,
+  hostname and kernel (`ubus call system board`, else `/tmp/sysinfo` and
+  `uname`); uptime, load, memory (`/proc`); size, used and available space of
+  `/`, `/overlay` and `/tmp` (`df -kP`, each filesystem once); the clock (UTC
+  and epoch) and zone; NTP: enabled, servers, whether `ntpd` runs, and
+  `synced_since_boot`, true once busybox `ntpd` has reported a stratum since
+  the router started (OpenWrt's ntp hotplug script writes
+  `/var/state/dnsmasqsec` then). busybox `ntpd` cannot be asked whether it is
+  in sync now. `--json`: `{"release","board","uptime_s","load","memory_kb",
+  "storage","clock","ntp"}`. Exit 0, 2 usage.
+
+`openwrt-interfaces.sh show [--json]`
+: Each logical interface (`ubus call network.interface dump`): up, proto,
+  device, uptime, IPv4 and IPv6 addresses, delegated and assigned IPv6
+  prefixes, gateway (IPv4 and IPv6), DNS servers, and the proto's data (for
+  DHCP the lease: `leasetime`, `dhcpserver`, ...; netifd keeps no expiry).
+  Each network device (`/sys/class/net`): operstate, carrier, MAC, MTU,
+  speed and duplex when the driver tells, the bridge it is a port of, and
+  rx/tx bytes, packets, errors and dropped. At most 256 of each. Data whose
+  name holds key, password, psk or secret is left out and named. `--json`:
+  `{"interfaces","devices","left_out","truncated","sources"}`. Exit 0, 2
+  usage.
+
+`openwrt-routes.sh routes [--json] [--table main|all|NAME]` and `openwrt-routes.sh neighbours [--json]`
+: `routes`: `ip -4|-6 route show table T` (default `main`; `all` adds the
+  local and policy tables): family, type, destination, via, dev, proto,
+  scope, src, metric, table, and whether it is a default route.
+  `neighbours`: `ip -4|-6 neigh show`: address, dev, MAC, router flag,
+  state; entries without a MAC (FAILED, INCOMPLETE) are kept. At most 2000.
+  Exit 0, 1 `ip` failed, 2 usage.
+
+`openwrt-ipv6.sh show [--json]`
+: Per interface its IPv6 addresses, the prefixes delegated to it (from
+  upstream) and assigned to it, with preferred and valid lifetimes; the ULA
+  prefix; per network `ip6assign`, `ip6hint`, `ip6class`, `ip6ifaceid`,
+  `reqaddress`, `reqprefix`; per DHCP section `ra`, `dhcpv6`, `ndp`,
+  `ra_flags`, `ra_management`, `ra_default`, `ra_slaac`; odhcpd's `maindhcp`;
+  the IPv6 default routes. Whether IPv6 may come in is the firewall's: see
+  `openwrt-firewall-show`. Exit 0, 2 usage.
+
+`openwrt-firewall-show.sh show [--json]`
+: Configured: every `uci firewall` section in order with all its options.
+  Applied (fw4: `nft list table inet fw4`): whether the table is loaded; per
+  configured zone whether fw4 loaded it (its chain `input_<zone>`), the
+  devices and subnets it matches, its input, output and forward policy as
+  loaded, and whether it masquerades; every counter with its fw4 comment (the
+  rule, port forward or zone it belongs to), packets and bytes. At most
+  20000 ruleset lines read and 1000 counters listed. Without `nft` (or not
+  root) and on fw3 the configuration only, said so in the result line.
+  `--json`: `{"engine","config","applied":{"loaded","zones","counters"},
+  "sources"}`. Exit 0, 2 usage.
+
+`openwrt-dhcp-leases.sh list [--json] [--network NAME]`
+: Each DHCP pool: interface, subnet, the address range its `start` and
+  `limit` give, lease time, `ignore`, `dhcpv4`, `dhcpv6`, `ra`. Each IPv4
+  lease (dnsmasq's lease file): address, MAC, host name, seconds left
+  (`never`, `expired`), and the network whose subnet holds it. Each IPv6
+  lease (`ubus call dhcp ipv6leases`, odhcpd): addresses, DUID, IAID, host
+  name, seconds valid, device and network. `--network NAME` keeps one pool
+  and its leases (exit 4 when there is no such dhcp section). At most 2000
+  leases. Exit 0, 2 usage, 4 no such network.
+
+`openwrt-dns.sh resolve NAME [--json] [--type a|aaaa]` and `openwrt-dns.sh show [--json]`
+: `resolve`: `nslookup NAME` with the router's own resolver
+  (`/etc/resolv.conf`, dnsmasq on 127.0.0.1 by default: the one the clients
+  use), A and AAAA unless `--type`; stopped after 15 s; the server, the
+  addresses, any CNAME. NAME is a host name or an address. Exit 0 answered, 1
+  failed (timeout, no server), 4 not found (NXDOMAIN, or no address of the
+  type). `show`: dnsmasq's upstream servers (`server` in uci, with
+  `/domain/` forms, and the resolv file unless `noresolv`, each with the
+  interface it came from), its `domain` and `local`, and the local records:
+  uci `domain`, `host` (with a name), `cname`, `address` entries and
+  `/etc/hosts`. At most 1000 records. Exit 0, 2 usage.
+
+`openwrt-reach.sh ping HOST [--json] [--count N] [--from IFACE] [--family 4|6]`
+: busybox `ping -c N -W 2 -w N+3`, N 1-10 (default 3), at most 13 s. IFACE is
+  a logical interface (its device from netifd) or a device. Sent, received,
+  loss, rtt min/avg/max. Exit 0 a reply, 1 none, 2 usage, 4 no such
+  interface.
+
+`openwrt-reach.sh trace HOST [--json] [--hops N] [--from IFACE] [--family 4|6]`
+: busybox `traceroute -n -q 1 -w 2 -m N`, N 1-30 (default 20), stopped after
+  2N+5 s. One line per hop, `*` for a silent one. Exit 0 HOST reached, 1 not.
+
+`openwrt-reach.sh tcp HOST PORT [--json] [--timeout S]`
+: busybox `nc HOST PORT` with nothing to send, watched for S s (1-15,
+  default 5): `connected` (the socket reached ESTABLISHED, read from
+  `/proc/net/tcp` and `tcp6`), `refused`, `unreachable`, or no answer. What
+  the server sends is not passed on. busybox `nc` has no source option, so
+  there is no `--from`: the routing table picks the way out. Exit 0
+  connected, 1 not.
+
+`openwrt-capture.sh capture --interface IFACE [--json] [--host ADDR] [--port N] [--proto tcp|udp|icmp|icmp6|arp] [--family 4|6] [--count N] [--seconds S]`
+: `tcpdump -n -l -p -i DEV -c N -s 96 FILTER`: no DNS, not promiscuous, 96
+  bytes per packet, one header line per packet, payloads never printed. The
+  filter is built by the script from the checked fields (`ip`/`ip6`, the
+  protocol, `host ADDR`, `port N`, joined with `and`); a filter expression is
+  never accepted. Stops after N packets (1-1000, default 50) or S seconds
+  (1-60, default 10), whichever is first. Contradictions (`--port` with
+  icmp, `--family 4` with icmp6) are usage errors. Capturing on the
+  interface the agent's own connection uses shows that connection too:
+  narrow it with `--host` or `--port`. Without `tcpdump` (package
+  `tcpdump-mini` or `tcpdump`) it reports it absent and captures nothing.
+  Exit 0 done, 1 `tcpdump` failed, 2 usage, 4 no such interface.
+
+`openwrt-conntrack.sh count [--json]`, `host ADDR [--json] [--limit N]`, `top [--json] [--limit N]`
+: `count`: `nf_conntrack_count` and `nf_conntrack_max`, and the share in
+  use. `host`: the entries of `/proc/net/nf_conntrack` where ADDR is a
+  source or destination on either side (original or reply), at most N
+  listed (1-500, default 100), all counted; IPv6 addresses are compared in
+  the kernel's full form. `top`: the original-side sources with the most
+  entries, N of them (1-100, default 10). Each entry: family, protocol,
+  seconds left, TCP state, both sides' addresses and ports, packets and
+  bytes when accounting is on, flags. Without the table it reports it absent
+  (`kmod-nf-conntrack`). Exit 0, 1 not readable, 2 usage.
+
+`openwrt-kernel-log.sh tail [--json] [--lines N] [--grep TEXT]`
+: As `openwrt-log`, for `dmesg`: the last N lines (1-1000, default 100),
+  `--grep` a fixed string. Exit 0 (also when nothing matches), 1 `dmesg`
+  failed, 2 usage.
+
+`openwrt-vpn.sh status [--json] [--interface NAME]`
+: Each WireGuard interface (uci `proto wireguard`, and `wg show all dump`):
+  state, listening port, public key, addresses; each peer: description,
+  public key, endpoint, allowed IPs, last handshake (epoch, seconds ago,
+  `never`), rx and tx bytes, keepalive, and whether it is in the config,
+  live, or both. The dump's private-key and pre-shared-key columns are cut
+  out in the pipe that reads it, and the uci options holding them are
+  dropped as they are read; both are named under "left out". Without
+  `wireguard-tools` the configuration only. At most 1000 peers per
+  interface. Exit 0, 2 usage, 4 no such WireGuard interface.
+
+`openwrt-wifi.sh status [--json]`
+: Each radio (`ubus call network.wireless status`): up, disabled, pending,
+  and its config (band, channel, htmode, country, ...); each Wi-Fi network on
+  it: section, ifname and config (mode, ssid, encryption, network, ...); per
+  interface operstate and carrier, and with `iwinfo` the ESSID, the access
+  point (for a client: the one it is associated to, or `Not-Associated`),
+  mode, channel, signal, link quality and bit rate. Keys and passwords are
+  never printed and are named under "left out". A router without Wi-Fi has
+  no radios: exit 0. Exit 0, 2 usage.
+
+`openwrt-packages.sh installed [--json]` and `openwrt-packages.sh upgradable [--json]`
+: `installed`: `opkg list-installed` (or `apk list --installed` on 25.12+),
+  name and version. `upgradable`: `opkg list-upgradable` from the lists a
+  previous `opkg update` left (the `lists_dir` of `/etc/opkg.conf`, default
+  `/var/opkg-lists`, in RAM); it never runs `opkg update` or reaches a feed.
+  With no lists the answer is "unknown", never "none". At most 3000. Exit 0,
+  1 the package manager failed, 2 usage.
+
 ## Network changes with rollback
 
 A wrong network change can cut the router off from its dispatcher, so
@@ -382,6 +601,41 @@ ced ping router-01
 ced run router-01 openwrt-network-confirm -- confirm vlan201
 ced run router-01 openwrt-network-remove -- remove --name vlan201 --preview
 ced run router-01 openwrt-network-confirm -- status
+ced run router-01 openwrt-status -- show
+ced run router-01 openwrt-interfaces -- show --json
+ced run router-01 openwrt-routes -- routes
+ced run router-01 openwrt-routes -- neighbours
+ced run router-01 openwrt-ipv6 -- show
+ced run router-01 openwrt-firewall-show -- show
+ced run router-01 openwrt-dhcp-leases -- list --network lan
+ced run router-01 openwrt-dns -- resolve www.example.com
+ced run router-01 openwrt-dns -- show
+ced run router-01 openwrt-reach -- ping 192.0.2.10 --from lan --count 3
+ced run router-01 openwrt-reach -- trace 2001:db8::1 --family 6 --hops 10
+ced run router-01 openwrt-reach -- tcp 198.51.100.20 443 --timeout 5
+ced run router-01 openwrt-capture -- capture --interface wan --family 6 \
+    --proto icmp6 --host 2001:db8::1 --count 20 --seconds 30
+ced run router-01 openwrt-conntrack -- host 192.0.2.10 --limit 20
+ced run router-01 openwrt-conntrack -- top
+ced run router-01 openwrt-kernel-log -- tail --grep eth1
+ced run router-01 openwrt-vpn -- status
+ced run router-01 openwrt-wifi -- status
+ced run router-01 openwrt-packages -- upgradable
+```
+
+`openwrt-status -- show` on a router:
+
+```
+release OpenWrt 24.10.4 r28959-29397011cc target=x86/64
+board model=Example Router X1 board_name=example,x1 hostname=router-01 kernel=6.6.110
+uptime 3725 s (1h 2m)
+load 0.10 0.20 0.30
+memory total_kb=245000 available_kb=150000 free_kb=100000
+storage / filesystem=/dev/root size_kb=102400 used_kb=20480 available_kb=81920
+storage /tmp filesystem=tmpfs size_kb=122500 used_kb=300 available_kb=122200
+clock 2026-12-01T12:00:00Z epoch=1796126400 zone=UTC
+ntp enabled=yes server=0.openwrt.pool.ntp.org,1.openwrt.pool.ntp.org ntpd=running synced_since_boot=yes
+ok: router-01, up 1h 2m
 ```
 
 `openwrt-clients -- list --json` on a router with one wireless and one wired
@@ -400,7 +654,12 @@ client:
 host's `sh` and under busybox `ash` when busybox is installed, against stub
 `ubus`, `uci`, `ip`, `logread` and init scripts. It covers each script's
 output, missing sources, argument refusal, the schema sidecars against the
-scripts and `install.sh` in a temporary root. For the network scripts the
+scripts and `install.sh` in a temporary root. Under busybox `ash` the
+scripts get busybox `awk` too. The read scripts run against stub `nft`,
+`nslookup`, `ping`, `traceroute`, `nc`, `tcpdump`, `dmesg`, `wg`, `iwinfo`
+and `opkg` and fixture `/proc` and `/sys` trees: every field, the secrets
+left out and named, every refusal (no tool runs for one), the time limits,
+and each absent tool. For the network scripts the
 stub `ubus` answers like rpcd (one pending apply, confirm and rollback by
 session id, its exit codes): call order, every refusal, staging and apply
 failures, and that the applied changes are the preview's line for line.
@@ -414,7 +673,12 @@ removal; then `test/container-network.sh` runs the network scripts against
 the image's real `uci`, `ubusd` and `rpcd` on a scratch config: show, preview,
 refusals (including the mgmt NIC), an add left to roll back (configs byte for
 byte as before), an add confirmed, a remove rolled back on request and one
-confirmed, another session's pending apply, and rpcd stopped. There is no
+confirmed, another session's pending apply, and rpcd stopped; then
+`test/container-reads.sh` runs the read scripts under the image's busybox,
+`uci`, `ip`, `nft` and `opkg`: real output shapes read back with
+`jsonfilter`, ping and traceroute on loopback, a TCP connect to a real
+`dropbear` (the ESTABLISHED check) and to a closed port, and the tools the
+image lacks (`tcpdump`, `wg`, `iwinfo`) reported absent. There is no
 procd in the container, so nothing reacts to `config.change`: netifd and the
 firewall taking the change up is left to a real router. The image must already
 be present (the test never pulls); a missing
@@ -441,7 +705,7 @@ a new target needs no code change.
 
 ## Limitations
 
-- Every script needs root under OpenWrt's defaults (see Installation), so the
+- Most scripts need root under OpenWrt's defaults (see Installation), so the
   agent needs the executor and the `openwrt` profile. A ubus ACL granting a
   dedicated user `log` and `hostapd.*` would let `openwrt-log` and
   `openwrt-clients` run unprivileged; none is shipped.
@@ -469,6 +733,20 @@ a new target needs no code change.
   `<nic>.<vid>`.
 - A new zone gets the forwardings named in the call and nothing else; DNS and
   DHCP to the router are allowed by two rules when its input is not `accept`.
+- `openwrt-status` says whether NTP has synchronised since boot, not
+  whether it is in sync now: busybox `ntpd` cannot be asked.
+- `openwrt-interfaces` shows a DHCP lease's length, not its expiry: netifd
+  keeps none.
+- `openwrt-firewall-show` reads the applied ruleset with `nft` as root, on
+  fw4 only; on fw3 (before 22.03) it shows the configuration alone. A zone
+  counts as loaded when fw4 made its `input_<zone>` chain.
+- `openwrt-capture` needs `tcpdump-mini` or `tcpdump`, which the default
+  image lacks, and prints headers only, as text: no capture file.
+- `openwrt-reach tcp` has no source interface (busybox `nc` has none).
+- `openwrt-packages upgradable` reads the lists a previous `opkg update` left
+  in RAM; it does not fetch them. On apk (25.12+) it is not read yet.
+- `openwrt-vpn` shows WireGuard only, and its live state needs
+  `wireguard-tools`; `openwrt-wifi`'s live state needs `iwinfo`.
 - The package depends on `rpcd` (a default package of the release images,
   which LuCI needs). If rpcd is not running, `openwrt-network-add`, `-remove`
   and `-confirm` fail with "cannot ask rpcd" and change nothing.

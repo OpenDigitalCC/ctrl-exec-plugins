@@ -7,7 +7,7 @@
       "type": "application",
       "name": "openwrt",
       "version": "0.1.0",
-      "description": "Manage an OpenWrt router through a ctrl-exec agent: firewall reload, connected clients, service restart, system log tail, network configuration read, and adding or removing a network with rollback"
+      "description": "Manage an OpenWrt router through a ctrl-exec agent: firewall reload, connected clients, service restart, system log tail, network configuration read, adding or removing a network with rollback, and the reads: status, interfaces, routes and neighbours, IPv6, firewall as applied, DHCP leases, DNS, reachability, packet capture, connection tracking, kernel log, WireGuard, Wi-Fi and packages (text by default, --json)"
     }
   },
   "components": [
@@ -67,6 +67,96 @@
     },
     {
       "type": "application",
+      "name": "openwrt-status",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): status: release, board, uptime, load, memory, storage, clock and NTP; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-interfaces",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): logical interfaces (netifd) and devices (sysfs: link, MAC, MTU, speed, counters), the WAN lease; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-routes",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): IPv4/IPv6 routes and the ARP/NDP table (ip); text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-ipv6",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): IPv6 addresses, delegated and assigned prefixes, RA/DHCPv6 settings; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-firewall-show",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): uci firewall and the fw4 ruleset as loaded (nft), with counters; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dhcp-leases",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): DHCP pools and the dnsmasq and odhcpd leases; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dns",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): resolve a name with the router's resolver (nslookup); upstream servers and local records; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-reach",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): bounded ping, traceroute and TCP connect test (busybox); text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-capture",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): bounded tcpdump capture on one interface, filter from fixed fields, headers only; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-conntrack",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the connection tracking table: count, one address's entries, busiest clients; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-kernel-log",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): dmesg tail with a fixed-string filter; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-vpn",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): WireGuard interfaces and peers (uci and wg show), private and pre-shared keys left out; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-wifi",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): radios, Wi-Fi networks and interface state (netifd, iwinfo), keys left out; text or JSON (--json)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-packages",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): installed and upgradable packages (opkg; apk installed); text or JSON (--json)"
+    },
+    {
+      "type": "library",
+      "name": "openwrt-read.lib",
+      "version": "0.1.0",
+      "description": "Shell library (POSIX sh) sourced by the read scripts: argument checks, JSON escaping, a ubus JSON reader, a time limit for commands (busybox has no timeout)"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"
@@ -75,7 +165,7 @@
       "type": "library",
       "name": "busybox",
       "version": "1.36.1-r2",
-      "description": "ash, awk, sed, grep, tr, tail, cmp, readlink, logger, ip (busybox or ip-full) (versions as in OpenWrt 24.10.4)",
+      "description": "ash, awk, sed, grep, tr, tail, cmp, readlink, logger, ip (busybox or ip-full), df, ping, traceroute, nc, nslookup, dmesg (versions as in OpenWrt 24.10.4)",
       "purl": "pkg:generic/openwrt/busybox@1.36.1-r2"
     },
     {
@@ -126,6 +216,13 @@
       "version": "2025.05.23~7901e66c-r1",
       "description": "brings the added interface and its VLAN device up on config.change (versions as in OpenWrt 24.10.4)",
       "purl": "pkg:generic/openwrt/netifd@2025.05.23~7901e66c-r1"
+    },
+    {
+      "type": "library",
+      "name": "nftables-json",
+      "version": "1.1.1-r1",
+      "description": "nft: the fw4 ruleset as loaded, for openwrt-firewall-show (versions as in OpenWrt 24.10.4)",
+      "purl": "pkg:generic/openwrt/nftables-json@1.1.1-r1"
     }
   ]
 }

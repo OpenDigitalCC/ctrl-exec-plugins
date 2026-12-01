@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "description": "Logical interfaces as netifd has them now (up, proto, device, uptime, IPv4/IPv6 addresses, delegated and assigned IPv6 prefixes, gateway, DNS servers, the DHCP lease data) and every network device (operstate, carrier, MAC, MTU, speed, duplex, bridge, rx/tx bytes, packets, errors, dropped). At most 256 of each. Secret-named lease data is left out and named. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [
+    "show",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    }
+  ]
+}

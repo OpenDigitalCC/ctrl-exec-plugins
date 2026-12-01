@@ -1,0 +1,62 @@
+{
+  "version": "1",
+  "description": "The connection tracking table: count (entries and limit), host (the entries where an address is a source or destination, original or reply side; at most limit listed, 1-500, default 100) or top (the source addresses with the most entries, limit 1-100, default 10). Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 1 the table cannot be read, 2 usage. Needs root.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "count, host or top.",
+        "enum": [
+          "count",
+          "host",
+          "top"
+        ]
+      },
+      "address": {
+        "type": "string",
+        "description": "host only (and required for it): an IPv4 or IPv6 address.",
+        "pattern": "^[0-9A-Fa-f:.]{2,45}$"
+      },
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "limit": {
+        "type": "integer",
+        "description": "host: entries to list (1-500, default 100); top: clients to list (1-100, default 10).",
+        "minimum": 1,
+        "maximum": 500
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "address"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "limit",
+      "flag": "--limit"
+    }
+  ]
+}

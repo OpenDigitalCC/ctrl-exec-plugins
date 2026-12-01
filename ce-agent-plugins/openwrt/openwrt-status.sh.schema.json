@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "description": "The first look at the router: release and target, board (model, board name, hostname, kernel), uptime, load, memory, free storage of /, /overlay and /tmp, the clock and zone, NTP (enabled, servers, ntpd running, synced since boot: ntpd reported a stratum since the router started). Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [
+    "show",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    }
+  ]
+}

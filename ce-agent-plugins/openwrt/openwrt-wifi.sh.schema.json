@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "description": "Wi-Fi status: the radios (up, disabled, band, channel, htmode, country, ...) and each wireless network (section, ifname, mode, ssid, encryption, network) with its live state (operstate, carrier, and with iwinfo the ESSID, access point or Not-Associated, channel, signal, quality, bit rate). Keys and passwords are never printed and are named as left out. No radios is not an error. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [
+    "status",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    }
+  ]
+}

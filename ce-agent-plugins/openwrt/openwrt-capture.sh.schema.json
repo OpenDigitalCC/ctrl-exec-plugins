@@ -1,0 +1,108 @@
+{
+  "version": "1",
+  "description": "A bounded packet capture on one interface (tcpdump -n -p, 96 bytes per packet, one header line per packet, payloads never printed). The filter is built from fixed fields only (family, proto, host, port), never a tcpdump expression. Stops at count packets (1-1000, default 50) or seconds (1-60, default 10). Without tcpdump (package tcpdump-mini or tcpdump) it reports it absent. Text by default; with json one object. Makes no changes. Exit 0 done, 1 tcpdump failed, 2 usage, 4 no such interface. Needs root.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "interface": {
+        "type": "string",
+        "description": "A logical interface (wan) or a device (eth1).",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}$"
+      },
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      },
+      "host": {
+        "type": "string",
+        "description": "Only packets to or from this IPv4 or IPv6 address.",
+        "pattern": "^[0-9A-Fa-f:.]{2,45}$"
+      },
+      "port": {
+        "type": "integer",
+        "description": "Only this port (with tcp, udp or no proto).",
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "proto": {
+        "type": "string",
+        "description": "Only this protocol.",
+        "enum": [
+          "tcp",
+          "udp",
+          "icmp",
+          "icmp6",
+          "arp"
+        ]
+      },
+      "family": {
+        "type": "string",
+        "description": "Only IPv4 (4) or IPv6 (6).",
+        "enum": [
+          "4",
+          "6"
+        ]
+      },
+      "count": {
+        "type": "integer",
+        "description": "Stop after this many packets (default 50).",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "seconds": {
+        "type": "integer",
+        "description": "Stop after this many seconds (default 10).",
+        "minimum": 1,
+        "maximum": 60
+      }
+    },
+    "required": [
+      "interface"
+    ]
+  },
+  "argv": [
+    "capture",
+    {
+      "arg": "interface",
+      "flag": "--interface"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "host",
+      "flag": "--host"
+    },
+    {
+      "arg": "port",
+      "flag": "--port"
+    },
+    {
+      "arg": "proto",
+      "flag": "--proto"
+    },
+    {
+      "arg": "family",
+      "flag": "--family"
+    },
+    {
+      "arg": "count",
+      "flag": "--count"
+    },
+    {
+      "arg": "seconds",
+      "flag": "--seconds"
+    }
+  ]
+}

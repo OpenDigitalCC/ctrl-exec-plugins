@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "description": "The router's IPv6 state: per interface its IPv6 addresses, the prefixes delegated to it and the prefixes assigned to it (with lifetimes), the ULA prefix, per network ip6assign/ip6hint/ip6class, per DHCP section the RA and DHCPv6 settings (ra, dhcpv6, ndp, ra_flags, ...), and the IPv6 default routes. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [
+    "show",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    }
+  ]
+}

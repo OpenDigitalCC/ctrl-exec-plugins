@@ -41,10 +41,13 @@ callable from the ctrl-exec control host.
   document.
 
 `openwrt`
-: Manage an OpenWrt router: firewall reload, connected clients, service
-  restart, system log tail, the network configuration, and adding or removing
-  a network with OpenWrt's apply-with-rollback. Also shipped as an OpenWrt
-  `.ipk` package.
+: Manage an OpenWrt router: firewall reload, service restart, adding or
+  removing a network with OpenWrt's apply-with-rollback, and reads that
+  change nothing (clients, logs, network configuration, status, interfaces,
+  routes, IPv6, firewall as applied, DHCP leases, DNS, ping/traceroute/TCP
+  tests, packet capture, connection tracking, WireGuard, Wi-Fi, packages),
+  text by default and JSON with `--json`. Also shipped as an OpenWrt `.ipk`
+  package.
 
 
 ## How agent scripts work
