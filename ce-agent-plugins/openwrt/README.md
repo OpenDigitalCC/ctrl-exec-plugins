@@ -59,7 +59,7 @@ All of these are in a default OpenWrt release image; nothing else is
 installed. No bash and no Perl in the scripts. `ip neigh` and `ip addr` work
 with busybox `ip` or `ip-full`. The dependencies are declared in `sbom.json`
 (OpenWrt packages, not Debian ones) and in the package's `Depends:` (busybox,
-ubus, uci, logd; `rpcd` is not listed there yet, see Limitations).
+ubus, uci, logd, rpcd).
 
 ## Installation
 
@@ -440,7 +440,6 @@ a new target needs no code change.
   `<nic>.<vid>`.
 - A new zone gets the forwardings named in the call and nothing else; DNS and
   DHCP to the router are allowed by two rules when its input is not `accept`.
-- `rpcd` is a default package of the release images (LuCI needs it) but is
-  not yet in the package's `Depends:`; a router built without it cannot run
-  `openwrt-network-add`, `-remove` or `-confirm` (they fail with "cannot ask
-  rpcd", nothing changed).
+- The package depends on `rpcd` (a default package of the release images,
+  which LuCI needs). If rpcd is not running, `openwrt-network-add`, `-remove`
+  and `-confirm` fail with "cannot ask rpcd" and change nothing.

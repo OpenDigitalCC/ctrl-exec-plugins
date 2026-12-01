@@ -436,11 +436,12 @@ OPENWRT_FORMATS=(ipk)
 declare -A OPENWRT_GLOBS=(
     [ipk]="${OPENWRT_PKG}_*_all.ipk"
 )
-OPENWRT_DEPENDS="busybox, ubus, uci, logd"
-OPENWRT_SYNOPSIS="ctrl-exec agent scripts for OpenWrt (firewall, clients, services, log)"
-OPENWRT_DESCRIPTION="Four ctrl-exec agent scripts for an OpenWrt router: firewall reload,
-connected clients, service restart and the system log tail. The plugin
-is staged read-only under
+OPENWRT_DEPENDS="busybox, ubus, uci, logd, rpcd"
+OPENWRT_SYNOPSIS="ctrl-exec agent scripts for OpenWrt (firewall, clients, services, log, network)"
+OPENWRT_DESCRIPTION="Eight ctrl-exec agent scripts for an OpenWrt router: firewall reload,
+connected clients, service restart, the system log tail, the network
+configuration, and adding or removing a network with rpcd's apply with
+rollback (add, remove, confirm). The plugin is staged read-only under
 /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt; run its
 install.sh to put the scripts in place and allowlist them. Installing
 this package does not activate any script."
