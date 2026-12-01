@@ -1,0 +1,111 @@
+#!/bin/sh
+# shellcheck disable=SC2015,SC1091,SC2012,SC2034  # A && pass || fail is intended
+# Runs INSIDE an OpenWrt rootfs container (busybox ash), started by
+# test/container.sh:  container-check.sh <package> <format>
+# Installs the package, checks where its files land, runs install.sh
+# (--dry-run, then for real, then again) against a stand-in agent config, the
+# scripts' argument handling and what they can do without procd and ubusd,
+# and removes the package. POSIX sh: this is the router's own shell.
+PKG="$1"
+FMT="$2"
+SHARE=/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt
+SD=/opt/ctrl-exec-scripts
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log"
+
+pass() { echo "  PASS  $1"; }
+fail() { echo "  FAIL  $1${2:+ ($2)}"; }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want '$2', got '$3'"; fi; }
+has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "missing '$3'" ;; esac; }
+# r SCRIPT ARGS...: OUT, ERR, RC
+r() {
+    s="$1"
+    shift
+    OUT="$("$SD/$s.sh" "$@" 2> /tmp/err)"
+    RC=$?
+    ERR="$(cat /tmp/err)"
+}
+
+. /etc/openwrt_release
+echo "  INFO  $DISTRIB_DESCRIPTION ($DISTRIB_TARGET)"
+
+# --- install the package ----------------------------------------------------
+mkdir -p /var/lock /tmp/opkg-lists
+case "$FMT" in
+    ipk)
+        out="$(opkg install "$PKG" 2>&1)"
+        rc=$?
+        check "opkg install exits 0" 0 "$rc"
+        has "postinst says nothing is active yet" "$out" "Nothing is active yet"
+        check "opkg lists the package" "ctrl-exec-plugin-openwrt" "$(opkg list-installed | sed -n 's/^\(ctrl-exec-plugin-openwrt\) - .*/\1/p')"
+        ;;
+    *) fail "unknown package format $FMT"; exit 1 ;;
+esac
+for f in README.md LICENSE sbom.json install.sh; do
+    [ -f "$SHARE/$f" ] && pass "package has $f" || fail "package has $f"
+done
+for s in $SCRIPTS; do
+    [ -x "$SHARE/$s.sh" ] && pass "package has $s.sh, executable" || fail "package has $s.sh, executable"
+    [ -f "$SHARE/$s.sh.schema.json" ] && pass "package has $s.sh.schema.json" || fail "package has $s.sh.schema.json"
+done
+[ ! -e "$SHARE/test" ] && pass "package has no test/" || fail "package has no test/"
+check "files are root-owned" "root root" "$(ls -l "$SHARE/install.sh" | awk '{print $3, $4}')"
+[ ! -e "$SD" ] && pass "the package activated nothing (no $SD)" || fail "the package activated nothing (no $SD)"
+
+# --- install.sh against a stand-in agent config -------------------------------
+mkdir -p /etc/ctrl-exec-agent
+printf '# allowlist\n' > /etc/ctrl-exec-agent/scripts.conf
+printf '[agent]\nexecutor_socket = /run/ctrl-exec-agent/exec.sock\n' > /etc/ctrl-exec-agent/agent.conf
+cp /etc/ctrl-exec-agent/agent.conf /tmp/ac.before
+out="$(sh "$SHARE/install.sh" --dry-run 2>&1)"
+check "install.sh --dry-run exits 0" 0 "$?"
+has "dry-run names the release" "$out" "ok OpenWrt: $DISTRIB_DESCRIPTION"
+has "dry-run would add entries" "$out" "(dry-run: not done)"
+has "dry-run prints the profile" "$out" "[profile openwrt]"
+[ ! -e "$SD" ] && pass "dry-run changed nothing" || fail "dry-run changed nothing"
+check "dry-run left scripts.conf" "# allowlist" "$(cat /etc/ctrl-exec-agent/scripts.conf)"
+out="$(sh "$SHARE/install.sh" 2>&1)"
+check "install.sh exits 0" 0 "$?"
+check "four scripts.conf entries" 4 "$(grep -c '^openwrt-.* profile=openwrt$' /etc/ctrl-exec-agent/scripts.conf)"
+cmp -s /tmp/ac.before /etc/ctrl-exec-agent/agent.conf && pass "agent.conf untouched" || fail "agent.conf untouched"
+has "installed scripts pass sh -n" "$out" "ok sh -n $SD/openwrt-log.sh"
+out="$(sh "$SHARE/install.sh" 2>&1)"
+has "second run changes nothing" "$out" "done: 0 changed"
+
+# --- the scripts under this busybox -------------------------------------------
+for s in $SCRIPTS; do
+    r "$s"
+    check "$s: no args exits 2" 2 "$RC"
+done
+for bad in '-x' '..' '../network' 'a b' 'x;id' ''; do
+    r openwrt-service-restart "$bad"
+    check "service name '$bad' refused" 2 "$RC"
+done
+r openwrt-service-restart dnsmasq enable
+check "action enable refused" 2 "$RC"
+r openwrt-service-restart no-such-service
+check "unknown service exits 1" 1 "$RC"
+for bad in 0 1001 abc 0100; do
+    r openwrt-log tail --lines "$bad"
+    check "--lines $bad refused" 2 "$RC"
+done
+r openwrt-log tail --grep 'a.b*'
+check "logread without logd: exit 1 (no ubusd here)" 1 "$RC"
+r openwrt-firewall-reload reload
+case "$RC" in 0|1) pass "firewall reload runs the real init script (exit $RC without procd)" ;; *) fail "firewall reload exit" "$RC" ;; esac
+has "firewall kind detected" "$OUT" "(fw4"
+
+printf '%s\n' '1764590000 aa:bb:cc:00:00:01 192.0.2.10 odd"name\x *' > /tmp/dhcp.leases
+r openwrt-clients list
+check "clients exits 0" 0 "$RC"
+check "clients JSON parses (jsonfilter): lease hostname" 'odd"name\x' "$(jsonfilter -s "$OUT" -e '@.clients[0].hostname')"
+check "clients: dhcp source ok (real uci leasefile)" ok "$(jsonfilter -s "$OUT" -e '@.sources.dhcp')"
+check "clients: no ubusd, wifi absent" absent "$(jsonfilter -s "$OUT" -e '@.sources.wifi')"
+r openwrt-clients list --text
+has "clients --text" "$OUT" "aa:bb:cc:00:00:01	192.0.2.10	odd\"name\\x	-	-	dhcp"
+
+# --- remove the package -------------------------------------------------------
+case "$FMT" in
+    ipk) opkg remove ctrl-exec-plugin-openwrt > /dev/null 2>&1; check "opkg remove exits 0" 0 "$?" ;;
+esac
+check "package files removed (opkg leaves empty folders)" "" "$(find "$SHARE" -type f 2> /dev/null)"
+[ -x "$SD/openwrt-log.sh" ] && pass "installed scripts stay (operator's to remove)" || fail "installed scripts stay"

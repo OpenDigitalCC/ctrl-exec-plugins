@@ -9,6 +9,10 @@
 #   - the packaged CLI is the tree's CLI, apart from the stamped version line
 #   - the source tarball's CLI carries the same version
 #   - ctrl-exec-mcp is stamped too
+# Then builds ce-agent-plugins and checks the OpenWrt package of the openwrt
+# plugin (.ipk, unpacked with tar; no opkg needed): its layout, control
+# fields, version, checksum file, and that it carries the tree's scripts
+# without test/. Installing it on OpenWrt is the plugin's test/container.sh.
 # Run from anywhere: tools/test-release.sh. Exits 0 only if every check passes.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,6 +65,50 @@ grep -q "^our \$VERSION = '$VERSION';" "$T/deb/usr/share/ctrl-exec/plugins/$MCP"
 
 grep -q "^our \$VERSION = '0.0.0-dev';" "$REPO/$CLI" \
     && ok "tree CLI keeps the placeholder (the build did not touch it)" || bad "tree CLI no longer has the placeholder"
+
+# --- the OpenWrt package of the openwrt plugin -------------------------------
+mkdir -p "$T/adist" "$T/ipk/outer" "$T/ipk/control" "$T/ipk/data"
+if ! DIST_DIR="$T/adist" TMPDIR="$T" bash "$REPO/make-release.sh" --category ce-agent-plugins --no-deb >"$T/abuild.log" 2>&1; then
+    cat "$T/abuild.log"
+    bad "ce-agent-plugins build failed"
+else
+    ipkname="ctrl-exec-plugin-openwrt_${VERSION}_all.ipk"
+    ipk="$T/adist/$ipkname"
+    if [ ! -f "$ipk" ]; then
+        bad "ipk missing: $ipkname"
+    else
+        ok "ipk built: $ipkname"
+        want_sum="$(sha256sum "$ipk" | awk '{print $1}')"
+        [ "$(cat "$ipk.sha256")" = "$want_sum  $ipkname" ] && ok "ipk .sha256 names the bare file" || bad "ipk .sha256 is '$(cat "$ipk.sha256")'"
+        tar -xzf "$ipk" -C "$T/ipk/outer"
+        [ "$(tar -tzf "$ipk" | tr '\n' ' ')" = "./debian-binary ./data.tar.gz ./control.tar.gz " ] \
+            && ok "ipk outer members in ipkg-build order" || bad "ipk outer members: $(tar -tzf "$ipk" | tr '\n' ' ')"
+        [ "$(cat "$T/ipk/outer/debian-binary")" = "2.0" ] && ok "ipk debian-binary is 2.0" || bad "ipk debian-binary"
+        tar -xzf "$T/ipk/outer/control.tar.gz" -C "$T/ipk/control"
+        tar -xzf "$T/ipk/outer/data.tar.gz" -C "$T/ipk/data"
+        ctl="$T/ipk/control/control"
+        field() { sed -n "s/^$1: //p" "$ctl"; }
+        [ "$(field Package)" = ctrl-exec-plugin-openwrt ] && ok "ipk Package" || bad "ipk Package is '$(field Package)'"
+        [ "$(field Version)" = "$VERSION" ] && ok "ipk Version is $VERSION" || bad "ipk Version is '$(field Version)'"
+        [ "$(field Architecture)" = all ] && ok "ipk Architecture all" || bad "ipk Architecture is '$(field Architecture)'"
+        [ "$(field Depends)" = "busybox, ubus, uci, logd" ] && ok "ipk Depends on OpenWrt packages only" || bad "ipk Depends is '$(field Depends)'"
+        [ -x "$T/ipk/control/postinst" ] && ok "ipk postinst executable" || bad "ipk postinst"
+        bad_owner="$(tar -tvzf "$T/ipk/outer/data.tar.gz" | awk '$2 != "0/0"' | head -n 1)"
+        [ -z "$bad_owner" ] && ok "ipk data owned 0/0" || bad "ipk data not root-owned: $bad_owner"
+        share="$T/ipk/data/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt"
+        for s in openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log; do
+            if [ -x "$share/$s.sh" ] && cmp -s "$share/$s.sh" "$REPO/ce-agent-plugins/openwrt/$s.sh"; then
+                ok "ipk carries the tree's $s.sh, executable"
+            else
+                bad "ipk $s.sh missing, not executable or different from the tree"
+            fi
+        done
+        [ -x "$share/install.sh" ] && ok "ipk carries install.sh" || bad "ipk install.sh"
+        [ ! -e "$share/test" ] && ok "ipk has no test/" || bad "ipk ships test/"
+        others="$(find "$T/ipk/data" -type f ! -path "$share/*" | head -n 1)"
+        [ -z "$others" ] && ok "ipk holds the openwrt plugin only" || bad "ipk holds $others"
+    fi
+fi
 
 echo
 [ "$fails" -eq 0 ] && echo "VERDICT: PASS" || echo "VERDICT: FAIL"

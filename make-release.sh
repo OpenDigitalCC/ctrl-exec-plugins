@@ -7,6 +7,10 @@
 #   ctrl-exec-<cat>-plugins_<version>_all.deb   Debian package
 #   ctrl-exec-<cat>-plugins_<version>_all.deb.sha256
 #
+# and, with ce-agent-plugins, one OpenWrt package of the openwrt plugin per
+# format in OPENWRT_FORMATS (see OPENWRT PACKAGES below):
+#   ctrl-exec-plugin-openwrt_<version>_all.ipk  (+ .sha256)  OpenWrt 24.10 (opkg)
+#
 # The three bundles:
 #   ce-agent-plugins   -> ctrl-exec-agent-plugins
 #   ce-auth-plugins    -> ctrl-exec-auth-plugins
@@ -17,12 +21,12 @@
 # Installing a bundle never activates a script or wires in an auth hook -
 # deployment stays a deliberate operator step (see each plugin's README).
 #
-# Packaging is dispatched through build_packages(); only deb is implemented
-# today. rpm and alpine (apk) are planned for all bundles, and an OpenWRT ipk
-# for the agent bundle - see the PACKAGE FORMATS stubs below.
+# Packaging is dispatched through build_packages(): deb for every bundle, and
+# the OpenWrt formats for the openwrt agent plugin. rpm and alpine (apk) are
+# planned for all bundles - see the PACKAGE FORMATS stubs below.
 #
 # Usage:
-#   ./make-release.sh [--auto] [--dry-run] [--category <n>] [--no-deb]
+#   ./make-release.sh [--auto] [--dry-run] [--category <n>] [--no-deb] [--no-openwrt]
 #   ./make-release.sh --tag
 #   ./make-release.sh --open-next
 #
@@ -36,7 +40,8 @@
 #   --dry-run        Show what would be built; no files written, no git changes
 #   --category <n>   Build only one category: ce-agent-plugins, ce-auth-plugins, or ce-api-plugins
 #                    Single-category builds do not touch VERSION or git
-#   --no-deb         Skip Debian package builds (tarballs only)
+#   --no-deb         Skip Debian package builds
+#   --no-openwrt     Skip the OpenWrt packages of the openwrt plugin
 #
 # Environment:
 #   DIST_DIR         Output directory (default: <repo>/dist). The release test
@@ -81,6 +86,7 @@ AUTO=0
 DRY_RUN=0
 ONLY_CATEGORY=''
 BUILD_DEB=1
+BUILD_OPENWRT=1
 MODE=release
 
 while [[ $# -gt 0 ]]; do
@@ -88,6 +94,7 @@ while [[ $# -gt 0 ]]; do
         --auto)      AUTO=1; shift ;;
         --dry-run)   DRY_RUN=1; shift ;;
         --no-deb)    BUILD_DEB=0; shift ;;
+        --no-openwrt) BUILD_OPENWRT=0; shift ;;
         --tag)       MODE=tag; shift ;;
         --open-next) MODE=open-next; shift ;;
         --category)  ONLY_CATEGORY="${2:-}"; shift 2 ;;
@@ -282,7 +289,8 @@ STAMPED=(
 #     deb      build_deb       all bundles            [implemented]
 #     rpm      build_rpm       all bundles            [todo]
 #     apk      build_apk       all bundles (alpine)   [todo]
-#     ipk      build_ipk       ce-agent-plugins only  [todo, OpenWRT agent]
+#     ipk      build_openwrt_ipk  openwrt plugin only [implemented, OpenWrt 24.10]
+#     apk      build_openwrt_apk  openwrt plugin only [todo, OpenWrt 25.12+]
 #
 # Each builder takes (category, version) and writes its artefact + .sha256 into
 # dist/, echoing the artefact path on stdout. Add a new format by writing a
@@ -402,6 +410,125 @@ EOF
     echo "$dest"
 }
 
+# ---------------------------------------------------------------------------
+# OPENWRT PACKAGES
+# ---------------------------------------------------------------------------
+#
+# The openwrt agent plugin (ce-agent-plugins/openwrt) is also shipped as an
+# OpenWrt package, because an agent on a router has no dpkg. Its payload is
+# staged once (stage_openwrt_payload) the way the .deb stages a category:
+# read-only under /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt/,
+# without test/. Installing it activates nothing; the operator runs its
+# install.sh. The scripts are POSIX sh, so every package is architecture
+# independent ("all"). No dependency on a ctrl-exec core package is declared:
+# core is installed on OpenWrt from its tarball, and no OpenWrt package of it
+# exists.
+#
+# One builder per format, listed in OPENWRT_FORMATS; each takes
+# (payload-root, version), writes <artefact> and <artefact>.sha256 into
+# DIST_DIR and echoes the artefact path. To add a format (apk for OpenWrt
+# 25.12+): write build_openwrt_<fmt> with that contract, add <fmt> here and its
+# file glob to OPENWRT_GLOBS, and add the variant to the plugin's
+# test/container.sh VARIANTS list.
+OPENWRT_PLUGIN=openwrt
+OPENWRT_PKG=ctrl-exec-plugin-openwrt
+OPENWRT_FORMATS=(ipk)
+declare -A OPENWRT_GLOBS=(
+    [ipk]="${OPENWRT_PKG}_*_all.ipk"
+)
+OPENWRT_DEPENDS="busybox, ubus, uci, logd"
+OPENWRT_SYNOPSIS="ctrl-exec agent scripts for OpenWrt (firewall, clients, services, log)"
+OPENWRT_DESCRIPTION="Four ctrl-exec agent scripts for an OpenWrt router: firewall reload,
+connected clients, service restart and the system log tail. The plugin
+is staged read-only under
+/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt; run its
+install.sh to put the scripts in place and allowlist them. Installing
+this package does not activate any script."
+
+# stage_openwrt_payload <dest-root>: the openwrt plugin, without its tests,
+# under <dest-root>/usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt.
+stage_openwrt_payload() {
+    local root="$1" share="$1/usr/share/ctrl-exec/plugins/ce-agent-plugins"
+    mkdir -p "$share"
+    tar -cf - \
+        --exclude='*.bak' \
+        --exclude='.git' \
+        --exclude='.DS_Store' \
+        --exclude="$OPENWRT_PLUGIN/test" \
+        -C "$SRC_ROOT/ce-agent-plugins" "$OPENWRT_PLUGIN" \
+        | tar -xf - -C "$share"
+    find "$root" -type d               -exec chmod 0755 {} +
+    find "$root" -type f -perm /111    -exec chmod 0755 {} +
+    find "$root" -type f ! -perm /111  -exec chmod 0644 {} +
+}
+
+# owrt_tar <archive.tar.gz> <dir> <member>...: a gzip tar owned by root, the
+# way OpenWrt's ipkg-build writes them (no root or fakeroot needed).
+owrt_tar() {
+    local out="$1" dir="$2"
+    shift 2
+    tar --format=gnu --numeric-owner --owner=0 --group=0 --sort=name \
+        -cf - -C "$dir" "$@" | gzip -9n > "$out"
+}
+
+# build_openwrt_ipk <payload-root> <version>  ->  echoes the .ipk path
+# The OpenWrt opkg format (24.10 and earlier), as ipkg-build writes it: a
+# gzip tar holding ./debian-binary, ./control.tar.gz and ./data.tar.gz.
+build_openwrt_ipk() {
+    local payload="$1" version="$2"
+    local ipk="${OPENWRT_PKG}_${version}_all.ipk"
+    local dest="$DIST_DIR/$ipk" w="$BUILD_TMP/ipk"
+    rm -rf "$w"
+    mkdir -p "$w/control"
+    local isize
+    isize="$(du -sb "$payload" | cut -f1)"
+    {
+        printf 'Package: %s\n'        "$OPENWRT_PKG"
+        printf 'Version: %s\n'        "$version"
+        printf 'Depends: %s\n'        "$OPENWRT_DEPENDS"
+        printf 'Source: %s\n'         "$DEB_HOMEPAGE"
+        printf 'SourceName: %s\n'     "$OPENWRT_PKG"
+        printf 'License: MIT\n'
+        printf 'Section: admin\n'
+        printf 'Architecture: all\n'
+        printf 'Installed-Size: %s\n' "$isize"
+        printf 'Maintainer: %s\n'     "$DEB_MAINTAINER"
+        printf 'Description: %s\n'    "$OPENWRT_SYNOPSIS"
+        while IFS= read -r line; do printf ' %s\n' "$line"; done <<< "$OPENWRT_DESCRIPTION"
+    } > "$w/control/control"
+    cat > "$w/control/postinst" <<'EOF'
+#!/bin/sh
+[ -n "$IPKG_INSTROOT" ] && exit 0
+echo "ctrl-exec openwrt plugin staged in /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt"
+echo "Nothing is active yet: run its install.sh (see README.md there)."
+exit 0
+EOF
+    chmod 0644 "$w/control/control"
+    chmod 0755 "$w/control/postinst"
+    owrt_tar "$w/control.tar.gz" "$w/control" ./control ./postinst
+    owrt_tar "$w/data.tar.gz" "$payload" ./usr
+    echo "2.0" > "$w/debian-binary"
+    chmod 0644 "$w/debian-binary" "$w/control.tar.gz" "$w/data.tar.gz"
+    owrt_tar "$dest" "$w" ./debian-binary ./data.tar.gz ./control.tar.gz
+    write_sha256 "$dest"
+    rm -rf "$w"
+    echo "$dest"
+}
+
+# build_openwrt_packages <version>: stage once, then each format's builder.
+build_openwrt_packages() {
+    local version="$1" fmt path payload="$BUILD_TMP/openwrt-payload"
+    [[ -d "$SRC_ROOT/ce-agent-plugins/$OPENWRT_PLUGIN" ]] || return 0
+    rm -rf "$payload"
+    stage_openwrt_payload "$payload"
+    for fmt in "${OPENWRT_FORMATS[@]}"; do
+        path="$("build_openwrt_$fmt" "$payload" "$version")"
+        BUILT_PKGS+=("$path")
+        info "openwrt -> $(basename "$path")  ($(du -h "$path" | cut -f1))"
+    done
+    rm -rf "$payload"
+}
+
 # build_packages <category> <version>  ->  builds every enabled format for one
 # bundle. Appends each artefact path to the global BUILT_PKGS array.
 build_packages() {
@@ -411,7 +538,10 @@ build_packages() {
         BUILT_PKGS+=("$path")
         info "$category -> $(basename "$path")  ($(du -h "$path" | cut -f1))"
     fi
-    # Future: build_rpm / build_apk here; build_ipk for ce-agent-plugins.
+    if [[ $BUILD_OPENWRT -eq 1 && "$category" == ce-agent-plugins ]]; then
+        build_openwrt_packages "$version"
+    fi
+    # Future: build_rpm / build_apk (alpine) here.
 }
 
 # ---------------------------------------------------------------------------
@@ -443,6 +573,16 @@ if [[ $DRY_RUN -eq 0 ]]; then
         if [[ $deb_old -gt 0 ]]; then
             rm -f "$DIST_DIR/${debprefix}"_*_all.deb "$DIST_DIR/${debprefix}"_*_all.deb.sha256
             info "Removed $deb_old previous $debprefix package(s)."
+        fi
+        # Remove previous OpenWrt packages with the agent bundle.
+        if [[ "$category" == ce-agent-plugins ]]; then
+            for fmt in "${OPENWRT_FORMATS[@]}"; do
+                owrt_old=$(find "$DIST_DIR" -maxdepth 1 -name "${OPENWRT_GLOBS[$fmt]}" | wc -l)
+                if [[ $owrt_old -gt 0 ]]; then
+                    find "$DIST_DIR" -maxdepth 1 \( -name "${OPENWRT_GLOBS[$fmt]}" -o -name "${OPENWRT_GLOBS[$fmt]}.sha256" \) -delete
+                    info "Removed $owrt_old previous $OPENWRT_PKG .$fmt package(s)."
+                fi
+            done
         fi
     done
 fi
@@ -478,6 +618,11 @@ for category in "${CATEGORIES[@]}"; do
         info "[dry-run] $category -> $tarball  ($plugin_count plugin(s))"
         if [[ $BUILD_DEB -eq 1 ]]; then
             info "[dry-run] $category -> ${DEB_NAME[$category]}_${VERSION}_all.deb"
+        fi
+        if [[ $BUILD_OPENWRT -eq 1 && "$category" == ce-agent-plugins ]]; then
+            for fmt in "${OPENWRT_FORMATS[@]}"; do
+                info "[dry-run] openwrt -> ${OPENWRT_GLOBS[$fmt]/\*/$VERSION}"
+            done
         fi
         continue
     fi
