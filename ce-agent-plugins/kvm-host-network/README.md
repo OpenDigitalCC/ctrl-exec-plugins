@@ -37,6 +37,13 @@ What it never does, and what stays with the owner at the console:
 - nothing here touches libvirt networks, storage or guest definitions other
   than adding or removing one NIC.
 
+`kvm-net-nic-attach` and `kvm-net-nic-detach` act on any existing bridge, the
+LAN bridge included: attaching a NIC there puts a guest on the LAN, and
+detaching one there can cut a guest (a router VM, for example) off its LAN.
+Limit who may call these two in ctrl-exec - their own allowlist entries, and
+the dispatcher's auth hook allowing them only to the callers and hosts that
+should have them.
+
 The host's pattern, one file per VLAN named by its id (the example is VLAN
 201 on `eno1`; `kvm-net-bridge-add` writes exactly this):
 
