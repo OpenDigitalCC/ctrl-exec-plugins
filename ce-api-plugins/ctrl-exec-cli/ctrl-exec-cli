@@ -90,6 +90,7 @@ sub main {
         'status'    => \&cmd_status,
         'wait'      => \&cmd_wait,
         'discovery' => \&cmd_discovery,
+        'audit'     => \&cmd_audit,
     );
 
     my $handler = $commands{$cmd}
@@ -656,6 +657,121 @@ sub cmd_discovery {
     }
 }
 
+# T-126: the API's capability audit (core 0.14.13), as `ced audit`. Exit 1 when
+# a host could not be audited (unreachable or denied), as ced does; hosts
+# without /audit (unsupported) are reported, not failed. 0 otherwise.
+sub cmd_audit {
+    my ($ctx, @args) = @_;
+
+    my %opts;
+    GetOptionsFromArray(\@args,
+        'json'   => \$opts{json},
+        'help|h' => \$opts{help},
+    ) or die usage_audit();
+    print usage_audit() and exit 0 if $opts{help};
+
+    $ctx->{json} = 1 if $opts{json};
+
+    my @hosts = @args;
+
+    my $data;
+    if (@hosts) {
+        $data = api_post($ctx, '/audit', {
+            hosts    => \@hosts,
+            username => $ctx->{username},
+            token    => $ctx->{token},
+        });
+    }
+    else {
+        $data = api_get($ctx, '/audit');
+    }
+
+    die_error($data) unless $data->{ok};
+
+    my $results = ref $data->{results} eq 'ARRAY' ? $data->{results} : [];
+    my $s       = ref $data->{summary} eq 'HASH'  ? $data->{summary} : {};
+
+    if ($ctx->{json}) {
+        print encode_json($data), "\n";
+    }
+    elsif (!@$results) {
+        print "No agents found.\n";
+    }
+    else {
+        _format_audit($results, $s);
+    }
+
+    my $n = sub { ref $_[0] eq 'ARRAY' ? scalar @{ $_[0] } : 0 };
+    exit 1 if $n->($s->{error}) || $n->($s->{denied});
+}
+
+sub _format_audit {
+    my ($results, $s) = @_;
+    my $list = sub {
+        my ($v) = @_;
+        return ref $v eq 'ARRAY' ? (@$v ? join(',', @$v) : '-') : ($v // '-');
+    };
+    my $n = sub { ref $_[0] eq 'ARRAY' ? scalar @{ $_[0] } : 0 };
+    my $row = "%-24s  %-20s  %-12s  %-24s  %-24s  %-4s  %-8s  %s\n";
+
+    printf $row, 'HOST', 'SCRIPT', 'USER', 'CAPS', 'WRITABLE', 'NNP', 'INPUT', 'OUTPUT';
+    print '-' x 132, "\n";
+    for my $r (@$results) {
+        my $host = $r->{host} // '?';
+        if (($r->{status} // '') ne 'ok') {
+            printf "%-24s  (%s: %s)\n", $host, $r->{status} // 'error',
+                $r->{error} // 'no reason given';
+            next;
+        }
+        my @scripts = @{ ref $r->{scripts} eq 'ARRAY' ? $r->{scripts} : [] };
+        printf "%-24s  (no scripts this dispatcher may run)\n", $host unless @scripts;
+        for my $e (@scripts) {
+            if (($e->{decision} // '') ne 'allow') {
+                printf "%-24s  %-20s  %s %s\n", $host, $e->{name} // '?',
+                    uc($e->{decision} // 'unknown'), $e->{reason} // '';
+                next;
+            }
+            printf $row, $host, $e->{name} // '?', $e->{user} // '?',
+                $list->($e->{caps}),
+                (ref $e->{writable} eq 'ARRAY' && @{ $e->{writable} }
+                    ? join(':', @{ $e->{writable} }) : 'any'),
+                (!defined $e->{nnp} ? '-' : $e->{nnp} ? 'yes' : 'no'),
+                $e->{input} // '?', $e->{output} // '?';
+        }
+    }
+
+    print "\n";
+    for my $r (grep { ($_->{status} // '') eq 'ok' } @$results) {
+        printf "%s: version %s, agent user %s, %s, script_ownership %s\n",
+            $r->{host} // '?', $r->{version} // '?', $r->{agent_user} // '?',
+            ($r->{executor}
+                ? 'executor in use' . ($r->{executor_available} ? '' : ' (NOT reachable: runs fail)')
+                : 'no executor: every script runs as ' . ($r->{agent_user} // 'the agent user')
+                  . ', profiles not applied'),
+            $r->{script_ownership} // '?';
+    }
+    printf "\n%d host(s): %d audited, %d without /audit, %d denied, %d failed; "
+         . "%d script(s), %d runnable.\n",
+        $s->{hosts} // scalar(@$results), $s->{ok} // 0, $n->($s->{unsupported}),
+        $n->($s->{denied}), $n->($s->{error}), $s->{scripts} // 0, $s->{allowed} // 0;
+    my @root = @{ ref $s->{root} eq 'ARRAY' ? $s->{root} : [] };
+    my @caps = @{ ref $s->{caps} eq 'ARRAY' ? $s->{caps} : [] };
+    printf "Runs as root: %d\n", scalar @root;
+    printf "  %-24s  %-20s  caps %s\n", $_->{host}, $_->{script}, $list->($_->{caps})
+        for @root;
+    printf "Keeps capabilities (not root): %d\n", scalar @caps;
+    printf "  %-24s  %-20s  %s  caps %s\n", $_->{host}, $_->{script}, $_->{user} // '?',
+        $list->($_->{caps}) for @caps;
+    my @ne = @{ ref $s->{no_executor} eq 'ARRAY' ? $s->{no_executor} : [] };
+    printf "Hosts without an executor: %d\n", scalar @ne;
+    printf "  %s\n", $_ for @ne;
+    for my $k (qw(unsupported denied error)) {
+        my @h = @{ ref $s->{$k} eq 'ARRAY' ? $s->{$k} : [] };
+        next unless @h;
+        printf "%s hosts: %s\n", ucfirst $k, join(', ', @h);
+    }
+}
+
 # ---------------------------------------------------------------------------
 # HTTP helpers
 # ---------------------------------------------------------------------------
@@ -939,6 +1055,7 @@ Commands:
   status  <reqid>             Show the current state/result of a run
   wait    <reqid>             Poll a run until it completes, then show the result
   discovery [host...]         List registered agents and their scripts
+  audit     [host...]         What this dispatcher can run on each agent, and as whom
 
 Global options:
   --url <url>         API base URL (default: http://localhost:7445)
@@ -1098,6 +1215,29 @@ Exit codes:
 Examples:
   ctrl-exec-cli wait a1b2c3d4
   ctrl-exec-cli wait \$(ctrl-exec-cli run db-01 --script long-job --async) --timeout 600
+END
+}
+
+sub usage_audit { return <<'END';
+Usage: ctrl-exec-cli audit [--json] [host...]
+
+  [host...]   Hostnames to audit (default: all registered agents)
+  --json      The API's object: { ok, results, summary }
+
+What this dispatcher can run on each agent and as which user: per host and
+script the effective user, capabilities, writable paths, no_new_privileges,
+input and output modes (or DENY and the reason), then the counts, the entries
+that run as root, those that keep capabilities, hosts without an executor, and
+the unsupported (agent older than 0.14.13), denied and unreachable hosts.
+
+Exit codes:
+  0   Audited (hosts without /audit are listed, not failures)
+  1   A host was unreachable or denied the audit, or a dispatcher-side error
+
+Examples:
+  ctrl-exec-cli audit
+  ctrl-exec-cli audit web-01 db-01
+  ctrl-exec-cli audit --json
 END
 }
 

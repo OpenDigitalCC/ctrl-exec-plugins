@@ -7,7 +7,7 @@ brand: odcc
 # cli
 
 A monolithic Perl script providing full CLI access to the ctrl-exec HTTP API.
-Covers every endpoint (health, ping, run, status, discovery) and the async run
+Covers every endpoint (health, ping, run, status, discovery, audit) and the async run
 lifecycle (`run --async`, `status`, `wait`). Intended as a
 reference implementation and a portable tool for testing API functions before
 building higher-level interfaces.
@@ -267,6 +267,36 @@ available on each agent.
 Optional host arguments filter the results to specific agents. Without host
 arguments, all registered agents are queried.
 
+### audit
+
+What this dispatcher can run on each agent, and as which user (the API's
+`/audit`, core 0.14.13 or later; the same report as `ced audit`).
+
+```
+ctrl-exec-cli audit [host...] [--json]
+```
+
+Without host arguments it sends `GET /audit` and audits every registered
+agent; with hosts it sends `POST /audit` with `{hosts, username, token}`. Both
+go over `--url` or `--socket` like every other command.
+
+The text output is one line per host and script (`HOST SCRIPT USER CAPS
+WRITABLE NNP INPUT OUTPUT`; a script the executor refuses shows `DENY` and the
+reason), then one line per audited agent (version, agent user, whether the
+executor is in use), the counts, the entries that run as root, the entries
+that keep capabilities as another user, the hosts without an executor, and the
+unsupported (agent older than 0.14.13), denied and unreachable hosts.
+`WRITABLE` is `any` when the profile confines nothing beyond file permissions;
+`NNP` is `-` without an executor.
+
+`--json` prints the API's object (`ok`, `results`, `summary`) unchanged.
+
+The audit discloses the privilege map: the dispatcher's auth hook is asked with
+action `audit`, so it can be refused to a caller who may still use `discovery`.
+
+Exit codes: `0` audited (hosts without `/audit` are listed, not failures); `1`
+a host was unreachable or denied the audit, or the API reported an error.
+
 ## Examples
 
 ```bash
@@ -285,6 +315,10 @@ ctrl-exec-cli discovery --scripts
 
 # Discovery - show scripts for specific hosts only
 ctrl-exec-cli discovery --scripts web-01 db-01
+
+# Audit - what can run where, and as whom
+ctrl-exec-cli audit
+ctrl-exec-cli audit web-01 db-01 --json
 
 # Run a script
 ctrl-exec-cli run web-01 --script deploy
