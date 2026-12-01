@@ -149,11 +149,14 @@ hestia
 
 ## Network and embedded
 
-openwrt
-: Reload firewall, list connected clients, restart services, read the system log
-  tail, via `ubus` and OpenWRT CLI tools. Target current OpenWRT stable
-  (Alpine-based, not Debian); the `sbom.json` dependency declarations differ
-  from the Debian agent scripts.
+openwrt-migrate
+: Move a router's configuration to a replacement router through the
+  dispatcher: package pre-step, config restore at a temporary address, then a
+  scheduled address swap with automatic rollback unless confirmed (VRRP pairs
+  by an in-pair handover). Planned for the release after 0.3.14; builds on the
+  shipped `openwrt` plugin (firewall, clients, service restart, log).
+  Build on: `ce-agent-plugins/openwrt` (scripts, `.ipk` packaging), and an
+  `.apk` builder for OpenWrt 25.12+ in `make-release.sh` (OPENWRT PACKAGES).
 
 ## Certificates and security operations
 

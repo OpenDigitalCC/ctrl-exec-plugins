@@ -1,0 +1,180 @@
+#!/bin/sh
+# Install the openwrt plugin on a ctrl-exec agent running on OpenWrt.
+#
+#   install.sh [--script-dir DIR] [--dry-run]
+#
+# Run as root on the router, from a copy of this plugin folder (the .ipk puts
+# one in /usr/share/ctrl-exec/plugins/ce-agent-plugins/openwrt). --script-dir
+# is where the agent scripts go (default /opt/ctrl-exec-scripts). --dry-run
+# checks everything and changes nothing.
+#
+# Nothing a host already has is overwritten without being asked: an existing
+# scripts.conf entry for one of our names is never changed (only reported),
+# and only our own scripts are replaced when they differ. agent.conf is never
+# edited: a missing [profile openwrt] is reported with the snippet to add.
+#
+# POSIX sh for busybox ash (bash is not needed). Test-only environment (the
+# test suite uses these; leave them unset):
+#   OWRT_INSTALL_ROOT=DIR  prefix for /etc and the default script dir
+#   OWRT_ALLOW_NONROOT=1   skip the root check and do not chown to root
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${OWRT_INSTALL_ROOT:-}"
+SCRIPT_DIR_HOST=/opt/ctrl-exec-scripts
+DRY=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --script-dir)
+            [ -n "${2:-}" ] || { echo "install.sh: --script-dir needs a directory" >&2; exit 2; }
+            case "$2" in /*) ;; *) echo "install.sh: --script-dir must be an absolute path" >&2; exit 2 ;; esac
+            SCRIPT_DIR_HOST="${2%/}"; shift ;;
+        --dry-run) DRY=1 ;;
+        *) echo "usage: install.sh [--script-dir DIR] [--dry-run]" >&2; exit 2 ;;
+    esac
+    shift
+done
+SCRIPT_DIR="$ROOT$SCRIPT_DIR_HOST"
+AGENT_DIR="$ROOT/etc/ctrl-exec-agent"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log"
+PROFILE=openwrt
+
+CHANGED=0 WARNED=0 FAILED=0
+say() { printf '%s %s\n' "$1" "$2"; }
+ok() { say ok "$1"; }
+changed() {
+    CHANGED=$((CHANGED + 1))
+    if [ "$DRY" = 1 ]; then say changed "$1 (dry-run: not done)"; else say changed "$1"; fi
+}
+warn() { WARNED=$((WARNED + 1)); say warn "$1"; }
+fail() { FAILED=$((FAILED + 1)); say FAIL "$1"; }
+own_root() { [ -n "${OWRT_ALLOW_NONROOT:-}" ] || chown root:root "$1"; }
+
+profile_snippet() {
+    cat <<EOF
+  [profile $PROFILE]
+  # no run_as: the scripts run as root (firewall reload, init scripts and
+  # the ubus calls of logread and hostapd need it under OpenWrt's defaults)
+  no_new_privileges = yes
+EOF
+}
+
+# 1. root
+if [ "$(id -u)" != 0 ] && [ -z "${OWRT_ALLOW_NONROOT:-}" ] && [ "$DRY" = 0 ]; then
+    fail "must run as root (or use --dry-run)"
+    exit 1
+fi
+
+# 2. OpenWrt
+if [ -f "$ROOT/etc/openwrt_release" ]; then
+    rel="$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'$/\1/p" "$ROOT/etc/openwrt_release")"
+    ok "OpenWrt: ${rel:-unknown release}"
+else
+    warn "no /etc/openwrt_release: this is not OpenWrt, the scripts need ubus, uci and logread"
+fi
+
+# 3. script_dirs: an agent.conf that limits where scripts may live refuses
+#    ours anywhere else, so stop before changing anything
+AC="$AGENT_DIR/agent.conf"
+SD=''
+[ -f "$AC" ] && SD="$(sed -n 's/^[[:space:]]*script_dirs[[:space:]]*=[[:space:]]*\([^#[:space:]]*\).*/\1/p' "$AC" | tail -n 1)"
+if [ -n "$SD" ]; then
+    inside=0
+    rest="$SD:"
+    while [ -n "$rest" ]; do
+        d="${rest%%:*}"
+        rest="${rest#*:}"
+        d="${d%/}"
+        [ -n "$d" ] || continue
+        case "$SCRIPT_DIR_HOST/" in "$d"/*) inside=1 ;; esac
+    done
+    if [ "$inside" = 1 ]; then
+        ok "$SCRIPT_DIR_HOST is under script_dirs ($SD)"
+    else
+        fail "$SCRIPT_DIR_HOST is not under agent.conf script_dirs ($SD): the agent would refuse the scripts there; run again with --script-dir set to one of those folders"
+        echo "done: $CHANGED changed, $WARNED warnings"
+        exit 1
+    fi
+fi
+
+# 4. our scripts (root:root 755); the folder is made only if missing
+if [ ! -d "$SCRIPT_DIR" ]; then
+    if [ "$DRY" = 0 ]; then
+        mkdir -p "$SCRIPT_DIR" && chmod 755 "$SCRIPT_DIR" && own_root "$SCRIPT_DIR"
+    fi
+    changed "created $SCRIPT_DIR_HOST"
+fi
+for s in $SCRIPTS; do
+    src="$HERE/$s.sh"
+    dest="$SCRIPT_DIR/$s.sh"
+    if [ ! -f "$src" ]; then
+        fail "$src missing from this copy of the plugin"
+        continue
+    fi
+    if [ -f "$dest" ] && cmp -s "$src" "$dest" && [ -x "$dest" ]; then
+        ok "$SCRIPT_DIR_HOST/$s.sh is current"
+        continue
+    fi
+    what="installed $SCRIPT_DIR_HOST/$s.sh"
+    [ -e "$dest" ] && what="replaced $SCRIPT_DIR_HOST/$s.sh"
+    if [ "$DRY" = 0 ]; then
+        if ! { cp "$src" "$dest.new.$$" && chmod 755 "$dest.new.$$" && own_root "$dest.new.$$" && mv -f "$dest.new.$$" "$dest"; }; then
+            rm -f "$dest.new.$$"
+            fail "could not install $dest"
+            continue
+        fi
+    fi
+    changed "$what"
+done
+
+# 5. scripts.conf: append our entries only where there is none
+SC="$AGENT_DIR/scripts.conf"
+if [ ! -f "$SC" ]; then
+    fail "$SC not found: ctrl-exec agent not installed?"
+else
+    for s in $SCRIPTS; do
+        want="$SCRIPT_DIR_HOST/$s.sh"
+        line="$(grep -E "^[[:space:]]*${s}[[:space:]]*=" "$SC" | head -n 1)"
+        have="$(printf '%s\n' "$line" | sed -n "s/^[[:space:]]*${s}[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p")"
+        if [ "$have" = "$want" ]; then
+            ok "scripts.conf already has $s = $want"
+            case "$line" in
+                *profile=$PROFILE*) ;;
+                *) warn "the scripts.conf entry for $s has no profile=$PROFILE: it runs under the default profile and may lack root" ;;
+            esac
+        elif [ -n "$have" ]; then
+            warn "scripts.conf has $s = $have, left as is (this install is at $want)"
+        else
+            if [ "$DRY" = 0 ]; then
+                [ -n "$(tail -c 1 "$SC")" ] && echo >> "$SC"
+                echo "$s = $want profile=$PROFILE" >> "$SC"
+            fi
+            changed "added $s = $want profile=$PROFILE to scripts.conf"
+        fi
+    done
+fi
+
+# 6. agent.conf: report only
+if [ -f "$AC" ] && grep -Eq "^\[profile $PROFILE\]" "$AC"; then
+    ok "[profile $PROFILE] defined in agent.conf"
+    if sed -n "/^\[profile $PROFILE\]/,/^\[/p" "$AC" | grep -Eq '^[[:space:]]*run_as[[:space:]]*='; then
+        warn "[profile $PROFILE] sets run_as: firewall reload, service restart, the log and the Wi-Fi clients need root"
+    fi
+else
+    warn "agent.conf has no [profile $PROFILE]; add this to $AC (the agent picks the change up by itself):"
+    profile_snippet
+fi
+if [ -f "$AC" ] && grep -Eq '^[[:space:]]*executor_socket[[:space:]]*=' "$AC"; then
+    ok "executor_socket is set: the profile is applied"
+else
+    warn "executor_socket is not set in agent.conf: profiles are not applied and the scripts run as the agent user, so firewall reload, service restart and the log fail (see README, Installation)"
+fi
+
+# 7. syntax check of what is installed, with the router's own shell
+for s in $SCRIPTS; do
+    f="$SCRIPT_DIR/$s.sh"
+    [ -f "$f" ] || continue
+    if sh -n "$f" 2> /dev/null; then ok "sh -n $SCRIPT_DIR_HOST/$s.sh"; else fail "sh -n $SCRIPT_DIR_HOST/$s.sh: syntax error"; fi
+done
+
+echo "done: $CHANGED changed, $WARNED warnings"
+[ "$FAILED" = 0 ]

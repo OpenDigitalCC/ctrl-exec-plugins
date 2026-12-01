@@ -1,0 +1,11 @@
+{
+  "version": "1",
+  "description": "Reload the OpenWrt firewall (/etc/init.d/firewall reload; fw4 or fw3, whichever the router has), applying /etc/config/firewall. Prints one line: 'firewall reloaded (fw4)' or 'firewall reload failed (...)' with the firewall's messages on stderr. Exit 0 reloaded, 1 failed, 2 usage. Needs root.",
+  "read_only": false,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  },
+  "argv": [ "reload" ]
+}

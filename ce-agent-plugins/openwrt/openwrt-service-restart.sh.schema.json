@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "description": "Restart, reload, start or stop any service that has an executable script in /etc/init.d on the router (deliberately broad: which callers may use it is set in ctrl-exec, not here). Stopping or restarting network or the agent cuts the connection the run came in on. Prints one line: 'service <name>: <action> ok' or '... failed (exit N)'. Exit 0 ok, 1 failed or no such service, 2 usage. Needs root.",
+  "read_only": false,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Service name: the file name in /etc/init.d, such as dnsmasq, network or uhttpd.",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*$",
+        "maxLength": 64
+      },
+      "action": {
+        "type": "string",
+        "description": "What to do (default restart).",
+        "enum": ["restart", "reload", "start", "stop"],
+        "default": "restart"
+      }
+    },
+    "required": ["name"]
+  },
+  "argv": [ { "arg": "name" }, { "arg": "action" } ]
+}

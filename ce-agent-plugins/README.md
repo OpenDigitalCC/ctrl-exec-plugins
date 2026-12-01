@@ -11,6 +11,35 @@ installed on the agent, added to the allowlist in `scripts.conf`, and then
 callable from the ctrl-exec control host.
 
 
+## Plugins
+
+`agent-file-transfer`
+: Move files between agents without staging through the dispatcher, or push
+  one from the dispatcher host to an agent.
+
+`cert-deploy`
+: Issue a certificate once and push it to the hosts that need it, restart
+  the services and check they serve it.
+
+`config-deploy`
+: Write a config file the agent's own map names, checked by the map's
+  validate command.
+
+`linux-audit`
+: Read-only Linux system audit.
+
+`log-review`
+: A bounded slice of a named log source, as JSON or text.
+
+`nagios-check`
+: Run the host's Nagios plugins and return their results as one JSON
+  document.
+
+`openwrt`
+: Manage an OpenWrt router: firewall reload, connected clients, service
+  restart, system log tail. Also shipped as an OpenWrt `.ipk` package.
+
+
 ## How agent scripts work
 
 ctrl-exec runs allowlisted scripts on agents over mTLS. When a script

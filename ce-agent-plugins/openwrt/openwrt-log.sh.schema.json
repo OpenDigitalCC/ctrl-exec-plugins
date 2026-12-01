@@ -1,0 +1,24 @@
+{
+  "version": "1",
+  "description": "The tail of the OpenWrt system log (logread): the last N lines (default 100, at most 1000), optionally only lines containing a fixed text (grep -F; regular expression characters match themselves). Plain lines. Makes no changes. Exit 0 ok (also when nothing matches), 1 logread failed, 2 usage. Needs root under the default ubus ACLs.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "integer",
+        "description": "How many lines from the end (after the text filter). Default 100.",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "grep": {
+        "type": "string",
+        "description": "Keep only lines containing this text, taken literally.",
+        "minLength": 1,
+        "maxLength": 256
+      }
+    }
+  },
+  "argv": [ "tail", { "arg": "lines", "flag": "--lines" }, { "arg": "grep", "flag": "--grep" } ]
+}

@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "description": "List the clients the router sees, merged by MAC from the DHCP leases, the Wi-Fi associations (hostapd over ubus) and the neighbour table: {clients:[{mac, ip, hostname, interface, ssid, sources}], sources:{dhcp, wifi, neigh}} where each source is ok, absent or failed; unknown fields are left out. With text, one tab-separated line per client. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "boolean",
+        "description": "Tab-separated lines (mac, ip, hostname, interface, ssid, sources; '-' when unknown) instead of JSON."
+      }
+    }
+  },
+  "argv": [ "list", { "arg": "text", "flag": "--text" } ]
+}
