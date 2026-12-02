@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-01T10:43:29Z
+Generated: 2026-12-02T13:00:07Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -154,6 +154,24 @@ Generated: 2026-12-01T10:43:29Z
   PASS  ce-push-blob: a receiver with the wrong certificate -> exit 1
   PASS  ce-push-blob: the mismatch is named
   PASS  ce-push-blob: the wrong-certificate receiver was sent 0 bytes
+  PASS  no stat, no ss, whole-second sleep: the receiver starts
+  PASS  no stat, no ss: a file is received and the listener reports done
+  PASS  no stat, no ss: the received file is identical
+  PASS  an unreadable size makes the receive call fail
+  PASS  an unreadable size is named, not taken as 0
+  PASS  stop: the listener is up first
+  PASS  --stop reports stopped:<id>
+  PASS  --stop closes the listener's port
+  PASS  --stop leaves the transfer failed, not pending
+  PASS  --stop twice is harmless
+  PASS  --stop of an unknown id -> exit 1
+  PASS  --stop of a non-hex id -> exit 2
+  PASS  ce-push-blob: a failed send -> exit 1 (sync)
+  PASS  ce-push-blob: the failed send closed the receiver's listener (sync)
+  PASS  ce-push-blob: it says the receiver was closed (sync)
+  PASS  ce-push-blob: a failed send -> exit 1 (async)
+  PASS  ce-push-blob: the failed send closed the receiver's listener (async)
+  PASS  ce-push-blob: it says the receiver was closed (async)
 
-Results: 153 passed, 0 failed
+Results: 171 passed, 0 failed
 VERDICT: PASS

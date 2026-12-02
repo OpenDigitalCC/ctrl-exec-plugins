@@ -1,6 +1,6 @@
 {
   "version": "2",
-  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout.",
+  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout. With stop (a transfer id) and the same output it closes that transfer's listener.",
   "destructive": true,
   "arguments": {
     "type": "object",
@@ -9,7 +9,8 @@
       "output":  { "type": "string", "description": "Output path for the received archive on this host (both calls: the status file lives in its directory)." },
       "timeout": { "type": "integer", "description": "Seconds the listener waits for the connection and transfer (receive call, default 300)." },
       "bind":    { "type": "string", "description": "Listen on this address only (receive call; default every address)." },
-      "status":  { "type": "string", "description": "Transfer id returned by an earlier receive call; makes this a status call." }
+      "status":  { "type": "string", "description": "Transfer id returned by an earlier receive call; makes this a status call." },
+      "stop":    { "type": "string", "description": "Transfer id returned by an earlier receive call; closes its listener (a send that failed)." }
     },
     "required": ["output"]
   },
@@ -18,6 +19,7 @@
     { "arg": "output",  "flag": "--output" },
     { "arg": "timeout", "flag": "--timeout" },
     { "arg": "bind",    "flag": "--bind" },
-    { "arg": "status",  "flag": "--status" }
+    { "arg": "status",  "flag": "--status" },
+    { "arg": "stop",    "flag": "--stop" }
   ]
 }

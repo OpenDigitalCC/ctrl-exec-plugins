@@ -233,6 +233,36 @@ fi
 
 echo "==> Receiver ready. Fingerprint: $FINGERPRINT"
 
+# A send that fails after the receiver is up must close its listener, or it
+# holds the port until its timeout and the next call finds the port in use.
+# RECV_OPEN is cleared once the data has been sent.
+RECV_OPEN=0
+stop_receiver() {
+    local req resp
+    req=$(jq -n \
+        --arg host "$TO_HOST" \
+        --arg username "$USERNAME" \
+        --arg token "$TOKEN" \
+        --arg id "$TRANSFER_ID" \
+        --arg output "$OUTPUT" \
+        '{
+            hosts:    [$host],
+            script:   "agent-file-receive",
+            args:     ["--stop", $id, "--output", $output],
+            username: $username,
+            token:    $token
+        }')
+    resp=$(api_run "$req") || true
+    resp=$(await_result "$resp" "$(echo "$resp" | jq -r '.reqid // ""' 2>/dev/null)" 15) || true
+    if [[ "$(echo "$resp" | jq -r '.results[0].exit // ""' 2>/dev/null)" == "0" ]]; then
+        echo "==> Receiver on $TO_HOST closed" >&2
+    else
+        echo "Warning: could not close the receiver on $TO_HOST; it ends at its timeout" >&2
+    fi
+}
+RECV_OPEN=1
+trap '(( RECV_OPEN == 0 )) || stop_receiver' EXIT
+
 # ---------------------------------------------------------------------------
 # Step 3: Dispatch sender on FROM agent
 # ---------------------------------------------------------------------------
@@ -281,6 +311,7 @@ fi
 
 ARCHIVE_SIZE=$(echo "$SEND_STDOUT" | grep '^size:' | sed 's/size://') || true
 SENT_SHA=$(echo "$SEND_STDOUT" | grep '^sha256:' | head -1 | sed 's/sha256://') || true
+RECV_OPEN=0
 [[ -n "$ARCHIVE_SIZE" ]] && echo "==> Archive size: $ARCHIVE_SIZE bytes"
 
 # ---------------------------------------------------------------------------

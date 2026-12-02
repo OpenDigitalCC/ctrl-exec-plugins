@@ -55,7 +55,7 @@ file to the receiving host).
 
 ## How the receiver works
 
-`agent-file-receive.sh` is one allowlisted script with two calls.
+`agent-file-receive.sh` is one allowlisted script with three calls.
 
 Receive (`--port <n> --output <file> [--timeout <s>]`)
 : Generates a throwaway cert, starts a **detached listener** (its own session,
@@ -74,6 +74,12 @@ Status (`--status <id> --output <file>`)
   `received:<bytes>` and `sha256:<hex>` (exit 0); `failed:<reason>` or
   `timedout:<reason>` (exit 1). An unknown id exits 1. The coordinators call
   this through `/run` until it reports a final state.
+
+Stop (`--stop <id> --output <file>`)
+: Closes the listener of that transfer at once and prints `stopped:<id>`
+  (exit 0); the status file then reports `failed`. `ce-push-blob` and
+  `ce-file-transfer` call it when the send fails, so a failed send leaves no
+  listener holding the port until `--timeout`. An unknown id exits 1.
 
 Run with no arguments, or with an unknown one, the script prints usage and
 exits 2. On failure or timeout the partial output is renamed to
@@ -243,8 +249,34 @@ the intermediate file, and doubles the transfer time. The direct method
 Sending agent: `openssl`, `tar`, `realpath`, `sha256sum` and `timeout`
 (coreutils), bash 4.
 
-Receiving agent: `openssl`, `tar`, `ss` (iproute2), `setsid` (util-linux),
-`sha256sum` (coreutils).
+Receiving agent: bash, `openssl`, `tar`, `setsid`, `sha256sum`. The
+receiver reads `/proc/net/tcp` (no `ss`), uses `wc -c` where `stat` is missing
+and whole-second waits where `sleep` takes no fractions, so it runs on the
+busybox of a stock OpenWrt router; there install `bash` and `openssl-util`
+(bash and the OpenSSL command line are not in the stock image).
+
+### Receiving on a router
+
+A router's firewall rejects an unlisted port, and the sender then sees
+`Connection refused` after it has read the fingerprint. Open the receive port
+for the sender's address only. Example for OpenWrt (`uci`), port 7450, the
+sender at 192.0.2.10 reaching the router through the `lan` zone:
+
+```
+uci add firewall rule
+uci set firewall.@rule[-1].name='Allow-ctrl-exec-receive'
+uci set firewall.@rule[-1].src='lan'
+uci set firewall.@rule[-1].src_ip='192.0.2.10'
+uci set firewall.@rule[-1].proto='tcp'
+uci set firewall.@rule[-1].dest_port='7450'
+uci set firewall.@rule[-1].target='ACCEPT'
+uci commit firewall
+/etc/init.d/firewall reload
+```
+
+Use the zone the sender arrives from, the sender's own address (`src_ip`),
+and the same port as `--port`. Remove the rule when transfers are no longer
+needed.
 
 Where each file is installed:
 
@@ -260,7 +292,7 @@ Dispatcher host:
 | --- | --- | --- |
 | `curl` | `curl` | ctrl-exec API calls |
 | `jq` | `jq` | JSON construction and parsing |
-| `openssl`, `ss`, `setsid` | `openssl`, `iproute2`, `util-linux` | `ce-push-blob`, and the local receiver of `ce-collect-blob` |
+| `openssl`, `setsid` | `openssl`, `util-linux` | `ce-push-blob`, and the local receiver of `ce-collect-blob` |
 
 ## Installation
 
@@ -422,6 +454,7 @@ or failed, 2 bad usage. `--path` is one path, not a glob.
 --timeout <n>       Seconds the listener waits (receive, default 300)
 --bind <addr>       Listen on this address only (receive, default every address)
 --status <id>       Report the transfer <id> printed by the receive call
+--stop <id>         Close the listener of transfer <id> (a send that failed)
 ```
 
 The coordinators (`ce-file-transfer`, `ce-push-blob` and `ce-collect-blob`) pass the token as

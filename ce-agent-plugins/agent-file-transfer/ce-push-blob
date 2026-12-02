@@ -141,6 +141,7 @@ TMPDIR_COORD=$(mktemp -d)
 DISPATCH_LOG="$TMPDIR_COORD/dispatch.log"
 
 cleanup() {
+    (( ${RECV_OPEN:-0} == 0 )) || stop_receiver
     rm -rf "$TMPDIR_COORD"
 }
 trap cleanup EXIT
@@ -243,6 +244,35 @@ fi
 
 echo "==> Agent receiver ready. Fingerprint: $FINGERPRINT"
 
+# A send that fails after the receiver is up must close its listener, or it
+# holds the port until its timeout and the next call finds the port in use.
+# RECV_OPEN is cleared once the data has been sent.
+RECV_OPEN=0
+stop_receiver() {
+    local req resp
+    req=$(jq -n \
+        --arg host "$AGENT_HOST" \
+        --arg username "$USERNAME" \
+        --arg token "$TOKEN" \
+        --arg id "$TRANSFER_ID" \
+        --arg output "$OUTPUT" \
+        '{
+            hosts:    [$host],
+            script:   "agent-file-receive",
+            args:     ["--stop", $id, "--output", $output],
+            username: $username,
+            token:    $token
+        }')
+    resp=$(api_run "$req") || true
+    resp=$(await_result "$resp" "$(echo "$resp" | jq -r '.reqid // ""' 2>/dev/null)" 15) || true
+    if [[ "$(echo "$resp" | jq -r '.results[0].exit // ""' 2>/dev/null)" == "0" ]]; then
+        echo "==> Receiver on $AGENT_HOST closed" >&2
+    else
+        echo "Warning: could not close the receiver on $AGENT_HOST; it ends at its timeout" >&2
+    fi
+}
+RECV_OPEN=1
+
 # The address to stream to: --address, else the address the dispatcher
 # connected to for this agent (the run result's addr; an agent paired by IP
 # need not resolve by name here), else --host (a dispatcher before 0.14.8
@@ -328,6 +358,7 @@ if (( rc != 0 )); then
     echo "Error: Transfer failed" >&2
     exit 1
 fi
+RECV_OPEN=0
 
 # ---------------------------------------------------------------------------
 # Step 4: Confirm receipt from agent

@@ -511,6 +511,58 @@ PY
   sleep 0.5
   ok "ce-push-blob: the wrong-certificate receiver was sent 0 bytes" 0 "$(stat -c %s "$W/rec2.got")"
   kill "$RPID" 2>/dev/null; exec 7>&-
+
+  # === T-132: a router's busybox (no stat, no ss, whole-second sleep) =======
+  SH="$W/busybox-shims"; mkdir "$SH"
+  printf '#!/bin/sh\necho "stat: not found" >&2\nexit 127\n' > "$SH/stat"
+  printf '#!/bin/sh\necho "ss: not found" >&2\nexit 127\n' > "$SH/ss"
+  printf '#!/bin/sh\ncase "$1" in *[!0-9]*) echo "sleep: invalid number $1" >&2; exit 1;; esac\nexec /bin/sleep "$@"\n' > "$SH/sleep"
+  chmod +x "$SH/stat" "$SH/ss" "$SH/sleep"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/bb/in.tar.gz"
+  out="$(PATH="$SH:$PATH" timeout 30 "$RECV" --port "$P" --output "$O" --timeout 60 </dev/null 2>"$W/bb.err")"; rc=$?
+  ok "no stat, no ss, whole-second sleep: the receiver starts" 0 "$rc"
+  IDB="$(echo "$out" | field id)"
+  openssl s_client -connect "127.0.0.1:$P" -quiet -no_ign_eof -nocommands < "$W/a.tar.gz" >/dev/null 2>&1
+  st="$(await_state "$IDB" "$O" 30)"
+  ok "no stat, no ss: a file is received and the listener reports done" "received:$ASIZE" "$(echo "$st" | head -1)"
+  cmp -s "$W/a.tar.gz" "$O" && r=same || r=differs
+  ok "no stat, no ss: the received file is identical" same "$r"
+  # a size that cannot be read is an error, not 0
+  printf '#!/bin/sh\nexit 1\n' > "$SH/wc"; chmod +x "$SH/wc"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/bb/nosize.tar.gz"
+  PATH="$SH:$PATH" timeout 30 "$RECV" --port "$P" --output "$O" --timeout 60 </dev/null >/dev/null 2>"$W/bb-nosize.err"; rc=$?
+  ok "an unreadable size makes the receive call fail" 1 "$rc"
+  case "$(cat "$W/bb-nosize.err")" in *"cannot read the size"*) r=named;; *) r="$(cat "$W/bb-nosize.err")";; esac
+  ok "an unreadable size is named, not taken as 0" named "$r"
+  rm -f "$SH/wc"
+
+  # === T-132: --stop and a failed send closes its listener ==================
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/stop/in.tar.gz"
+  out="$(timeout 30 "$RECV" --port "$P" --output "$O" --timeout 120 </dev/null)"
+  IDS="$(echo "$out" | field id)"
+  ss -tlnH "sport = :$P" | grep -q . && r=open || r=closed
+  ok "stop: the listener is up first" open "$r"
+  ok "--stop reports stopped:<id>" "stopped:$IDS" "$("$RECV" --stop "$IDS" --output "$O" 2>/dev/null)"
+  ss -tlnH "sport = :$P" | grep -q . && r=open || r=closed
+  ok "--stop closes the listener's port" closed "$r"
+  case "$(status_of "$IDS" "$O")" in failed:*) r=failed;; *) r=other;; esac
+  ok "--stop leaves the transfer failed, not pending" failed "$r"
+  ok "--stop twice is harmless" "stopped:$IDS" "$("$RECV" --stop "$IDS" --output "$O" 2>/dev/null)"
+  "$RECV" --stop 0123456789abcdef --output "$O" >/dev/null 2>&1; ok "--stop of an unknown id -> exit 1" 1 $?
+  "$RECV" --stop zz --output "$O" >/dev/null 2>&1; ok "--stop of a non-hex id -> exit 2" 2 $?
+
+  for mode in sync async; do
+    export STUB_REPORT_FP="$WRONG"; start_stub "$mode"; unset STUB_REPORT_FP
+    P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/stoppush-$mode/x.tar.gz"
+    out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-push-blob" \
+        --host 127.0.0.1 --file "$W/a.tar.gz" --output "$O" --port "$P" --timeout 120 2>&1)"; rc=$?
+    stop_stub
+    ok "ce-push-blob: a failed send -> exit 1 ($mode)" 1 "$rc"
+    ss -tlnH "sport = :$P" | grep -q . && r=open || r=closed
+    ok "ce-push-blob: the failed send closed the receiver's listener ($mode)" closed "$r"
+    case "$out" in *"Receiver on 127.0.0.1 closed"*) r=named;; *) r="$out";; esac
+    ok "ce-push-blob: it says the receiver was closed ($mode)" named "$r"
+  done
 fi
 
 echo

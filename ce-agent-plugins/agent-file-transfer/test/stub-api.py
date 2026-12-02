@@ -54,7 +54,13 @@ def run_script(script, args):
     if script == "agent-file-receive":
         p = subprocess.run([RECV] + args, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=60)
-        return p.returncode, p.stdout, p.stderr
+        out = p.stdout
+        if os.environ.get("STUB_REPORT_FP") and "--port" in args:
+            # the real listener, but a fingerprint that is not its own
+            out = "".join("fingerprint:%s\n" % os.environ["STUB_REPORT_FP"]
+                          if l.startswith("fingerprint:") else l
+                          for l in out.splitlines(True))
+        return p.returncode, out, p.stderr
     if script == "agent-file-transfer" and os.environ.get("STUB_SENDER"):
         # the real sender, as the executor would run it on the sending agent
         p = subprocess.run([os.environ["STUB_SENDER"]] + args, capture_output=True,

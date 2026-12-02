@@ -24,6 +24,13 @@
 #                      the receive call). --output must be the same path as for
 #                      the receive call: the status file lives in its directory.
 #
+# Stop:
+#   --stop <id>        Close the listener of transfer <id> at once (the sender
+#                      failed or was abandoned) instead of leaving it to its
+#                      --timeout. --output must be the receive call's path.
+#                      Prints stopped:<id>; a transfer already over is left as
+#                      it finished.
+#
 # Stdout of a receive call (consumed by coordinator):
 #   fingerprint:<hex>   SHA-256 fingerprint of the throwaway cert
 #   id:<hex>            Transfer id to pass to --status
@@ -40,6 +47,11 @@
 #   1   Receive: could not start the listener. Status: failed, timed out,
 #       or unknown transfer.
 #   2   Argument or dependency error
+#
+# Needs bash, openssl, tar, setsid and sha256sum (busybox applets will do for
+# the last three); it reads /proc/net/tcp, so it needs no ss, and it falls back
+# to wc -c where stat is missing and to whole-second waits where sleep takes no
+# fractions, as on an OpenWrt router.
 #
 # The output directory must be writable by the run_as user: it holds the
 # output, the status file and any .failed file. Under a profile with a
@@ -69,9 +81,36 @@ require_cmd() {
 
 require_cmd openssl   openssl
 require_cmd tar       tar
-require_cmd ss        iproute2
 require_cmd setsid    util-linux
 require_cmd sha256sum coreutils
+
+# Portability helpers (a busybox router has no stat, no ss, whole-second sleep).
+
+# file_size <file>: the size in bytes; non-zero when it cannot be read. stat
+# where it exists, else wc -c (busybox on OpenWrt has no stat).
+if stat -c '%s' / >/dev/null 2>&1; then HAVE_STAT=1; else HAVE_STAT=0; fi
+file_size() {
+    if (( HAVE_STAT )); then stat -c '%s' -- "$1"; else wc -c < "$1"; fi
+}
+
+# nap <seconds>: a short wait; a sleep that rejects fractions waits a second.
+if sleep 0.01 2>/dev/null; then FRAC_SLEEP=1; else FRAC_SLEEP=0; fi
+nap() {
+    if (( FRAC_SLEEP )); then sleep "$1"; else sleep 1; fi
+}
+
+# tcp_has <listen|conn> <port>: true when a TCP socket on that local port is
+# listening, or in any state but listening and TIME-WAIT. Reads /proc/net/tcp
+# and tcp6, so it needs no ss (state 0A is LISTEN, 06 is TIME_WAIT).
+tcp_has() {
+    local hex; hex="$(printf '%04X' "$2")"
+    cat /proc/net/tcp /proc/net/tcp6 2>/dev/null \
+        | awk -v p=":${hex}" -v m="$1" '
+            $2 ~ (p "$") {
+                if (m == "listen" ? $4 == "0A" : ($4 != "0A" && $4 != "06")) n++
+            }
+            END { exit !n }'
+}
 
 # ---------------------------------------------------------------------------
 # Arguments
@@ -87,6 +126,7 @@ Usage: agent-file-receive.sh --port <n> --output <file> [--timeout <seconds>]
   --timeout <n>     Seconds to wait for connection and transfer (default: 300)
   --bind <addr>     Listen on this address only (default: every address)
   --status <id>     Report the transfer <id> started by an earlier receive call
+  --stop <id>       Close the listener of transfer <id> (a send that failed)
 EOF
     exit 2
 }
@@ -95,6 +135,7 @@ PORT=''
 OUTPUT=''
 TIMEOUT=300
 STATUS_ID=''
+STOP_ID=''
 BIND=''
 
 while [[ $# -gt 0 ]]; do
@@ -103,6 +144,7 @@ while [[ $# -gt 0 ]]; do
         --output)  OUTPUT="${2:-}"; shift 2 ;;
         --timeout) TIMEOUT="${2:-}"; shift 2 ;;
         --status)  STATUS_ID="${2:-}"; shift 2 ;;
+        --stop)    STOP_ID="${2:-}"; shift 2 ;;
         --bind)    BIND="${2:-}"; shift 2 ;;
         *) echo "Error: Unknown argument: $1" >&2; usage ;;
     esac
@@ -156,6 +198,36 @@ if [[ -n "$STATUS_ID" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# --stop: close the listener of a transfer that will not be completed
+# ---------------------------------------------------------------------------
+
+if [[ -n "$STOP_ID" ]]; then
+    [[ "$STOP_ID" =~ ^[0-9a-f]{8,64}$ ]] \
+        || { echo "Error: --stop id must be a hex transfer id" >&2; exit 2; }
+    [[ -f "$(status_path "$STOP_ID")" ]] || {
+        echo "Error: unknown transfer $STOP_ID (no status file in $OUTPUT_DIR)" >&2
+        exit 1
+    }
+    pidfile="${OUTPUT_DIR}/.agent-file-receive.${STOP_ID}.pid"
+    lpid="$(cat "$pidfile" 2>/dev/null || true)"
+    # Signal only a process that is still this script's listener.
+    if [[ "$lpid" =~ ^[0-9]+$ ]] \
+        && tr '\0' ' ' < "/proc/${lpid}/cmdline" 2>/dev/null | grep -q -- "$(basename "$0")"; then
+        kill "$lpid" 2>/dev/null || true
+    fi
+    stop_deadline=$((SECONDS + 5))
+    while [[ -e "$pidfile" ]] && (( SECONDS < stop_deadline )); do
+        nap 0.1
+    done
+    if [[ -e "$pidfile" ]]; then
+        echo "Error: listener of $STOP_ID did not stop" >&2
+        exit 1
+    fi
+    echo "stopped:${STOP_ID}"
+    exit 0
+fi
+
+# ---------------------------------------------------------------------------
 # Receive: argument checks
 # ---------------------------------------------------------------------------
 
@@ -178,7 +250,9 @@ run_listener() {
     local certdir="$AGENT_FILE_RECEIVE_LISTENER_DIR"
     local id="$AGENT_FILE_RECEIVE_ID"
     local sfile; sfile="$(status_path "$id")"
-    local srv='' finished=0
+    local srv='' finished=0 stop_reason=''
+    local pidfile="${OUTPUT_DIR}/.agent-file-receive.${id}.pid"
+    echo "$$" > "$pidfile"
 
     # finish <state> [key=value ...]: stop the server, remove the cert, set
     # aside or remove a failed output, and only then publish the final status,
@@ -192,6 +266,7 @@ run_listener() {
             srv=''
         fi
         rm -rf "$certdir"
+        rm -f "$pidfile"
         if [[ "$state" != received ]]; then
             if [[ -s "$OUTPUT" ]]; then
                 mv "$OUTPUT" "${OUTPUT}.failed.$(date +%s)" 2>/dev/null || true
@@ -202,8 +277,9 @@ run_listener() {
         write_status "$sfile" "$state" "$@" || true
     }
     # Never leave a transfer pending once the listener is gone.
-    trap '[[ $finished -eq 1 ]] || finish failed "reason=listener exited unexpectedly"' EXIT
-    trap 'exit 1' TERM HUP INT
+    trap '[[ $finished -eq 1 ]] || finish failed "reason=${stop_reason:-listener exited unexpectedly}"' EXIT
+    trap 'stop_reason="stopped by --stop"; exit 1' TERM
+    trap 'exit 1' HUP INT
 
     # The server reads stdin; at EOF it drops the connection without reading
     # the data. Hold a FIFO open read-write so stdin never reaches EOF.
@@ -217,7 +293,7 @@ run_listener() {
     # Any connection on the port that is not finished (a sender that has
     # closed its side leaves ours in CLOSE_WAIT while data is still unread).
     conn_open() {
-        ss -tnH "sport = :${PORT}" 2>/dev/null | awk '$1 != "TIME-WAIT"' | grep -q .
+        tcp_has conn "$PORT"
     }
 
     # Wait for a transfer: data on disk and no connection still open on the
@@ -229,7 +305,10 @@ run_listener() {
             finish failed "reason=listener could not serve on port ${PORT}"
             return 1
         fi
-        size=$(stat -c '%s' "$OUTPUT" 2>/dev/null || echo 0)
+        size=$(file_size "$OUTPUT" 2>/dev/null) || {
+            finish failed "reason=cannot read the size of ${OUTPUT}"
+            return 1
+        }
         if [[ "$size" -gt 0 && "$size" -eq "$last" ]] && ! conn_open; then
             break
         fi
@@ -238,7 +317,7 @@ run_listener() {
             finish timedout "reason=no complete transfer within ${TIMEOUT}s"
             return 1
         fi
-        sleep 0.2
+        nap 0.2
     done
 
     kill "$srv" 2>/dev/null || true
@@ -251,7 +330,10 @@ run_listener() {
     fi
 
     local bytes sha
-    bytes=$(stat -c '%s' "$OUTPUT")
+    bytes=$(file_size "$OUTPUT") || {
+        finish failed "reason=cannot read the size of ${OUTPUT}"
+        return 1
+    }
     sha=$(sha256sum "$OUTPUT" | cut -d' ' -f1)
     finish received "bytes=${bytes}" "sha256=${sha}"
 }
@@ -267,7 +349,7 @@ fi
 # Preflight: check port is not already in use
 # ---------------------------------------------------------------------------
 
-if ss -tlnH "sport = :${PORT}" 2>/dev/null | grep -q .; then
+if tcp_has listen "$PORT"; then
     echo "Error: Port $PORT is already in use" >&2
     exit 2
 fi
@@ -275,8 +357,8 @@ fi
 [[ -d "$OUTPUT_DIR" ]] || mkdir -p "$OUTPUT_DIR"
 
 # Drop status files left by transfers more than a day old.
-find "$OUTPUT_DIR" -maxdepth 1 -name '.agent-file-receive.*.status' \
-    -mtime +1 -delete 2>/dev/null || true
+find "$OUTPUT_DIR" -maxdepth 1 \( -name '.agent-file-receive.*.status' \
+    -o -name '.agent-file-receive.*.pid' \) -mtime +1 -delete 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 # Throwaway cert and status file. Until the listener is running, this call
@@ -317,14 +399,15 @@ HANDED_OVER=1
 
 # Return only once the listener is accepting (or has failed), so the sender
 # never meets a closed port after reading the fingerprint.
-for _ in $(seq 1 100); do
-    if ss -tlnH "sport = :${PORT}" 2>/dev/null | grep -q .; then
+start_deadline=$((SECONDS + 10))
+while (( SECONDS < start_deadline )); do
+    if tcp_has listen "$PORT"; then
         echo "fingerprint:${FINGERPRINT}"
         echo "id:${ID}"
         exit 0
     fi
     grep -q '^state=pending' "$SFILE" 2>/dev/null || break
-    sleep 0.05
+    nap 0.05
 done
 
 reason=$(sed -n 's/^reason=//p' "$SFILE" 2>/dev/null || true)

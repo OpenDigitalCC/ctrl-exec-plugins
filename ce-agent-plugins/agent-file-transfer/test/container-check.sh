@@ -1,0 +1,71 @@
+#!/bin/bash
+# Runs INSIDE an OpenWrt rootfs container, started by test/container.sh:
+#   container-check.sh <plugin dir>
+# bash and openssl are the host's, mounted at /opt/gbin and last on PATH, so
+# everything else the receiver calls (stat, sleep, tar, awk, setsid, wc, ...) is
+# the image's own busybox. The 24.10 and 25.12 images have no stat, no ss and a
+# sleep that takes whole seconds only; the first checks say so.
+set -u
+PLUGIN="$1"
+RECV="$PLUGIN/agent-file-receive.sh"
+PORT=7450
+W=/tmp/w
+mkdir -p "$W/p"
+echo "hello $$" > "$W/p/f.txt"
+tar -czf "$W/a.tar.gz" -C "$W/p" f.txt
+
+pass() { echo "  PASS  $1"; }
+fail() { echo "  FAIL  $1${2:+ ($2)}"; }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want '$2', got '$3'"; fi; }
+
+. /etc/openwrt_release
+echo "  INFO  $DISTRIB_DESCRIPTION"
+
+command -v stat > /dev/null 2>&1 && r=present || r=absent
+check "image has no stat" absent "$r"
+command -v ss > /dev/null 2>&1 && r=present || r=absent
+check "image has no ss" absent "$r"
+sleep 0.05 > /dev/null 2>&1 && r=accepted || r=rejected
+check "image sleep rejects a fraction" rejected "$r"
+
+listening() { awk -v p=":$(printf '%04X' "$PORT")" '$2 ~ (p "$") && $4 == "0A" { n++ } END { exit !n }' /proc/net/tcp /proc/net/tcp6 2> /dev/null; }
+# await <id> <output> <seconds>: first status line that is not pending
+await() {
+    local n=0 o
+    while [ "$n" -le "$3" ]; do
+        o="$(bash "$RECV" --status "$1" --output "$2" 2> /dev/null | head -1)"
+        [ "$o" != pending ] && { echo "$o"; return; }
+        sleep 1
+        n=$((n + 1))
+    done
+    echo "$o"
+}
+
+# a file is received and the listener reports done
+O="$W/in.tar.gz"
+out="$(bash "$RECV" --port "$PORT" --output "$O" --timeout 60 < /dev/null 2> "$W/err")"
+check "the receiver starts" 0 $?
+id="$(echo "$out" | sed -n 's/^id://p')"
+listening && r=open || r=closed
+check "the listener is up" open "$r"
+openssl s_client -connect "127.0.0.1:$PORT" -quiet -no_ign_eof -nocommands < "$W/a.tar.gz" > /dev/null 2>&1
+want="received:$(wc -c < "$W/a.tar.gz")"
+check "the file is received and the status reports done" "$want" "$(await "$id" "$O" 30)"
+cmp -s "$W/a.tar.gz" "$O" && r=same || r=differs
+check "the received file is identical" same "$r"
+listening && r=open || r=closed
+check "the listener is closed after the transfer" closed "$r"
+
+# --stop closes a listener nobody will send to
+O="$W/stop.tar.gz"
+out="$(bash "$RECV" --port "$PORT" --output "$O" --timeout 120 < /dev/null 2> /dev/null)"
+id="$(echo "$out" | sed -n 's/^id://p')"
+check "--stop reports stopped" "stopped:$id" "$(bash "$RECV" --stop "$id" --output "$O" 2> /dev/null)"
+listening && r=open || r=closed
+check "--stop closes the port" closed "$r"
+
+# a second receive on the same port works at once (no stale listener)
+out="$(bash "$RECV" --port "$PORT" --output "$W/again.tar.gz" --timeout 20 < /dev/null 2> "$W/err2")"
+check "the port can be used again at once" 0 $?
+id="$(echo "$out" | sed -n 's/^id://p')"
+[ -z "$id" ] || bash "$RECV" --stop "$id" --output "$W/again.tar.gz" > /dev/null 2>&1
