@@ -82,9 +82,21 @@ for s in $READS; do
 done
 
 # --- status -------------------------------------------------------------------
+# this image's release and busybox version, read here, not assumed
+# shellcheck source=/dev/null
+. /etc/openwrt_release
+REL="${DISTRIB_DESCRIPTION% *}"
+if command -v opkg > /dev/null 2>&1; then
+    MGR=opkg
+    BBV="$(awk '/^Package: busybox$/ { p = 1; next } /^Package:/ { p = 0 } p && /^Version:/ { print $2; exit }' /usr/lib/opkg/status)"
+else
+    MGR=apk
+    BBV="$(awk '/^P:busybox$/ { p = 1; next } /^P:/ { p = 0 } p && /^V:/ { print substr($0, 3); exit }' /lib/apk/db/installed)"
+fi
+info "release $REL, package manager $MGR, busybox $BBV"
 r openwrt-status show
 check "status exits 0" 0 "$RC"
-has "status: release from /etc/openwrt_release" "$OUT" "release OpenWrt 24.10.4"
+has "status: release from /etc/openwrt_release" "$OUT" "release $REL"
 has "status: storage from busybox df -kP" "$OUT" "storage / filesystem="
 has "status: result line" "$(last)" "ok: "
 r openwrt-status show --json
@@ -195,10 +207,16 @@ case "$RC" in
 esac
 mkdir -p /var/lock
 r openwrt-packages installed
-check "packages installed exits 0 (real opkg)" 0 "$RC"
-has "packages: busybox listed" "$OUT" "busybox 1.36.1"
+check "packages installed exits 0 (real $MGR)" 0 "$RC"
+check "packages: busybox listed with its version" "busybox $BBV" "$(printf '%s\n' "$OUT" | grep '^busybox ')"
 r openwrt-packages installed --json
-check "packages --json: manager opkg" opkg "$(jf '@.manager')"
+check "packages --json: manager $MGR" "$MGR" "$(jf '@.manager')"
 check "packages --json: more than 100 packages" yes "$([ "$(jf '@.count')" -gt 100 ] && echo yes || echo no)"
+check "packages --json: every package has a version" "" "$(jf '@.packages[@.version=""].name')"
 r openwrt-packages upgradable --json
 check "packages upgradable without lists: missing, not none" missing "$(jf '@.lists')"
+r openwrt-packages upgradable
+case "$MGR" in
+    opkg) check "  text: unknown" "ok: upgradable unknown: no package lists (opkg update has not run since boot)" "$OUT" ;;
+    apk) check "  text: unknown" "ok: upgradable unknown: no package index (apk update has not run)" "$OUT" ;;
+esac

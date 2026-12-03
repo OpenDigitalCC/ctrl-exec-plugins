@@ -103,8 +103,10 @@ default prints now. The scripts that change the router print one plain
 result line, as before.
 
 Tested on
-: OpenWrt 24.10.4 r28959-29397011cc, x86/64 (the `.ipk`; scripts and
-  installer under the image's busybox, see Tests below).
+: OpenWrt 24.10.4 r28959-29397011cc, x86/64 (the `.ipk`), and OpenWrt
+  25.12.6 r33311-981c978eff, x86/64 (the `.apk`): scripts and installer
+  under each image's busybox in a container, see Tests below. Not yet on
+  a real 25.12 router.
 
 ## Dependencies
 
@@ -125,7 +127,7 @@ Used by the read scripts (busybox applets unless named):
 |---|---|---|
 | `nft` (`nftables-json`) | the router (default with `firewall4`) | `openwrt-firewall-show` (the applied ruleset) |
 | `ping`, `traceroute`, `nc`, `nslookup`, `dmesg`, `df` | busybox (default) | `openwrt-reach`, `openwrt-dns`, `openwrt-kernel-log`, `openwrt-status` |
-| `opkg` (24.10) or `apk` (25.12+) | the router (default) | `openwrt-packages` |
+| `opkg` (24.10) or `apk` (25.12+) | the router (default) | `openwrt-packages`, `openwrt-package-install` |
 | `/proc/net/nf_conntrack` (`kmod-nf-conntrack`) | the router (default with `firewall4`) | `openwrt-conntrack` |
 | netifd and odhcpd over `ubus` | the router (default) | `openwrt-interfaces`, `-ipv6`, `-dhcp-leases`, `-wifi`, `--from` in `-reach` and `-capture` |
 | `tcpdump-mini` or `tcpdump` | optional, not in the default image | `openwrt-capture`; without it the capture reports it absent |
@@ -605,12 +607,16 @@ arguments in `/openapi-live.json` and the MCP bridge.
   no radios: exit 0. Exit 0, 2 usage.
 
 `openwrt-packages.sh installed [--json]` and `openwrt-packages.sh upgradable [--json]`
-: `installed`: `opkg list-installed` (or `apk list --installed` on 25.12+),
-  name and version. `upgradable`: `opkg list-upgradable` from the lists a
-  previous `opkg update` left (the `lists_dir` of `/etc/opkg.conf`, default
-  `/var/opkg-lists`, in RAM); it never runs `opkg update` or reaches a feed.
-  With no lists the answer is "unknown", never "none". At most 3000. Exit 0,
-  1 the package manager failed, 2 usage.
+: `installed`: `opkg list-installed` (or `apk --no-network list
+  --installed` on 25.12+), name and version. `upgradable`: on opkg,
+  `opkg list-upgradable` from the lists a previous `opkg update` left (the
+  `lists_dir` of `/etc/opkg.conf`, default `/var/opkg-lists`, in RAM); on
+  apk, `apk --no-network list --upgradable` from the repository indexes
+  apk holds already (a previous `apk update`, or a local repository). It
+  never runs `opkg update` or `apk update` and never reaches a feed. With
+  no lists or index the answer is "unknown" (`lists` `missing`: "no
+  package lists" on opkg, "no package index" on apk), never "none". At
+  most 3000. Exit 0, 1 the package manager failed, 2 usage.
 
 ## Network changes with rollback
 
@@ -1049,18 +1055,27 @@ an address change); otherwise the change rolls back.
 ### Packages
 
 `openwrt-package-install.sh install --file NAME [--deps local|feeds] [--preview]`
-: NAME is an `.ipk` file name in the fixed incoming folder
+: NAME is a package file name in the fixed incoming folder
   `/tmp/ctrl-exec-incoming` (a transfer lands it there, for example
-  `ce-push-blob --output /tmp/ctrl-exec-incoming/NAME`). Dependencies come
-  from installed packages and the package files beside it, followed
-  through; `--deps local` (default) refuses with the list when one is
-  missing, `--deps feeds` leaves the rest to opkg's feed lists. One `opkg
-  install`, applied at once without rollback (a package changes no network
-  configuration). A package for another architecture is refused, the same
-  version installed is `NO CHANGE`. A kernel module package's install
-  script needs `CAP_SYS_MODULE`, which the profile does not grant: add it
-  only on a router that should load modules this way. apk (25.12+) is not
-  supported yet.
+  `ce-push-blob --output /tmp/ctrl-exec-incoming/NAME`): an `.ipk` on a
+  router with opkg (24.10 and before), an `.apk` (apk-tools 3) on one with
+  apk (25.12 and later). Dependencies come from installed packages and the
+  package files of that format beside it, followed through; `--deps local`
+  (default) refuses with the list when one is missing, `--deps feeds`
+  leaves the rest to the package manager and the feeds (opkg's feed lists;
+  apk's indexes, which apk fetches when they are stale). One install,
+  applied at once without rollback (a package changes no network
+  configuration): `opkg install FILES`, or `apk add --allow-untrusted
+  --no-network FILES` (`--deps local`; without `--no-network` for `--deps
+  feeds`). apk is told to take files without a signature it trusts: a
+  file sent to the router is vouched for by its transfer, as the plugin's
+  own `.apk` is. A package for another architecture (opkg
+  `print-architecture`; apk `/etc/apk/arch`, `noarch` always taken) or a
+  file the package manager cannot read is refused (exit 3), the same
+  version installed is `NO CHANGE`. The package manager's own lines follow
+  the result, as `opkg: ...` or `apk: ...`. A kernel module package's
+  install script needs `CAP_SYS_MODULE`, which the profile does not grant:
+  add it only on a router that should load modules this way.
 
 ### Timed egress
 
@@ -1223,10 +1238,18 @@ and a reject of the agent's port left to roll back (configs byte for byte
 as before), confirms, removes, and the reboot's refusal while a change is
 pending; then
 `test/container-reads.sh` runs the read scripts under the image's busybox,
-`uci`, `ip`, `nft` and `opkg`: real output shapes read back with
+`uci`, `ip`, `nft` and `opkg` or `apk`: real output shapes read back with
 `jsonfilter`, ping and traceroute on loopback, a TCP connect to a real
 `dropbear` (the ESTABLISHED check) and to a closed port, and the tools the
-image lacks (`tcpdump`, `wg`, `iwinfo`) reported absent. There is no
+image lacks (`tcpdump`, `wg`, `iwinfo`) reported absent. What differs by
+release (the release string, the package manager, busybox's version) is
+read from the image, never assumed. On an apk variant `test/container.sh`
+first makes small test `.apk` packages and a signed repository index
+(apk-tools 3's `mkpkg` and `mkndx` in the image `make-release.sh` builds
+the `.apk` with, a throwaway key from the host's `openssl`) for
+`openwrt-package-install` and `openwrt-packages upgradable`; without them
+those checks SKIP. A known container-only failure is still a FAIL, marked
+`[KNOWN ...]` with its reason (Limitations). There is no
 procd in the container, so nothing reacts to `config.change`: netifd and the
 firewall taking the change up is left to a real router. The image must already
 be present (the test never pulls); a missing
@@ -1265,14 +1288,13 @@ a new target needs no code change.
   file or a remote syslog server is not read.
 - `openwrt-service-restart` cannot report the result of an action that cuts
   the agent's own connection (`network`, the agent itself).
-- On OpenWrt 25.12 the `.apk` installs, stages the plugin and removes
-  cleanly (checked in an OpenWrt 25.12.6 x86/64 container, where 501 of the 515
-  container checks pass), but the scripts are not yet tested there as a
-  variant. That run found: `openwrt-packages` reports `manager` `apk` and
-  `upgradable` `unsupported`, and `openwrt-package-install` refuses (both as
-  documented above); `openwrt-vpn-psk set` with a rollback window failed
-  because rpcd's `uci apply` gave no response in the container; and the
-  checks that expect 24.10's release string and busybox version.
+- OpenWrt 25.12 is a variant of the container check (`test/container.sh`,
+  an OpenWrt 25.12.6 x86/64 rootfs) beside 24.10. Not yet proved on a real
+  25.12 router. In the container, `openwrt-vpn-psk set` with a rollback
+  window fails because rpcd's `uci apply` with rollback gives "No
+  response" there, while the other rollback applies in the same run pass;
+  the check reports it as a known container-only failure until a real
+  25.12 router settles it.
 - The `.apk` for OpenWrt 25.12+ is built only where docker and its builder
   image (`alpine:3.24`, apk-tools 3) are present; without them
   `make-release.sh` skips it with a warning and ships the `.ipk` alone.
@@ -1307,7 +1329,7 @@ a new target needs no code change.
   image lacks, and prints headers only, as text: no capture file.
 - `openwrt-reach tcp` has no source interface (busybox `nc` has none).
 - `openwrt-packages upgradable` reads the lists a previous `opkg update` left
-  in RAM; it does not fetch them. On apk (25.12+) it is not read yet.
+  in RAM, or the indexes apk holds; it does not fetch them.
 - `openwrt-vpn` shows WireGuard only, and its live state needs
   `wireguard-tools`; `openwrt-wifi`'s live state needs `iwinfo`.
 - The package depends on `rpcd` (a default package of the release images,

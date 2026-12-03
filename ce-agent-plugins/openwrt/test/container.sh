@@ -11,16 +11,18 @@
 # Every container: docker run --rm --cpus 1 --memory 512m, no network, removed
 # afterwards. The image must already be present: this test never pulls (pull it
 # yourself: docker pull <image>). A missing docker or image is a SKIP.
+# An apk variant also gets small test packages and a signed repository index
+# (openwrt-package-install, openwrt-packages upgradable), made with apk-tools
+# 3's mkpkg and mkndx in the image make-release.sh builds the .apk with, and
+# a throwaway key from the host's openssl; without them those checks SKIP.
 set -u
 
 # The tested variants, one per line: <name> <image> <package format>.
 # Add a line here to test another OpenWrt release, target or format.
 VARIANTS="
 24.10.4-x86-64 openwrt/rootfs:x86-64-24.10.4 ipk
+25.12.6-x86-64 openwrt/rootfs:x86-64-25.12.6 apk
 "
-# 25.12.6-x86-64 openwrt/rootfs:x86-64-25.12.6 apk is not listed yet: the
-# .apk installs and removes there (container-check.sh has its commands), but
-# some scripts' checks still assume 24.10 (README, Limitations).
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$DIR/../.." && pwd)"
@@ -57,6 +59,40 @@ if [ -z "$PKG" ]; then
     fi
 fi
 
+# apk_fixtures DIR: test .apk packages in DIR, and DIR/repo/packages.adb (an
+# index holding cepkg-test 1.1-r1) signed with DIR/cetest.pem's private
+# half. 1 (and nothing) when openssl, docker or the builder image is missing.
+apk_fixtures() {
+    local d="$1" img
+    img="$(sed -n 's/^OPENWRT_APK_BUILD_IMAGE=//p' "$REPO/make-release.sh")"
+    command -v openssl > /dev/null 2>&1 || return 1
+    [ -n "$img" ] && docker image inspect "$img" > /dev/null 2>&1 || return 1
+    mkdir -p "$d/key" "$d/repo"
+    openssl ecparam -name prime256v1 -genkey -noout -out "$d/key/cetest.rsa" 2> /dev/null || return 1
+    openssl ec -in "$d/key/cetest.rsa" -pubout -out "$d/cetest.pem" 2> /dev/null || return 1
+    chmod 0644 "$d/key/cetest.rsa"
+    # shellcheck disable=SC2016  # the sh -c script expands its own variables
+    docker run --rm --pull never --network none --cpus 1 --memory 256m \
+        -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+        -v "$d:/out" "$img" sh -c '
+            set -e
+            mk() {  # name version arch depends
+                rm -rf /tmp/r
+                mkdir -p /tmp/r/usr/share/cepkg
+                echo "$1 $2" > "/tmp/r/usr/share/cepkg/$1"
+                apk mkpkg --info "name:$1" --info "version:$2" --info "arch:$3" --info "depends:$4" \
+                    --info "description:a test package" --files /tmp/r --output "/out/$1-$2.apk"
+            }
+            mk cepkg-test 1.0-r1 noarch ""
+            mk cepkg-test 1.1-r1 noarch ""
+            mk cepkg-needy 1.0-r0 noarch "libc cepkg-nowhere>=1.0"
+            mk cepkg-alien 1.0-r0 aarch64_cortex-a53 ""
+            mv /out/cepkg-test-1.1-r1.apk /out/repo/
+            apk mkndx --allow-untrusted --sign-key /out/key/cetest.rsa --output /out/repo/packages.adb /out/repo/cepkg-test-1.1-r1.apk > /dev/null
+            rm -rf /out/key
+            chown -R "$HOST_UID:$HOST_GID" /out' > "$T/apkfix.log" 2>&1 || { cat "$T/apkfix.log"; rm -rf "$d"; return 1; }
+}
+
 pass=0 fail=0 skip=0
 while read -r name image fmt; do
     [ -n "$name" ] || continue
@@ -86,14 +122,20 @@ while read -r name image fmt; do
     cp "$DIR/test/container-reads.sh" "$T/in/container-reads.sh"
     cp "$DIR/test/container-changes.sh" "$T/in/container-changes.sh"
     cp "$DIR/test/container-0317.sh" "$T/in/container-0317.sh"
+    rm -rf "$T/in/apkfix"
+    if [ "$fmt" = apk ] && ! apk_fixtures "$T/in/apkfix"; then
+        echo "  INFO  no apk test packages (openssl, docker or the builder image missing): their checks SKIP"
+    fi
     docker run --rm --cpus 1 --memory 512m --network none \
         -v "$T/in:/in:ro" "$image" /bin/sh /in/check.sh "/in/plugin.$fmt" "$fmt" > "$T/out" 2>&1
     rc=$?
     cat "$T/out"
     p="$(grep -c '^  PASS' "$T/out")"
     f="$(grep -c '^  FAIL' "$T/out")"
+    s="$(grep -c '^  SKIP' "$T/out")"
     pass=$((pass + p))
     fail=$((fail + f))
+    skip=$((skip + s))
     if [ "$rc" -ne 0 ] && [ "$f" -eq 0 ]; then
         echo "  FAIL  container exited $rc"
         fail=$((fail + 1))

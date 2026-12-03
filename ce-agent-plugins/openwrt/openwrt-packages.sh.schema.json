@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "installed: the installed packages and versions (opkg, or apk on 25.12+). upgradable: the packages with an update, from the lists a previous opkg update left (never runs opkg update; with no lists the answer is unknown, never none). At most 3000. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 1 the package manager failed, 2 usage.",
+  "description": "installed: the installed packages and versions (opkg, or apk on 25.12+). upgradable: the packages with an update, from the lists a previous opkg update left or the repository indexes apk holds (never runs opkg update or apk update, never reaches a feed; with no lists or index the answer is unknown, never none). At most 3000. Text by default (plain lines, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 1 the package manager failed, 2 usage.",
   "read_only": true,
   "idempotent": true,
   "arguments": {

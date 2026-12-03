@@ -6,14 +6,20 @@
 # sysupgrade, tar, hexdump and opkg, on the container's own /etc (it is
 # thrown away): VPN peers and the pre-shared key staged on stdin through
 # rpcd, interface changes with rollback and confirm, backup and restore
-# (with the restore timer firing), installing a package file offline,
+# (with the restore timer firing), installing a package file offline (an
+# .ipk with opkg, an .apk with apk: test packages from /in/apkfix, made by
+# test/container.sh; and apk's upgradable read from a signed local index),
 # timed egress written by fw4 as a time match, and the reads that report
 # a missing package (nlbwmon, keepalived, conntrack).
 # POSIX sh: this is the router's own shell.
 SD="$1"
 
 pass() { echo "  PASS  $1"; }
-fail() { echo "  FAIL  $1${2:+ ($2)}"; }
+# KNOWN, while set, marks a failure as a known one (still a FAIL)
+KNOWN=''
+fail() { echo "  FAIL  $1${2:+ ($2)}${KNOWN:+ [$KNOWN]}"; }
+skip() { echo "  SKIP  $1"; }
+info() { echo "  INFO  $1"; }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want '$2', got '$3'"; fi; }
 has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "missing '$3'" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1" "unexpected '$3'" ;; *) pass "$1" ;; esac; }
@@ -93,6 +99,18 @@ r openwrt-vpn-change peer-add --interface vpn --name lap --public-key "$KEY" --a
 has "vpn peer-add again: NO CHANGE" "$OUT" "NO CHANGE - peer lap of vpn is there already"
 echo "$PSK" > /tmp/psk.in
 ri /tmp/psk.in openwrt-vpn-psk set --interface vpn --name lap --window 30
+# OpenWrt 25.12 in this container: rpcd's uci apply with rollback has
+# answered "No response" here while the other rollback applies passed. A
+# known container-only failure until a real 25.12 router settles it (T-130):
+# reported as a FAIL with this marker, never passed over.
+# shellcheck source=/dev/null
+. /etc/openwrt_release
+if [ "$RC" != 0 ]; then
+    info "psk set exit $RC: $(printf '%s\n' "$ERR" | head -n 3 | tr '\n' ' ')"
+    case "$DISTRIB_RELEASE:$ERR" in
+        25.12*"No response"*) KNOWN="KNOWN container-only failure on 25.12: rpcd uci apply with rollback gave No response; to settle on a real 25.12 router (T-130)" ;;
+    esac
+fi
 check "psk set exits 0" 0 "$RC"
 has "  the key left out of the output" "$OUT" "uci set network.cewg_lap.preshared_key=(left out: secret)"
 lacks "  never printed" "$OUT$ERR" "zQVRPISllRWg"
@@ -105,6 +123,7 @@ r openwrt-vpn status
 lacks "  vpn status leaves it out" "$OUT" "zQVRPISllRWg"
 ri /tmp/psk.in openwrt-vpn-psk set --interface vpn --name lap
 check "psk set again: NO CHANGE" "NO CHANGE - peer lap of vpn has this pre-shared key already" "$OUT"
+KNOWN=''
 r openwrt-vpn-change psk-clear --interface vpn --name lap --window 30
 r openwrt-network-confirm confirm vpn
 check "psk-clear: gone" "" "$(uci -q get network.cewg_lap.preshared_key)"
@@ -198,6 +217,7 @@ check "another board: refused" 3 "$RC"
 sed -i '/ctrl-exec-agent/d' /etc/sysupgrade.conf
 
 # --- package install-file -------------------------------------------------------------
+if command -v opkg > /dev/null 2>&1; then
 mkdir -p /tmp/pk/c /tmp/pk/d/usr/share/cepkg /tmp/pk/o /tmp/ctrl-exec-incoming
 printf 'Package: cepkg-test\nVersion: 1.0-r1\nArchitecture: all\nMaintainer: test\nDescription: a test package\n' > /tmp/pk/c/control
 echo hello > /tmp/pk/d/usr/share/cepkg/hello
@@ -220,6 +240,50 @@ check "a dependency nowhere: refused" 3 "$RC"
 has "  named" "$ERR" "cepkg-nowhere"
 opkg remove cepkg-test > /dev/null 2>&1
 rm -rf /tmp/pk /tmp/ctrl-exec-incoming
+elif [ ! -f /in/apkfix/cepkg-test-1.0-r1.apk ]; then
+    skip "package install-file with apk: no test packages in /in/apkfix (see container.sh)"
+else
+mkdir -p /tmp/ctrl-exec-incoming
+cp /in/apkfix/cepkg-test-1.0-r1.apk /in/apkfix/cepkg-needy-1.0-r0.apk /in/apkfix/cepkg-alien-1.0-r0.apk /tmp/ctrl-exec-incoming/
+r openwrt-package-install install --file cepkg-test-1.0-r1.ipk
+check "an .ipk on apk: usage" 2 "$RC"
+r openwrt-package-install install --file cepkg-test-1.0-r1.apk --preview
+check "package preview" "PREVIEW - nothing changed|install cepkg-test 1.0-r1 (cepkg-test-1.0-r1.apk)" "$(echo "$OUT" | tr '\n' '|' | sed 's/|$//')"
+check "  nothing installed" "" "$(apk info -e cepkg-test 2> /dev/null)"
+r openwrt-package-install install --file cepkg-test-1.0-r1.apk
+check "package install exits 0 (offline)" 0 "$RC"
+check "  heading" "INSTALLED - cepkg-test 1.0-r1" "$(echo "$OUT" | head -n 1)"
+has "  apk's own lines" "$OUT" "apk: (1/1) Installing cepkg-test (1.0-r1)"
+check "  installed by apk" "cepkg-test 1.0-r1" "$(cat /usr/share/cepkg/cepkg-test 2> /dev/null)"
+r openwrt-package-install install --file cepkg-test-1.0-r1.apk
+check "  again: NO CHANGE" "NO CHANGE - cepkg-test 1.0-r1 is installed" "$OUT"
+r openwrt-package-install install --file cepkg-needy-1.0-r0.apk
+check "a dependency nowhere: refused" 3 "$RC"
+has "  named" "$ERR" "cepkg-nowhere"
+r openwrt-package-install install --file cepkg-alien-1.0-r0.apk
+check "another architecture: refused" 3 "$RC"
+has "  named, with this router's" "$ERR" "cepkg-alien is for architecture aarch64_cortex-a53, which this router does not take ($(cat /etc/apk/arch))"
+echo junk > /tmp/ctrl-exec-incoming/junk-1.0.apk
+r openwrt-package-install install --file junk-1.0.apk
+check "not an .apk apk can read: refused" "3|yes" "$RC|$(echo "$ERR" | grep -q 'not a package apk can read' && echo yes || echo no)"
+# upgradable from a signed local index: cepkg-test 1.1-r1
+if [ -f /in/apkfix/repo/packages.adb ] && [ -f /in/apkfix/cetest.pem ]; then
+    cp /in/apkfix/cetest.pem /etc/apk/keys/cetest.pem
+    echo /in/apkfix/repo/packages.adb > /etc/apk/repositories.d/cetest.list
+    r openwrt-packages upgradable
+    check "apk upgradable from a held index (offline)" "0|cepkg-test 1.0-r1 -> 1.1-r1|ok: 1 packages upgradable (apk indexes)" "$RC|$(echo "$OUT" | tr '\n' '|' | sed 's/|$//')"
+    r openwrt-packages upgradable --json
+    check "  --json: lists present" "present 1.1-r1" "$(jsonfilter -s "$OUT" -e '@.lists') $(jsonfilter -s "$OUT" -e '@.packages[@.name="cepkg-test"].available')"
+    rm -f /etc/apk/keys/cetest.pem /etc/apk/repositories.d/cetest.list
+    r openwrt-packages upgradable --json
+    check "  the index gone: missing again" missing "$(jsonfilter -s "$OUT" -e '@.lists')"
+else
+    skip "apk upgradable from a held index: no signed index in /in/apkfix"
+fi
+apk del cepkg-test > /dev/null 2>&1
+check "  removed" "" "$(apk info -e cepkg-test 2> /dev/null)"
+rm -rf /tmp/ctrl-exec-incoming
+fi
 
 # --- timed egress ----------------------------------------------------------------------
 r openwrt-egress-change add-timed --name upd --zone guest --host 203.0.113.7 --proto tcp --port 443 --minutes 30

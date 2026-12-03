@@ -416,6 +416,97 @@ expect_eq "opkg fails: 1" 1 "$RC"
 expect_has "  its words passed on" "$ERR" "postinst script returned status 1"
 done
 
+# mk_apk FILE PACKAGE VERSION ARCH [DEPENDS] [PROVIDES]: an .apk in the
+# incoming folder: the file is a stand-in, the stub apk answers adbdump
+# from data/adbdump.FILE in apk-tools 3's layout (space-separated lists)
+mk_apk() {
+    echo "stand-in $1" > "$R/tmp/ctrl-exec-incoming/$1"
+    {
+        echo '#%SCHEMA: 676B6370'
+        echo '# ADB block, size: 416, compat: 0, ver: 0'
+        echo 'info:'
+        echo "  name: $2"
+        echo "  version: $3"
+        echo '  hashes: 067dd155e3ee1093521bff95b245a9a1d89202e9'
+        echo '  description: test'
+        echo "  arch: $4"
+        echo '  installed-size: 19'
+        if [ -n "${5:-}" ]; then echo "  depends: # n items"; for x in $5; do echo "    - $x"; done; fi
+        if [ -n "${6:-}" ]; then echo "  provides: # n items"; for x in $6; do echo "    - $x"; done; fi
+        echo 'paths: # 1 items'
+        echo '  - acl:'
+        echo '      mode: 0755'
+        echo '    files: # 1 items'
+        echo '      - name: x'
+        echo '        size: 1'
+    } > "$D/adbdump.$1"
+}
+apk_router() {
+    rm -rf "$R/tmp/ctrl-exec-incoming" "$R/lib/apk" "$R/etc/apk"
+    rm -f "$D"/apk.* "$D"/adbdump.*
+    mkdir -p "$R/tmp/ctrl-exec-incoming" "$R/lib/apk/db" "$R/etc/apk"
+    echo x86_64 > "$R/etc/apk/arch"
+    printf '%s\n' 'C:Q1abc=' 'P:libc' 'V:1.2.5-r4' 'A:x86_64' 'p:libpthread=1.2.5-r4 so:libc.so=1.2.5' '' \
+        'P:libpcap1' 'V:1.10.5-r1' 'A:x86_64' '' \
+        'P:old-tool' 'V:1.0-r0' 'A:noarch' > "$R/lib/apk/db/installed"
+    mk_apk tool-2.0-r0.apk tool 2.0-r0 x86_64 'libc libfoo>=1.0 libpthread so:libc.so'
+    mk_apk libfoo-1.1-r0.apk libfoo 1.1-r0 x86_64 'libpcap1 !libfoo-old' 'libfoo-compat=1.1'
+    mk_apk old-tool-1.0-r0.apk old-tool 1.0-r0 noarch
+    mk_apk arm-1.0-r0.apk armtool 1.0-r0 aarch64_cortex-a53
+    mk_apk needy-1.0-r0.apk needy 1.0-r0 noarch 'libnowhere>=2 libc'
+    mk_apk compat-1.0-r0.apk compat 1.0-r0 noarch 'libfoo-compat'
+    echo junk > "$R/tmp/ctrl-exec-incoming/junk-1.0.apk"
+    # an .ipk beside them is not apk's
+    echo junk > "$R/tmp/ctrl-exec-incoming/tool_2.0_x86_64.ipk"
+}
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-package-install on apk ($SH)"
+mv "$B/opkg" "$T/opkg.save"
+apk_router
+run "$SH" openwrt-package-install install --file tool_2.0_x86_64.ipk
+expect_eq "an .ipk on apk: usage, names .apk" "2|yes" "$RC|$(grep -q 'a file name ending in .apk' <<< "$ERR" && echo yes || echo no)"
+run "$SH" openwrt-package-install install --file ../tool-2.0-r0.apk
+expect_eq "a path: usage" 2 "$RC"
+run "$SH" openwrt-package-install install --file nope-1.0-r0.apk
+expect_eq "no such file: 4" 4 "$RC"
+run "$SH" openwrt-package-install install --file old-tool-1.0-r0.apk
+expect_eq "the same version installed: NO CHANGE" "0|NO CHANGE - old-tool 1.0-r0 is installed" "$RC|$OUT"
+chg_refused "another architecture" "armtool is for architecture aarch64_cortex-a53, which this router does not take (x86_64)" openwrt-package-install install --file arm-1.0-r0.apk
+chg_refused "a file apk cannot read" "junk-1.0.apk is not a package apk can read" openwrt-package-install install --file junk-1.0.apk
+chg_refused "a dependency nowhere (local)" "libnowhere" openwrt-package-install install --file needy-1.0-r0.apk
+run "$SH" openwrt-package-install install --file needy-1.0-r0.apk --deps feeds --preview
+expect_eq "with feeds: preview names what comes from the feeds (no version constraint)" "PREVIEW - nothing changed|install needy 1.0-r0 (needy-1.0-r0.apk)|from the feeds: libnowhere" "$(paste -sd '|' <<< "$OUT")"
+: > "$STUB_LOG"
+run "$SH" openwrt-package-install install --file tool-2.0-r0.apk --preview
+expect_eq "preview: the package and the dependency beside it; provides (libpthread, so:) met" "PREVIEW - nothing changed|install tool 2.0-r0 (tool-2.0-r0.apk)|install libfoo 1.1-r0 (libfoo-1.1-r0.apk)" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  apk add not run" 0 "$(grep -c '^apk add' "$STUB_LOG")"
+run "$SH" openwrt-package-install install --file compat-1.0-r0.apk --preview
+expect_eq "a dependency met by what a file beside it provides" "PREVIEW - nothing changed|install compat 1.0-r0 (compat-1.0-r0.apk)|install libfoo 1.1-r0 (libfoo-1.1-r0.apk)" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-package-install install --file tool-2.0-r0.apk
+expect_eq "install exits 0" 0 "$RC"
+expect_eq "  heading, the files, apk's lines" "INSTALLED - tool 2.0-r0|install tool 2.0-r0 (tool-2.0-r0.apk)|install libfoo 1.1-r0 (libfoo-1.1-r0.apk)|apk: (1/1) Installing (stub)|apk: OK: 11.3 MiB in 137 packages" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  one apk add of both files, offline" "apk add --allow-untrusted --no-network $R/tmp/ctrl-exec-incoming/libfoo-1.1-r0.apk $R/tmp/ctrl-exec-incoming/tool-2.0-r0.apk" "$(grep '^apk add' "$STUB_LOG")"
+: > "$STUB_LOG"
+run "$SH" openwrt-package-install install --file needy-1.0-r0.apk --deps feeds
+expect_eq "--deps feeds: apk add with the network" "0|apk add --allow-untrusted $R/tmp/ctrl-exec-incoming/needy-1.0-r0.apk" "$RC|$(grep '^apk add' "$STUB_LOG")"
+touch "$D/apk.add.fail"
+run "$SH" openwrt-package-install install --file tool-2.0-r0.apk
+expect_eq "apk fails: 1" 1 "$RC"
+expect_has "  its words passed on" "$ERR" "  apk: ERROR: cepkg: post-install script failed"
+expect_has "  named as apk add" "$ERR" "failed: apk add of tool 2.0-r0 failed:"
+rm -f "$D/apk.add.fail" "$R/etc/apk/arch"
+: > "$STUB_LOG"
+run "$SH" openwrt-package-install install --file tool-2.0-r0.apk --preview
+expect_eq "no /etc/apk/arch: apk --print-arch" "10|1" "$RC|$(grep -c '^apk --print-arch' "$STUB_LOG")"
+mv "$B/apk" "$T/apk.save"
+run "$SH" openwrt-package-install install --file tool_2.0_x86_64.ipk
+expect_eq "neither opkg nor apk: failed (1)" "1|failed: neither opkg nor apk found; nothing changed" "$RC|$ERR"
+mv "$T/apk.save" "$B/apk"
+mv "$T/opkg.save" "$B/opkg"
+rm -rf "$R/lib/apk" "$R/etc/apk"
+done
+
 eg_router() {
     net_router
     rm -f "$D/applied"

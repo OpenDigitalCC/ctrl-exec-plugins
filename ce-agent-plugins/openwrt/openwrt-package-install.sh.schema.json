@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Install one package file (.ipk) already transferred to the router's fixed incoming folder /tmp/ctrl-exec-incoming (the name a plain file name, never a path), with its dependencies from the package files beside it (deps local, the default: offline, refused with the list when one is neither installed nor there) or, with deps feeds, what the folder lacks from the feed lists. Refused (exit 3) for another architecture, a file opkg cannot read, unmet dependencies, or a router with apk (25.12+, not supported yet). The same version installed is 'NO CHANGE' (exit 0). Applied at once, no rollback (a package changes no network or firewall configuration); a package whose install script needs a capability the profile lacks (a kernel module: CAP_SYS_MODULE) fails there. With preview, lists the files opkg would be given, prints 'PREVIEW - nothing changed' and exits 10. Exit 0 installed or no change, 1 opkg failed, 2 usage, 3 refused, 4 no such file, 10 preview. Needs root.",
+  "description": "Install one package file already transferred to the router's fixed incoming folder /tmp/ctrl-exec-incoming (the name a plain file name, never a path): an .ipk on a router with opkg (24.10 and before), an .apk on one with apk (25.12 and later). Its dependencies come from the package files of that format beside it (deps local, the default: offline, refused with the list when one is neither installed nor there) or, with deps feeds, what the folder lacks from the feeds (opkg's feed lists; apk's indexes). opkg install FILES, or apk add --allow-untrusted --no-network FILES (without --no-network for deps feeds). Refused (exit 3) for another architecture, a file the package manager cannot read, or unmet dependencies. The same version installed is 'NO CHANGE' (exit 0). Applied at once, no rollback (a package changes no network or firewall configuration); a package whose install script needs a capability the profile lacks (a kernel module: CAP_SYS_MODULE) fails there. With preview, lists the files the package manager would be given, prints 'PREVIEW - nothing changed' and exits 10. Exit 0 installed or no change, 1 the package manager failed, 2 usage, 3 refused, 4 no such file, 10 preview. Needs root.",
   "read_only": false,
   "destructive": true,
   "idempotent": true,
@@ -9,8 +9,8 @@
     "properties": {
       "file": {
         "type": "string",
-        "description": "The package file's name in /tmp/ctrl-exec-incoming, such as tcpdump-mini_4.99.5-r1_x86_64.ipk.",
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,123}\\.ipk$"
+        "description": "The package file's name in /tmp/ctrl-exec-incoming, such as tcpdump-mini_4.99.5-r1_x86_64.ipk (opkg) or tcpdump-mini-4.99.5-r1.apk (apk).",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,123}\\.(ipk|apk)$"
       },
       "deps": {
         "type": "string",

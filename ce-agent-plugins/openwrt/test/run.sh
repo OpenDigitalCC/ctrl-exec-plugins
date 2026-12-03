@@ -223,6 +223,24 @@ case "$1" in
     *) exit 1 ;;
 esac
 EOF
+# apk (apk-tools 3, OpenWrt 25.12+): used only where a test moves the opkg
+# stub away (a router has one or the other)
+cat > "$B/apk" <<'EOF'
+#!/bin/sh
+echo "apk $*" >> "$STUB_LOG"
+[ -f "$STUB_DATA/apk.fail" ] && { echo "ERROR: Unable to lock database: Resource temporarily unavailable" >&2; exit 99; }
+case "$*" in
+    "--no-network list --installed") cat "$STUB_DATA/apk.installed" 2> /dev/null ;;
+    "--no-network list --available")
+        [ -s "$STUB_DATA/apk.available" ] || echo "WARNING: opening from cache https://feed.example/packages.adb: No such file or directory" >&2
+        cat "$STUB_DATA/apk.available" 2> /dev/null ;;
+    "--no-network list --upgradable") cat "$STUB_DATA/apk.upgradable" 2> /dev/null ;;
+    "--print-arch") echo x86_64 ;;
+    adbdump\ *) f="${2##*/}"; [ -f "$STUB_DATA/adbdump.$f" ] || { echo "ERROR: $2: ADB header error" >&2; exit 99; }; cat "$STUB_DATA/adbdump.$f" ;;
+    add\ *) [ -f "$STUB_DATA/apk.add.fail" ] && { echo "ERROR: cepkg: post-install script failed" >&2; exit 1; }; echo "(1/1) Installing (stub)"; echo "OK: 11.3 MiB in 137 packages" ;;
+    *) exit 1 ;;
+esac
+EOF
 # init script stub: logs, fails when data/init.<name>.fail exists
 cat > "$T/init-stub" <<'EOF'
 #!/bin/sh
@@ -2354,6 +2372,37 @@ expect_eq "packages: opkg failing exits 1" 1 "$RC"
 rm -f "$D/opkg.fail" "$R/etc/opkg.conf"
 run "$SH" openwrt-packages list
 expect_eq "packages: unknown subcommand refused" 2 "$RC"
+
+heading "openwrt-packages on apk ($SH)"
+read_router
+mv "$B/opkg" "$T/opkg.save"
+printf '%s\n' 'apk-mbedtls-3.0.5-r3 x86_64 {feeds/base/system/apk} (GPL-2.0-only) [installed]' \
+    'base-files-1718~981c978eff x86_64 {feeds/base/base-files} (GPL-2.0) [installed]' \
+    'attendedsysupgrade-common-10 noarch {feeds/packages/utils/attendedsysupgrade-common} (GPL-2.0) [installed]' \
+    'busybox-1.37.0-r6 x86_64 {feeds/base/utils/busybox} (GPL-2.0) [installed]' > "$D/apk.installed"
+run "$SH" openwrt-packages installed
+expect_eq "apk installed: name and version, versions with and without a release" "0|apk-mbedtls 3.0.5-r3|base-files 1718~981c978eff|attendedsysupgrade-common 10|busybox 1.37.0-r6|ok: 4 packages installed (apk)" "$RC|$(paste -sd '|' <<< "$OUT")"
+: > "$STUB_LOG"
+run "$SH" openwrt-packages upgradable
+expect_eq "apk upgradable without an index: unknown, never none" "0|ok: upgradable unknown: no package index (apk update has not run)" "$RC|$OUT"
+expect_eq "  read offline; list --upgradable not run; no update" "apk --no-network list --available" "$(paste -sd '|' "$STUB_LOG")"
+run "$SH" openwrt-packages upgradable --json
+expect_eq "  --json: lists missing" '{"manager":"apk","lists":"missing","packages":[],"count":0,"truncated":0}' "$OUT"
+printf '%s\n' 'busybox-1.37.0-r7 x86_64 {feeds/base/utils/busybox} (GPL-2.0) [upgradable from: busybox-1.37.0-r6]' \
+    'base-files-1719~aaaaaaaaaa x86_64 {feeds/base/base-files} (GPL-2.0) [upgradable from: base-files-1718~981c978eff]' > "$D/apk.upgradable"
+printf '%s\n' 'busybox-1.37.0-r7 x86_64 {feeds/base/utils/busybox} (GPL-2.0) [upgradable from: busybox-1.37.0-r6]' 'zlib-1.3.1-r1 x86_64 {feeds/base/zlib} (Zlib)' > "$D/apk.available"
+: > "$STUB_LOG"
+run "$SH" openwrt-packages upgradable
+expect_eq "apk upgradable with an index" "0|busybox 1.37.0-r6 -> 1.37.0-r7|base-files 1718~981c978eff -> 1719~aaaaaaaaaa|ok: 2 packages upgradable (apk indexes)" "$RC|$(paste -sd '|' <<< "$OUT")"
+expect_lacks "  never apk update" "$(cat "$STUB_LOG")" "update"
+expect_eq "  every apk call offline" 0 "$(grep -vc -- '--no-network' "$STUB_LOG")"
+run "$SH" openwrt-packages upgradable --json
+expect_eq "  --json" '{"manager":"apk","lists":"present","packages":[{"name":"busybox","installed":"1.37.0-r6","available":"1.37.0-r7"},{"name":"base-files","installed":"1718~981c978eff","available":"1719~aaaaaaaaaa"}],"count":2,"truncated":0}' "$OUT"
+touch "$D/apk.fail"
+run "$SH" openwrt-packages installed
+expect_eq "apk failing exits 1, its words passed on" "1|failed: apk exited 99: ERROR: Unable to lock database: Resource temporarily unavailable" "$RC|$ERR"
+rm -f "$D"/apk.*
+mv "$T/opkg.save" "$B/opkg"
 done
 
 # --- the 0.3.17 scripts (T-122) ----------------------------------------------------
