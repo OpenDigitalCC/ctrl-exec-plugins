@@ -219,8 +219,9 @@ plan_print() {
     $1 == "list" { k = split($5, it, " "); for (i = 1; i <= k; i++) printf "uci add_list %s.%s.%s=%s%s%s\n", $2, $3, $4, q, it[i], q }
     $1 == "del"  { printf "uci delete %s.%s\n", $2, $3 }
     $1 == "delopt" { printf "uci delete %s.%s.%s\n", $2, $3, $4 }' "$1"
-    # a secret staged beside the plan (PLAN_SECRET) is named, never shown
-    [ -z "${PLAN_SECRET:-}" ] || sed -n 's/^set \([^=]*\)=.*/uci set \1=(left out: secret)/p' "$PLAN_SECRET"
+    # a secret staged beside the plan (PLAN_SECRET, plan "set" lines) is
+    # named, never shown
+    [ -z "${PLAN_SECRET:-}" ] || awk -F "$TAB" '$1 == "set" { printf "uci set %s.%s.%s=(left out: secret)\n", $2, $3, $4 }' "$PLAN_SECRET"
 }
 
 # json_list ITEMS: space-separated ITEMS as a JSON array of strings
@@ -284,21 +285,44 @@ stage_plan() {
     return 0
 }
 
-# stage_secret SID FILE: stage the uci batch lines of FILE ("set
-# config.section.option='value'") in session SID without the value ever
-# being a command argument: uci reads them on stdin and writes them to the
-# session's own change folder (rpcd's savedir, RPCD_SAVE/uci-SID), which
-# rpcd's apply commits with the rest of the plan. 0 staged; 1 failed with
-# FAIL_WHY set (never naming the value).
-RPCD_SAVE="$ROOT/var/run/rpcd"
+# stage_secret SID FILE: stage the plan "set" lines of FILE (the value a
+# secret) in session SID with rpcd's own uci set, the value never a command
+# argument: ucode (its ubus module) reads FILE on stdin and calls uci set
+# over ubus, as `ubus call uci set` would, the session id from the
+# environment. rpcd keeps the change where it keeps the session's others
+# (since rpcd 2026.10.04 in a folder named apart from the session id, which
+# only rpcd knows) and deletes it when the session is destroyed
+# (session_drop, on every path) or times out. ucode, ucode-mod-ubus and
+# ucode-mod-fs are in the release images of 24.10 and 25.12 (with LuCI).
+# 0 staged; 1 failed with FAIL_WHY set (never naming the value).
+STAGE_UC='let fs, ubus;
+try { fs = require("fs"); ubus = require("ubus"); }
+catch (e) { print("the ucode modules fs and ubus are missing (packages ucode-mod-fs, ucode-mod-ubus)\n"); exit(1); }
+let c = ubus.connect();
+if (!c) { print("cannot connect to ubus\n"); exit(1); }
+let sid = getenv("CE_SID"), n = 0, line;
+while ((line = fs.stdin.read("line")) != null && length(line) > 0) {
+    let f = split(rtrim(line, "\n"), "\t");
+    if (length(f) != 5 || f[0] != "set") { print("secret line " + (n + 1) + " is not a set\n"); exit(1); }
+    let v = {};
+    v[f[3]] = f[4];
+    c.call("uci", "set", { ubus_rpc_session: sid, config: f[1], section: f[2], values: v });
+    let err = ubus.error();
+    if (err) { print("uci set " + f[1] + "." + f[2] + "." + f[3] + ": " + err + "\n"); exit(1); }
+    n++;
+}
+if (n == 0) { print("nothing to stage\n"); exit(1); }
+exit(0);'
 stage_secret() {
-    sd="$RPCD_SAVE/uci-$1"
-    if ! { mkdir -p "$sd" && chmod 700 "$sd"; } 2> /dev/null; then
-        FAIL_WHY="cannot make the session's change folder $sd"
+    if ! command -v ucode > /dev/null 2>&1; then
+        FAIL_WHY="ucode not found (packages ucode, ucode-mod-ubus, ucode-mod-fs): it stages the secret without a command line"
         return 1
     fi
-    if ! uci -q -t "$sd" batch < "$2" > /dev/null 2>&1; then
-        FAIL_WHY="staging the secret in the session failed (uci batch)"
+    # stdout: the program's own reason (never the value); stderr dropped
+    ss_out="$(CE_SID="$1" ucode -e "$STAGE_UC" < "$2" 2> /dev/null)"
+    ss_rc=$?
+    if [ "$ss_rc" != 0 ]; then
+        FAIL_WHY="staging the secret in the session failed: $(printf '%s\n' "${ss_out:-ucode exit $ss_rc}" | head -n 1)"
         return 1
     fi
     return 0

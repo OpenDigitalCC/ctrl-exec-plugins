@@ -99,23 +99,15 @@ r openwrt-vpn-change peer-add --interface vpn --name lap --public-key "$KEY" --a
 has "vpn peer-add again: NO CHANGE" "$OUT" "NO CHANGE - peer lap of vpn is there already"
 echo "$PSK" > /tmp/psk.in
 ri /tmp/psk.in openwrt-vpn-psk set --interface vpn --name lap --window 30
-# OpenWrt 25.12 in this container: rpcd's uci apply with rollback has
-# answered "No response" here while the other rollback applies passed. A
-# known container-only failure until a real 25.12 router settles it (T-130):
-# reported as a FAIL with this marker, never passed over.
-# shellcheck source=/dev/null
-. /etc/openwrt_release
-if [ "$RC" != 0 ]; then
-    info "psk set exit $RC: $(printf '%s\n' "$ERR" | head -n 3 | tr '\n' ' ')"
-    case "$DISTRIB_RELEASE:$ERR" in
-        25.12*"No response"*) KNOWN="KNOWN container-only failure on 25.12: rpcd uci apply with rollback gave No response; to settle on a real 25.12 router (T-130)" ;;
-    esac
-fi
+[ "$RC" = 0 ] || info "psk set exit $RC: $(printf '%s\n' "$ERR" | head -n 3 | tr '\n' ' ')"
 check "psk set exits 0" 0 "$RC"
 has "  the key left out of the output" "$OUT" "uci set network.cewg_lap.preshared_key=(left out: secret)"
 lacks "  never printed" "$OUT$ERR" "zQVRPISllRWg"
 r openwrt-network-confirm confirm vpn
 has "  confirmed" "$OUT" "CONFIRMED vpn-psk vpn"
+# rpcd deleted the staged copy with the session and its rollback snapshot
+# with the confirm; nothing else wrote one
+check "  no copy of the key left under /var/run/rpcd" "" "$(grep -rl 'zQVRPISllRWg' /var/run/rpcd 2> /dev/null)"
 check "  rpcd committed the key staged on stdin" "$PSK" "$(uci -q get network.cewg_lap.preshared_key)"
 r openwrt-network-show show
 lacks "  network-show leaves it out" "$OUT" "zQVRPISllRWg"
@@ -123,7 +115,6 @@ r openwrt-vpn status
 lacks "  vpn status leaves it out" "$OUT" "zQVRPISllRWg"
 ri /tmp/psk.in openwrt-vpn-psk set --interface vpn --name lap
 check "psk set again: NO CHANGE" "NO CHANGE - peer lap of vpn has this pre-shared key already" "$OUT"
-KNOWN=''
 r openwrt-vpn-change psk-clear --interface vpn --name lap --window 30
 r openwrt-network-confirm confirm vpn
 check "psk-clear: gone" "" "$(uci -q get network.cewg_lap.preshared_key)"

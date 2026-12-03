@@ -50,7 +50,9 @@
 #
 # Output (stdout): a heading line, then "install NAME VERSION (FILE)" per
 # package, then the package manager's own lines ("opkg: ..." or
-# "apk: ...") when it ran.
+# "apk: ...") when it ran; with --deps local apk's "WARNING: opening from
+# cache URL: No such file or directory" (one per feed, expected offline)
+# is left out.
 #   INSTALLED - <package> <version>
 #   PREVIEW - nothing changed
 #   NO CHANGE - <package> <version> is installed
@@ -266,7 +268,15 @@ pm_install() {
         apk add --allow-untrusted "$@"
     fi
 }
-if pm_install "$@" > "$T/out" 2>&1; then
+pm_install "$@" > "$T/out" 2>&1
+pm_rc=$?
+# apk offline (--deps local) warns once per configured feed that the feed's
+# index is not in its cache: expected with --no-network, so left out; any
+# other apk line stays
+if [ "$PM" = apk ] && [ "$deps" = local ]; then
+    sed '/^WARNING: opening from cache [^ ]*: No such file or directory$/d' "$T/out" > "$T/out.f" && mv -f "$T/out.f" "$T/out"
+fi
+if [ "$pm_rc" = 0 ]; then
     echo "INSTALLED - $pkg $ver"
     awk -F "$TAB" '$1 == "install" { print "install " $2 " " $3 " (" $4 ")" }' "$T/closure"
     sed "s/^/$PM: /" "$T/out"

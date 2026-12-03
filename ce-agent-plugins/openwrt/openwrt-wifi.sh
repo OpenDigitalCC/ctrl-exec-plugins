@@ -13,7 +13,10 @@
 # Live, per interface with an ifname: operstate and carrier (/sys/class/net)
 # and, with iwinfo (package iwinfo), ESSID, access point (the one a client
 # is associated to, or Not-Associated), mode, channel, signal, link quality
-# and bit rate. A router without Wi-Fi has no radios: not an error.
+# and bit rate. A router without Wi-Fi has no radios: not an error, whether
+# netifd answers with none or has no network.wireless object at all (25.12
+# with no /etc/config/wireless, netifd's network object there); netifd
+# stays ok. Any other failure of the call is netifd failed.
 #
 # Text (default): "radio ..." and "wifi-iface ..." lines, the names left
 # out, "ok: ..." last. --json:
@@ -59,7 +62,17 @@ st_netifd=absent
 if command -v ubus > /dev/null 2>&1; then
     # secret options become an X row naming them, here in the pipe: the
     # status (with the keys) is held in a variable, never in a file
-    if ws="$(ubus call network.wireless status 2> /dev/null)"; then
+    ws="$(ubus call network.wireless status 2> /dev/null)"
+    ws_rc=$?
+    # no network.wireless object (exit 4, UBUS_STATUS_NOT_FOUND, and not
+    # listed) while netifd's network object is there: netifd has no Wi-Fi
+    # to manage (OpenWrt 25.12 without /etc/config/wireless), the same
+    # answer as an empty status: 0 radios
+    if [ "$ws_rc" = 4 ] && ! ubus list network.wireless > /dev/null 2>&1 &&
+        ubus list network > /dev/null 2>&1; then
+        st_netifd=ok
+        ws=''
+    elif [ "$ws_rc" = 0 ]; then
         st_netifd=ok
         printf '%s\n' "$ws" | jflat | awk -F "$TAB" -v OFS="$TAB" '
         {

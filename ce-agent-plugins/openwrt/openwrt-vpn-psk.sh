@@ -9,9 +9,10 @@
 # key as the run's one input field (ced run ... --input-file FILE). One
 # line, the 44 characters `wg genpsk` prints (the URL-safe alphabet is taken
 # too). The key is never printed, logged or put on a command line on the
-# router: uci reads it on stdin into the rpcd session that applies it (see
-# stage_secret in openwrt-network.lib); the output names it "(left out:
-# secret)". openwrt-vpn-change psk-clear removes it.
+# router: ucode reads it on stdin and stages it with rpcd's uci set in the
+# rpcd session that applies it (see stage_secret in openwrt-network.lib);
+# rpcd deletes the staged copy with the session. The output names it
+# "(left out: secret)". openwrt-vpn-change psk-clear removes it.
 #
 # PEER: a peer openwrt-vpn-change made (network.cewg_PEER, a peer of NAME).
 # The same key set already is "NO CHANGE" (exit 0); the two are compared
@@ -28,7 +29,8 @@
 # default 60. --preview checks the key and the peer, prints "PREVIEW -
 # nothing changed" and the change with the key left out, exits 10.
 #
-# Needs root (rpcd sessions, uci over ubus, rpcd's change folder).
+# Needs root (rpcd sessions, uci over ubus) and ucode with its ubus and fs
+# modules (in the release images).
 # Exit: 0 applied (pending confirm when so said) or no change; 1 failed,
 #       nothing changed; 2 usage; 3 refused; 4 not found; 10 preview.
 #
@@ -107,8 +109,9 @@ if [ "$(uci -q get "network.$s.preshared_key")" = "$psk" ]; then
     exit 0
 fi
 : > "$T/plan"
-# printf is the shell's own: the key is on no command line
-printf "set network.%s.preshared_key='%s'\n" "$s" "$psk" > "$T/secret"
+# a plan "set" line beside the plan; printf is the shell's own: the key is
+# on no command line
+printf 'set\tnetwork\t%s\tpreshared_key\t%s\n' "$s" "$psk" > "$T/secret"
 psk=''
 PLAN_SECRET="$T/secret"
 

@@ -350,6 +350,27 @@
     },
     {
       "type": "library",
+      "name": "ucode",
+      "version": "2025.07.18~3f64c808-r1",
+      "description": "ucode -e: openwrt-vpn-psk stages the key from stdin with rpcd's uci set over ubus (versions as in OpenWrt 24.10.4)",
+      "purl": "pkg:generic/openwrt/ucode@2025.07.18~3f64c808-r1"
+    },
+    {
+      "type": "library",
+      "name": "ucode-mod-ubus",
+      "version": "2025.07.18~3f64c808-r1",
+      "description": "ucode's ubus module, for the call above (versions as in OpenWrt 24.10.4)",
+      "purl": "pkg:generic/openwrt/ucode-mod-ubus@2025.07.18~3f64c808-r1"
+    },
+    {
+      "type": "library",
+      "name": "ucode-mod-fs",
+      "version": "2025.07.18~3f64c808-r1",
+      "description": "ucode's fs module: stdin, for the key (versions as in OpenWrt 24.10.4)",
+      "purl": "pkg:generic/openwrt/ucode-mod-fs@2025.07.18~3f64c808-r1"
+    },
+    {
+      "type": "library",
       "name": "netifd",
       "version": "2025.05.23~7901e66c-r1",
       "description": "brings the added interface and its VLAN device up on config.change (versions as in OpenWrt 24.10.4)",

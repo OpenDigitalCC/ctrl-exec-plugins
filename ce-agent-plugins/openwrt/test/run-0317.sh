@@ -157,11 +157,44 @@ expect_eq "set exits 0" 0 "$RC"
 expect_has "  applied with rollback (no context)" "$OUT" "APPLIED - rollback in 20 s unless confirmed: openwrt-network-confirm confirm wg0"
 expect_lacks "  the key not in the output" "$OUT$ERR" "zQVRPISllRWg"
 expect_lacks "  the key on no command line" "$(cat "$STUB_LOG")" "zQVRPISllRWg"
-expect_eq "  staged through uci batch on stdin, standard alphabet" "set network.cewg_lap.preshared_key='$PSK1'" "$(cat "$D/secret.staged" 2> /dev/null)"
+expect_eq "  staged by ucode from stdin, standard alphabet" "$(printf 'set\tnetwork\tcewg_lap\tpreshared_key\t%s' "$PSK1")" "$(cat "$D/secret.staged" 2> /dev/null)"
+expect_eq "  with rpcd's uci set in the run's own session" "0123456789abcdef0123456789abcdef" "$(cat "$D/ucode.sid" 2> /dev/null)"
+expect_eq "  call order (the key staged between grant and apply)" "confirm create grant ucode apply destroy" "$(grep -E '^(ubus call|ucode)' "$STUB_LOG" | awk '$1 == "ucode" { print "ucode"; next } { print $4 }' | uniq | paste -sd ' ')"
+expect_eq "  no uci -t (rpcd 2026.10.04 reads no change folder written by another)" 0 "$(grep -c '^uci .*-t' "$STUB_LOG")"
+expect_eq "  no change folder made under /var/run/rpcd" "" "$(ls -A "$R/var/run/rpcd" 2> /dev/null)"
 expect_has "  the interface set up again for its peers" "$OUT" "wireguard: wg0 set up again, its peers are the configured ones"
 expect_eq "  by ifup" 1 "$(calls 'ifup wg0')"
-expect_eq "  into the session's change folder" "$R/var/run/rpcd/uci-0123456789abcdef0123456789abcdef" "$(cat "$D/uci.savedir" 2> /dev/null)"
-rm -f "$D/rpcd.pending"
+rm -f "$D/rpcd.pending" "$D/secret.staged" "$R/var/run/openwrt-network.pending"
+# staging the key fails: the session (and what rpcd staged in it) dropped,
+# nothing applied, the key in no output and no file left
+touch "$D/fail.ucode"
+: > "$STUB_LOG"
+run_in "$SH" "$T/psk.in" openwrt-vpn-psk set --interface wg0 --name lap --window 20
+expect_eq "staging the key fails: exit 1" 1 "$RC"
+expect_has "  the reason, the key not named" "$ERR" "failed, nothing changed: staging the secret in the session failed: uci set network.cewg_lap.preshared_key: Permission denied"
+expect_lacks "  the key not in the output" "$OUT$ERR" "zQVRPISllRWg"
+expect_eq "  the session destroyed, nothing applied" "confirm create grant destroy" "$(order)"
+[ ! -f "$R/var/run/openwrt-network.pending" ] && pass "  nothing pending" || fail "  nothing pending"
+expect_eq "  no change folder left under /var/run/rpcd" "" "$(ls -A "$R/var/run/rpcd" 2> /dev/null)"
+rm -f "$D/fail.ucode"
+# without rollback (the dispatcher elsewhere) the same staging, then apply_now
+disp_at eth1 mgmt 198.51.100.2
+: > "$STUB_LOG"
+run_in "$SH" "$T/psk.in" openwrt-vpn-psk set --interface wg0 --name lap
+expect_eq "the dispatcher on mgmt: applied at once" "0|APPLIED (the dispatcher (198.51.100.2) arrives on eth1 (mgmt), not through wg0)" "$RC|$(head -n 1 <<< "$OUT")"
+expect_has "  without rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":false'
+expect_eq "  the key staged by ucode first" "confirm dump create grant ucode apply destroy" "$(grep -E '^(ubus call|ucode)' "$STUB_LOG" | awk '$1 == "ucode" { print "ucode"; next } { print $4 }' | uniq | paste -sd ' ')"
+expect_eq "  the key staged once" 1 "$(grep -c . "$D/secret.staged" 2> /dev/null)"
+rm -f "$D/secret.staged"
+no_disp
+# no ucode on the router: refused before anything is applied
+mv "$B/ucode" "$B/ucode.off"
+: > "$STUB_LOG"
+run_in "$SH" "$T/psk.in" openwrt-vpn-psk set --interface wg0 --name lap --window 20
+mv "$B/ucode.off" "$B/ucode"
+expect_eq "no ucode: exit 1" 1 "$RC"
+expect_has "  names the packages" "$ERR" "ucode not found (packages ucode, ucode-mod-ubus, ucode-mod-fs)"
+expect_eq "  the session destroyed, nothing applied" "confirm create grant destroy" "$(order)"
 echo "$PSK1" > "$D/uci.network.cewg_lap.preshared_key"
 run_in "$SH" "$T/psk.in" openwrt-vpn-psk set --interface wg0 --name lap
 expect_eq "the same key again: NO CHANGE" "NO CHANGE - peer lap of wg0 has this pre-shared key already" "$OUT"
@@ -490,11 +523,18 @@ expect_eq "  one apk add of both files, offline" "apk add --allow-untrusted --no
 : > "$STUB_LOG"
 run "$SH" openwrt-package-install install --file needy-1.0-r0.apk --deps feeds
 expect_eq "--deps feeds: apk add with the network" "0|apk add --allow-untrusted $R/tmp/ctrl-exec-incoming/needy-1.0-r0.apk" "$RC|$(grep '^apk add' "$STUB_LOG")"
+touch "$D/apk.add.warn"
+run "$SH" openwrt-package-install install --file tool-2.0-r0.apk
+expect_eq "--deps local: apk's cache warnings per feed left out" "INSTALLED - tool 2.0-r0|install tool 2.0-r0 (tool-2.0-r0.apk)|install libfoo 1.1-r0 (libfoo-1.1-r0.apk)|apk: WARNING: opening from cache https://feed.example/base/packages.adb: Permission denied|apk: (1/1) Installing (stub)|apk: OK: 11.3 MiB in 137 packages" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-package-install install --file needy-1.0-r0.apk --deps feeds
+expect_eq "--deps feeds: every apk line kept" 3 "$(grep -c '^apk: WARNING: opening from cache' <<< "$OUT")"
 touch "$D/apk.add.fail"
 run "$SH" openwrt-package-install install --file tool-2.0-r0.apk
 expect_eq "apk fails: 1" 1 "$RC"
 expect_has "  its words passed on" "$ERR" "  apk: ERROR: cepkg: post-install script failed"
 expect_has "  named as apk add" "$ERR" "failed: apk add of tool 2.0-r0 failed:"
+expect_eq "  --deps local: the cache warnings left out there too, the other kept" "  apk: WARNING: opening from cache https://feed.example/base/packages.adb: Permission denied" "$(grep 'WARNING' <<< "$ERR")"
+rm -f "$D/apk.add.warn"
 rm -f "$D/apk.add.fail" "$R/etc/apk/arch"
 : > "$STUB_LOG"
 run "$SH" openwrt-package-install install --file tool-2.0-r0.apk --preview

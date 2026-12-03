@@ -116,6 +116,7 @@ Tested on
 | `ubus` | the router (default) | `openwrt-clients` (hostapd) |
 | `uci` | the router (default) | `openwrt-clients` (lease file path), the network scripts (read) |
 | `rpcd` (`ubus` objects `uci`, `session`) | the router (default with LuCI) | every change script: staging, apply with or without rollback, confirm |
+| `ucode`, `ucode-mod-ubus`, `ucode-mod-fs` | the router (default with LuCI) | `openwrt-vpn-psk`: stages the key from stdin with rpcd's `uci set` |
 | `jsonfilter` | the router (default) | only the container test |
 | `logd` (`logread`) | the router (default) | `openwrt-log` |
 | procd init scripts, `firewall4` or `firewall` | the router (default) | firewall reload, service restart |
@@ -604,7 +605,10 @@ arguments in `/openapi-live.json` and the MCP bridge.
   point (for a client: the one it is associated to, or `Not-Associated`),
   mode, channel, signal, link quality and bit rate. Keys and passwords are
   never printed and are named under "left out". A router without Wi-Fi has
-  no radios: exit 0. Exit 0, 2 usage.
+  no radios: exit 0, netifd `ok`, whether netifd answers with no radios or
+  has no `network.wireless` object at all (25.12 without
+  `/etc/config/wireless`). netifd `failed` is any other failure of the
+  call. Exit 0, 2 usage.
 
 `openwrt-packages.sh installed [--json]` and `openwrt-packages.sh upgradable [--json]`
 : `installed`: `opkg list-installed` (or `apk --no-network list
@@ -962,8 +966,10 @@ WireGuard peer and a backup to restore arrive on stdin as the run's input:
 their scripts.conf entries say `input=raw` (install.sh writes it), and the
 caller sends the input field (`ced run r1 openwrt-vpn-psk --input-file
 ./psk.txt -- set --interface vpn --name laptop`). The key is never printed,
-logged or put on a command line on the router: uci reads it on stdin into
-the rpcd session that applies it. The backup's output holds the router's
+logged or put on a command line on the router: `ucode` reads it on stdin
+and stages it with rpcd's own `uci set` (over ubus) in the rpcd session
+that applies it; rpcd deletes the staged copy with the session, on
+success and on failure. The backup's output holds the router's
 secrets: its entry says `output=confidential`, so the dispatcher hands it
 to the caller and never stores it (it cannot run `--async`).
 
@@ -1073,7 +1079,9 @@ an address change); otherwise the change rolls back.
   `print-architecture`; apk `/etc/apk/arch`, `noarch` always taken) or a
   file the package manager cannot read is refused (exit 3), the same
   version installed is `NO CHANGE`. The package manager's own lines follow
-  the result, as `opkg: ...` or `apk: ...`. A kernel module package's
+  the result, as `opkg: ...` or `apk: ...`; with `--deps local` apk's
+  `WARNING: opening from cache URL: No such file or directory` (one per
+  configured feed, expected offline) is left out. A kernel module package's
   install script needs `CAP_SYS_MODULE`, which the profile does not grant:
   add it only on a router that should load modules this way.
 
@@ -1289,12 +1297,11 @@ a new target needs no code change.
 - `openwrt-service-restart` cannot report the result of an action that cuts
   the agent's own connection (`network`, the agent itself).
 - OpenWrt 25.12 is a variant of the container check (`test/container.sh`,
-  an OpenWrt 25.12.6 x86/64 rootfs) beside 24.10. Not yet proved on a real
-  25.12 router. In the container, `openwrt-vpn-psk set` with a rollback
-  window fails because rpcd's `uci apply` with rollback gives "No
-  response" there, while the other rollback applies in the same run pass;
-  the check reports it as a known container-only failure until a real
-  25.12 router settles it.
+  an OpenWrt 25.12.6 x86/64 rootfs) beside 24.10.
+- While an apply with rollback is pending, rpcd keeps a copy of the staged
+  changes (a pre-shared key among them) in its snapshot under
+  `/var/run/rpcd` (root only, in RAM) until the confirm, the rollback or
+  the window's end.
 - The `.apk` for OpenWrt 25.12+ is built only where docker and its builder
   image (`alpine:3.24`, apk-tools 3) are present; without them
   `make-release.sh` skips it with a warning and ships the `.ipk` alone.

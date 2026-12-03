@@ -55,13 +55,6 @@ cat > "$B/uci" <<'EOF'
 echo "uci $*" >> "$STUB_LOG"
 [ "$1" = -q ] && shift
 [ "$1" = -X ] && shift
-# -t DIR batch: stage what stdin says in DIR (a secret: logged nowhere)
-if [ "$1" = -t ]; then
-    echo "$2" > "$STUB_DATA/uci.savedir"
-    [ "$3" = batch ] || exit 1
-    cat >> "$STUB_DATA/secret.staged"
-    exit 0
-fi
 case "$1" in
     show)
         [ -f "$STUB_DATA/uci.export.$2" ] || exit 1
@@ -75,6 +68,23 @@ case "$1" in
         awk -v s="$s" '$1 == "config" { n = $3; gsub(/\047/, "", n); if (n == s) { print $2; f = 1; exit } } END { exit !f }' "$STUB_DATA/uci.export.$c" ;;
     *) exit 1 ;;
 esac
+EOF
+# ucode -e PROGRAM (stage_secret: rpcd's uci set over ubus, from stdin):
+# logs its argv (the program, never stdin: the secret), keeps the session id
+# it got from the environment in data/ucode.sid and what stdin said in
+# data/secret.staged. data/fail.ucode: fails as a denied uci set does.
+cat > "$B/ucode" <<'EOF'
+#!/bin/sh
+echo "ucode $*" >> "$STUB_LOG"
+printf '%s\n' "${CE_SID:-}" > "$STUB_DATA/ucode.sid"
+[ "$1" = -e ] || exit 2
+case "$2" in *'c.call("uci", "set"'*) ;; *) exit 2 ;; esac
+if [ -f "$STUB_DATA/fail.ucode" ]; then
+    cat > /dev/null
+    echo "uci set network.cewg_lap.preshared_key: Permission denied"
+    exit 1
+fi
+cat >> "$STUB_DATA/secret.staged"
 EOF
 # ubus: hostapd answers from data/ubus.OBJ.METHOD; session and uci behave
 # like rpcd's: one pending apply (data/rpcd.pending holds its session id),
@@ -237,7 +247,14 @@ case "$*" in
     "--no-network list --upgradable") cat "$STUB_DATA/apk.upgradable" 2> /dev/null ;;
     "--print-arch") echo x86_64 ;;
     adbdump\ *) f="${2##*/}"; [ -f "$STUB_DATA/adbdump.$f" ] || { echo "ERROR: $2: ADB header error" >&2; exit 99; }; cat "$STUB_DATA/adbdump.$f" ;;
-    add\ *) [ -f "$STUB_DATA/apk.add.fail" ] && { echo "ERROR: cepkg: post-install script failed" >&2; exit 1; }; echo "(1/1) Installing (stub)"; echo "OK: 11.3 MiB in 137 packages" ;;
+    add\ *)
+        # data/apk.add.warn: what apk says of each feed it cannot read offline
+        if [ -f "$STUB_DATA/apk.add.warn" ]; then
+            echo "WARNING: opening from cache https://feed.example/base/packages.adb: No such file or directory" >&2
+            echo "WARNING: opening from cache https://feed.example/luci/packages.adb: No such file or directory" >&2
+            echo "WARNING: opening from cache https://feed.example/base/packages.adb: Permission denied" >&2
+        fi
+        [ -f "$STUB_DATA/apk.add.fail" ] && { echo "ERROR: cepkg: post-install script failed" >&2; exit 1; }; echo "(1/1) Installing (stub)"; echo "OK: 11.3 MiB in 137 packages" ;;
     *) exit 1 ;;
 esac
 EOF
@@ -2343,6 +2360,22 @@ mv "$T/iwinfo.save" "$B/iwinfo"
 echo '{ }' > "$D/ubus.network.wireless.status"
 run "$SH" openwrt-wifi status
 expect_eq "wifi: a router without Wi-Fi" "0|ok: 0 radios (0 up), 0 Wi-Fi networks" "$RC|$OUT"
+# OpenWrt 25.12 with no /etc/config/wireless: netifd registers no
+# network.wireless object (ubus exit 4, not listed): no Wi-Fi, netifd ok
+rm -f "$D/ubus.network.wireless.status"
+echo network > "$D/ubus.list"
+run "$SH" openwrt-wifi status
+expect_eq "wifi: no network.wireless object: no Wi-Fi, not failed" "0|ok: 0 radios (0 up), 0 Wi-Fi networks" "$RC|$OUT"
+run "$SH" openwrt-wifi status --json
+expect_eq "  --json: netifd ok" '{"radios":[],"left_out":[],"sources":{"netifd":"ok","iwinfo":"ok"}}' "$OUT"
+# the object listed but the call fails: netifd failed
+printf '%s\n' network network.wireless > "$D/ubus.list"
+run "$SH" openwrt-wifi status
+expect_eq "wifi: network.wireless there but its status fails: netifd failed" "0|netifd: failed|ok: 0 radios (0 up), 0 Wi-Fi networks" "$RC|$(paste -sd '|' <<< "$OUT")"
+# netifd itself not on ubus: failed, never "no Wi-Fi"
+rm -f "$D/ubus.list"
+run "$SH" openwrt-wifi status
+expect_has "wifi: no network object either: netifd failed" "$OUT" "netifd: failed"
 
 heading "openwrt-packages ($SH)"
 read_router
