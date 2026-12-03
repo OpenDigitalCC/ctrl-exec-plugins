@@ -151,7 +151,7 @@ function rec(kind, name, value, mac, from) {
 }
 BEGIN { MAX = 1000 }
 $1 == "U" {
-    if ($2 == "S") { ns++; sec[ns] = $3; sty[$3] = $4; if ($4 == "dnsmasq" && dm == "") dm = $3; next }
+    if ($2 == "S") { ns++; sec[ns] = $3; sty[$3] = $4; next }
     add(o, $3 SUBSEP $4, $5)
     next
 }
@@ -170,6 +170,8 @@ $1 == "H" {
     next
 }
 END {
+    # the router'"'"'s own resolver: the first dnsmasq section that is not a serve instance of ours
+    for (s = 1; s <= ns; s++) if (sty[sec[s]] == "dnsmasq" && o[sec[s] SUBSEP "ce_managed"] != "openwrt-dns-serve") { dm = sec[s]; break }
     nsv = split(o[dm SUBSEP "server"], sv, SUBSEP)
     noresolv = o[dm SUBSEP "noresolv"]
     for (i = 1; i <= nsv; i++) { nu2++; us2[nu2] = sv[i] }
@@ -183,6 +185,23 @@ END {
         if (t == "host" && o[k SUBSEP "name"] != "") rec("host", o[k SUBSEP "name"], o[k SUBSEP "ip"], o[k SUBSEP "mac"], "uci")
         if (t == "cname") rec("cname", o[k SUBSEP "cname"], o[k SUBSEP "target"], "", "uci")
     }
+    # forwarders (/domain/address items of server), rebind and the serve instances
+    nfw = 0
+    for (i = 1; i <= nsv; i++) {
+        if (substr(sv[i], 1, 1) != "/") continue
+        fm = split(substr(sv[i], 2), fp, "/")
+        for (j = 1; j < fm; j++) {
+            if (fp[j] == "") continue
+            nfw++; fwd[nfw] = fp[j]; fws[nfw] = fp[fm]
+            fwo[nfw] = (fm == 2 && index(SUBSEP o[dm SUBSEP "ce_dns_forward"] SUBSEP, SUBSEP sv[i] SUBSEP) > 0)
+            fwr[nfw] = (index(SUBSEP o[dm SUBSEP "rebind_domain"] SUBSEP, SUBSEP fp[j] SUBSEP) > 0)
+        }
+    }
+    rb = tolower(o[dm SUBSEP "rebind_protection"])
+    rbon = !(rb == "0" || rb == "no" || rb == "off" || rb == "false")
+    nrd = split(o[dm SUBSEP "rebind_domain"], rd, SUBSEP)
+    nsr = 0
+    for (s = 1; s <= ns; s++) if (sty[sec[s]] == "dnsmasq" && o[sec[s] SUBSEP "ce_managed"] == "openwrt-dns-serve") { nsr++; sr[nsr] = sec[s] }
     na = split(o[dm SUBSEP "address"], adr, SUBSEP)
     for (i = 1; i <= na; i++) rec("address", adr[i], "", "", "uci")
     for (i = 1; i <= nh; i++) rec(hk[i], hn[i], hv[i], "", hf[i])
@@ -192,6 +211,14 @@ END {
         for (i = 1; i <= nu2; i++) print "upstream " us2[i] " from=uci"
         if (noresolv != "1") for (i = 1; i <= nu; i++) print "upstream " us[i] " from=" rf (ui[i] != "" ? " interface=" ui[i] : "")
         print "dnsmasq domain=" dash(o[dm SUBSEP "domain"]) " local=" dash(o[dm SUBSEP "local"]) " noresolv=" (noresolv == "1" ? "1" : "0") " resolvfile=" rf
+        for (i = 1; i <= nfw; i++) print "forwarder " fwd[i] " server=" dash(fws[i]) " rebind_domain=" (fwr[i] ? "yes" : "no") " ours=" (fwo[i] ? "yes" : "no")
+        rl = ""
+        for (i = 1; i <= nrd; i++) if (rd[i] != "") rl = rl (rl == "" ? "" : ",") rd[i]
+        print "rebind protection=" (rbon ? "on" : "off") " domains=" dash(rl)
+        for (i = 1; i <= nsr; i++) {
+            k = sr[i]; il = gensub_(o[k SUBSEP "interface"], SUBSEP, ",")
+            print "serve zone=" dash(o[k SUBSEP "ce_zone"]) " src=" dash(o[k SUBSEP "ce_src_ip"]) " instance=dhcp." k " interfaces=" dash(il) " forward=" dash(o[k SUBSEP "server"]) " ours=yes"
+        }
         for (i = 1; i <= nr; i++) {
             v = gensub_(rv[i], SUBSEP, ",")
             print "record " rk[i] " " rn[i] (v != "" ? " " v : "") (rm[i] != "" ? " mac=" gensub_(rm[i], SUBSEP, ",") : "") " from=" rfm[i]
@@ -205,6 +232,20 @@ END {
     for (i = 1; i <= nu2; i++) printf "%s{\"server\":%s,\"from\":\"uci\"}", (c++ > 0 ? "," : ""), js(us2[i])
     if (noresolv != "1") for (i = 1; i <= nu; i++) printf "%s{\"server\":%s,\"from\":%s%s}", (c++ > 0 ? "," : ""), js(us[i]), js(rf), (ui[i] != "" ? ",\"interface\":" js(ui[i]) : "")
     printf "],\"dnsmasq\":{\"domain\":%s,\"local\":%s,\"noresolv\":%s,\"resolvfile\":%s}", js(o[dm SUBSEP "domain"]), js(o[dm SUBSEP "local"]), (noresolv == "1" ? "true" : "false"), js(rf)
+    printf ",\"forwarders\":["
+    for (i = 1; i <= nfw; i++) printf "%s{\"domain\":%s,\"server\":%s,\"rebind_domain\":%s,\"ours\":%s}", (i > 1 ? "," : ""), js(fwd[i]), js(fws[i]), (fwr[i] ? "true" : "false"), (fwo[i] ? "true" : "false")
+    printf "],\"rebind\":{\"protection\":%s,\"domains\":[", (rbon ? "true" : "false")
+    c = 0
+    for (i = 1; i <= nrd; i++) if (rd[i] != "") printf "%s%s", (c++ > 0 ? "," : ""), js(rd[i])
+    printf "]},\"serve\":["
+    for (i = 1; i <= nsr; i++) {
+        k = sr[i]
+        printf "%s{\"zone\":%s,\"src_ip\":%s,\"instance\":%s,\"interfaces\":[", (i > 1 ? "," : ""), js(o[k SUBSEP "ce_zone"]), js(o[k SUBSEP "ce_src_ip"]), js("dhcp." k)
+        ni = split(o[k SUBSEP "interface"], il2, SUBSEP)
+        for (j = 1; j <= ni; j++) printf "%s%s", (j > 1 ? "," : ""), js(il2[j])
+        printf "],\"forward\":%s,\"ours\":true}", js(o[k SUBSEP "server"])
+    }
+    printf "]"
     printf ",\"records\":["
     for (i = 1; i <= nr; i++) {
         printf "%s{\"kind\":%s,\"name\":%s", (i > 1 ? "," : ""), js(rk[i]), js(rn[i])

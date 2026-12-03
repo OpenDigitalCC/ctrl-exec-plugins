@@ -67,21 +67,34 @@ case "$action" in
 esac
 name="${2:-}"
 
-# in_place OP NAME: 0 when the config shows the change made: the state's
-# check (config.section=present|absent), else (a network change, or a state
-# file from 0.3.15) network.NAME there after an add, gone after a remove
-in_place() {
-    case "$CHECK" in
-        *==*)
-            # one or more config.section.option==value, space-separated (an
-            # empty value: the option is unset)
-            for ck in $CHECK; do
-                [ "$(uci -q get "${ck%%==*}")" = "${ck#*==}" ] || return 1
-            done
-            return 0 ;;
-        *=present) uci_has "${CHECK%%.*}" "$(cs="${CHECK#*.}"; echo "${cs%=*}")"; return ;;
-        *=absent) ! uci_has "${CHECK%%.*}" "$(cs="${CHECK#*.}"; echo "${cs%=*}")"; return ;;
+# ck_one TOKEN: 0 when the config shows what one check token says:
+#   config.section=present | config.section=absent   the section is there / gone
+#   config.section.option==value                     the option has this value
+#                                                    ("" = unset; a list reads
+#                                                    as its items, space-separated)
+#   config.section.option=+item | =-item             the list has / lacks item
+ck_one() {
+    case "$1" in
+        *==*) [ "$(uci -q get "${1%%==*}")" = "${1#*==}" ]; return ;;
+        *=present) uci_has "${1%%.*}" "$(cs="${1#*.}"; echo "${cs%=*}")"; return ;;
+        *=absent) ! uci_has "${1%%.*}" "$(cs="${1#*.}"; echo "${cs%=*}")"; return ;;
+        *=+*) ck_v=" $(uci -q get "${1%%=*}") "; case "$ck_v" in *" ${1#*=+} "*) return 0 ;; esac; return 1 ;;
+        *=-*) ck_v=" $(uci -q get "${1%%=*}") "; case "$ck_v" in *" ${1#*=-} "*) return 1 ;; esac; return 0 ;;
     esac
+    return 1
+}
+
+# in_place OP NAME: 0 when the config shows the change made: the state's
+# check (one or more tokens, see ck_one, space-separated; all must hold),
+# else (a network change, or a state file from 0.3.15) network.NAME there
+# after an add, gone after a remove
+in_place() {
+    if [ -n "$CHECK" ]; then
+        for ck in $CHECK; do
+            ck_one "$ck" || return 1
+        done
+        return 0
+    fi
     if [ "$1" = add ]; then uci_has network "$2"; else ! uci_has network "$2"; fi
 }
 
