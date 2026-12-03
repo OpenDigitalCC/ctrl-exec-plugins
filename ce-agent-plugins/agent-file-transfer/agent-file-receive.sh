@@ -29,7 +29,13 @@
 #                      failed or was abandoned) instead of leaving it to its
 #                      --timeout. --output must be the receive call's path.
 #                      Prints stopped:<id>; a transfer already over is left as
-#                      it finished.
+#                      it finished. When the listener itself has died (killed
+#                      outright, so it could not clean up) but its openssl
+#                      s_server is still holding the port, --stop closes that
+#                      server too - only a process positively identified as
+#                      that transfer's server (recorded pid, an s_server
+#                      command line with the recorded -accept) - and marks a
+#                      status left pending as failed.
 #
 # Stdout of a receive call (consumed by coordinator):
 #   fingerprint:<hex>   SHA-256 fingerprint of the throwaway cert
@@ -39,8 +45,24 @@
 #   pending                 Listener running, transfer not finished
 #   received:<bytes>        Archive received and verified (size on disk)
 #   sha256:<hex>            SHA-256 of the received file (follows received:)
-#   failed:<reason>         Transfer or verification error (exit 1)
+#   failed:<reason>         Transfer or verification error (exit 1). Also
+#                           "failed:listener died (status left pending)": the
+#                           listener's recorded pid is gone and the status
+#                           still reads pending.
 #   timedout:<reason>       No complete transfer within --timeout (exit 1)
+#
+# Port already in use (receive, exit 2): stderr carries the first line
+#   Error: Port <n> is already in use
+# followed by "holder:" lines read from /proc (no ss or lsof): the owning pid
+# and command, and for an openssl s_server left behind by a receiver whose
+# listener is gone, the transfer id and the --stop call that closes it. A holder
+# whose /proc/<pid>/fd this user cannot read is reported as "holder: not
+# readable by this user".
+#
+# Files beside the output, per transfer id (all removed when the listener ends):
+#   .agent-file-receive.<id>.status   state of the transfer
+#   .agent-file-receive.<id>.pid      the listener's pid
+#   .agent-file-receive.<id>.srv      the s_server's pid, then its -accept value
 #
 # Exit codes:
 #   0   Receive: listener started. Status: pending or received.
@@ -110,6 +132,78 @@ tcp_has() {
                 if (m == "listen" ? $4 == "0A" : ($4 != "0A" && $4 != "06")) n++
             }
             END { exit !n }'
+}
+
+
+# alive_listener <pid>: true when the pid is a running copy of this script.
+alive_listener() {
+    local c
+    [[ "$1" =~ ^[0-9]+$ ]] || return 1
+    c="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)" || return 1
+    [[ "$c" == *"$(basename "$0")"* ]]
+}
+
+# proc_cmd <pid>: the command line of a process, one line, cut to 120
+# characters; its name when the command line is empty or unreadable.
+proc_cmd() {
+    local c
+    c="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null || true)"
+    c="${c%"${c##*[! ]}"}"
+    [[ -n "$c" ]] || c="$(cat "/proc/$1/comm" 2>/dev/null || true)"
+    (( ${#c} > 120 )) && c="${c:0:117}..."
+    echo "$c"
+}
+
+# holder_pid <port>: the pid of a process with a socket listening on the port,
+# read from /proc alone (no ss, no lsof, busybox will do): the socket inodes of
+# the LISTEN entries in /proc/net/tcp and tcp6 are matched against the
+# socket:[inode] links in /proc/<pid>/fd. Prints nothing (status 1) when no
+# process this user may inspect holds the socket.
+holder_pid() {
+    local hex inodes out
+    hex="$(printf '%04X' "$1")"
+    inodes="$(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null \
+        | awk -v p=":${hex}" '$2 ~ (p "$") && $4 == "0A" && $10 > 0 { print $10 }' \
+        | tr '\n' ' ' || true)"
+    [[ "$inodes" == *[0-9]* ]] || return 1
+    out="$(ls -l /proc/[0-9]*/fd/ 2>/dev/null | awk -v want="$inodes" '
+        BEGIN { n = split(want, a, " "); for (i = 1; i <= n; i++) w["socket:[" a[i] "]"] = 1 }
+        /^\/proc\/[0-9]+\/fd\/?:$/ { split($0, b, "/"); pid = b[3]; next }
+        NF > 2 && $(NF - 1) == "->" && ($NF in w) && !done { print pid; done = 1 }' || true)"
+    [[ -n "$out" ]] || return 1
+    echo "$out"
+}
+
+# is_receiver_server <pid> [accept]: true when the process is an "openssl
+# s_server" started by this receiver: its command line has s_server, a -cert
+# ending in /recv.crt (the receiver's throwaway cert) and, when given, that
+# -accept value. This is the only test --stop applies before it signals a
+# server.
+is_receiver_server() {
+    local args
+    [[ "$1" =~ ^[0-9]+$ ]] || return 1
+    args="$(tr '\0' '\n' < "/proc/$1/cmdline" 2>/dev/null)" || return 1
+    [[ "$(printf '%s\n' "$args" | sed -n 1p)" == *openssl* ]] || return 1
+    printf '%s\n' "$args" | grep -qx 's_server' || return 1
+    printf '%s\n' "$args" | grep -q '/recv\.crt$' || return 1
+    [[ -z "${2:-}" ]] \
+        || printf '%s\n' "$args" | grep -A1 -x -- '-accept' | grep -qxF -- "$2"
+}
+
+# srv_id_of <pid>: the transfer id whose .srv record in the output directory
+# holds this pid (first line); status 1 when none does.
+srv_id_of() {
+    local f first id
+    for f in "${OUTPUT_DIR}"/.agent-file-receive.*.srv; do
+        [[ -f "$f" ]] || continue
+        first="$(head -n 1 "$f" 2>/dev/null || true)"
+        if [[ "$first" == "$1" ]]; then
+            id="${f##*/.agent-file-receive.}"
+            echo "${id%.srv}"
+            return 0
+        fi
+    done
+    return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -188,7 +282,16 @@ if [[ -n "$STATUS_ID" ]]; then
         esac
     done < "$SFILE"
     case "$s_state" in
-        pending)  echo "pending" ;;
+        pending)
+            # A listener that was killed outright (SIGKILL, the OOM killer)
+            # never writes its final state. Its pid file is still there, and
+            # the pid is no longer a listener.
+            lpid="$(cat "${OUTPUT_DIR}/.agent-file-receive.${STATUS_ID}.pid" 2>/dev/null || true)"
+            if [[ -n "$lpid" ]] && ! alive_listener "$lpid"; then
+                echo "failed:listener died (status left pending)"
+                exit 1
+            fi
+            echo "pending" ;;
         received) echo "received:${s_bytes}"; echo "sha256:${s_sha}" ;;
         failed)   echo "failed:${s_reason}"; exit 1 ;;
         timedout) echo "timedout:${s_reason}"; exit 1 ;;
@@ -209,19 +312,45 @@ if [[ -n "$STOP_ID" ]]; then
         exit 1
     }
     pidfile="${OUTPUT_DIR}/.agent-file-receive.${STOP_ID}.pid"
+    srvfile="${OUTPUT_DIR}/.agent-file-receive.${STOP_ID}.srv"
     lpid="$(cat "$pidfile" 2>/dev/null || true)"
     # Signal only a process that is still this script's listener.
-    if [[ "$lpid" =~ ^[0-9]+$ ]] \
-        && tr '\0' ' ' < "/proc/${lpid}/cmdline" 2>/dev/null | grep -q -- "$(basename "$0")"; then
+    if alive_listener "$lpid"; then
         kill "$lpid" 2>/dev/null || true
+        stop_deadline=$((SECONDS + 5))
+        while [[ -e "$pidfile" ]] && alive_listener "$lpid" && (( SECONDS < stop_deadline )); do
+            nap 0.1
+        done
+        if [[ -e "$pidfile" ]] && alive_listener "$lpid"; then
+            echo "Error: listener of $STOP_ID did not stop" >&2
+            exit 1
+        fi
     fi
-    stop_deadline=$((SECONDS + 5))
-    while [[ -e "$pidfile" ]] && (( SECONDS < stop_deadline )); do
-        nap 0.1
-    done
-    if [[ -e "$pidfile" ]]; then
-        echo "Error: listener of $STOP_ID did not stop" >&2
-        exit 1
+    # The listener is gone, or was killed without cleaning up: its pid file
+    # is stale, and its openssl s_server may still hold the port. Close the
+    # server only when it is positively that transfer's: the recorded pid is
+    # running an "openssl s_server" whose -accept is the recorded one.
+    rm -f "$pidfile"
+    if [[ -f "$srvfile" ]]; then
+        spid="$(sed -n 1p "$srvfile" 2>/dev/null || true)"
+        saccept="$(sed -n 2p "$srvfile" 2>/dev/null || true)"
+        if [[ "$spid" =~ ^[0-9]+$ && -n "$saccept" ]] && is_receiver_server "$spid" "$saccept"; then
+            kill "$spid" 2>/dev/null || true
+            stop_deadline=$((SECONDS + 5))
+            while [[ -d "/proc/${spid}" ]] && is_receiver_server "$spid" "$saccept" \
+                && (( SECONDS < stop_deadline )); do
+                nap 0.1
+            done
+            if is_receiver_server "$spid" "$saccept"; then
+                echo "Error: server of $STOP_ID (pid $spid) did not stop" >&2
+                exit 1
+            fi
+        fi
+        rm -f "$srvfile"
+    fi
+    # A transfer whose listener died still reads pending: say so.
+    if grep -q '^state=pending' "$(status_path "$STOP_ID")" 2>/dev/null; then
+        write_status "$(status_path "$STOP_ID")" failed "reason=stopped by --stop (listener had died)" || true
     fi
     echo "stopped:${STOP_ID}"
     exit 0
@@ -252,6 +381,7 @@ run_listener() {
     local sfile; sfile="$(status_path "$id")"
     local srv='' finished=0 stop_reason=''
     local pidfile="${OUTPUT_DIR}/.agent-file-receive.${id}.pid"
+    local srvfile="${OUTPUT_DIR}/.agent-file-receive.${id}.srv"
     echo "$$" > "$pidfile"
 
     # finish <state> [key=value ...]: stop the server, remove the cert, set
@@ -266,7 +396,7 @@ run_listener() {
             srv=''
         fi
         rm -rf "$certdir"
-        rm -f "$pidfile"
+        rm -f "$pidfile" "$srvfile"
         if [[ "$state" != received ]]; then
             if [[ -s "$OUTPUT" ]]; then
                 mv "$OUTPUT" "${OUTPUT}.failed.$(date +%s)" 2>/dev/null || true
@@ -286,9 +416,15 @@ run_listener() {
     mkfifo "$certdir/in"
     exec 3<>"$certdir/in"
 
+    # Create the output first: the server's redirect is made in its own
+    # process, and the size read below must not run before it.
+    : > "$OUTPUT"
     openssl s_server -cert "$certdir/recv.crt" -key "$certdir/recv.key" \
         -accept "$ACCEPT" -quiet <&3 2>/dev/null >"$OUTPUT" &
     srv=$!
+    # Record the server (pid, then its -accept) so that --stop and the port
+    # refusal can recognise it if this listener is ever killed outright.
+    printf '%s\n%s\n' "$srv" "$ACCEPT" > "$srvfile" 2>/dev/null || true
 
     # Any connection on the port that is not finished (a sender that has
     # closed its side leaves ours in CLOSE_WAIT while data is still unread).
@@ -349,8 +485,32 @@ fi
 # Preflight: check port is not already in use
 # ---------------------------------------------------------------------------
 
-if tcp_has listen "$PORT"; then
+# report_port_in_use: the refusal. The first line is the one callers match;
+# the "holder:" lines after it say who has the port, read from /proc.
+report_port_in_use() {
+    local hp id lpid cmd
     echo "Error: Port $PORT is already in use" >&2
+    hp="$(holder_pid "$PORT" || true)"
+    if [[ -z "$hp" ]]; then
+        echo "holder: not readable by this user" >&2
+        return 0
+    fi
+    cmd="$(proc_cmd "$hp")"
+    echo "holder: pid=${hp} command=${cmd}" >&2
+    if id="$(srv_id_of "$hp")" && is_receiver_server "$hp"; then
+        lpid="$(cat "${OUTPUT_DIR}/.agent-file-receive.${id}.pid" 2>/dev/null || true)"
+        if alive_listener "$lpid"; then
+            echo "holder: server of transfer ${id}, still in progress (listener pid ${lpid}); close it with --stop ${id} --output ${OUTPUT}" >&2
+        else
+            echo "holder: orphaned receiver server of transfer ${id}; close it with --stop ${id} --output ${OUTPUT}" >&2
+        fi
+    elif is_receiver_server "$hp"; then
+        echo "holder: looks like a receiver server with no record in ${OUTPUT_DIR}; its transfer id is in the .agent-file-receive.<id>.srv file of the --output directory it was started with" >&2
+    fi
+}
+
+if tcp_has listen "$PORT"; then
+    report_port_in_use
     exit 2
 fi
 
@@ -359,6 +519,13 @@ fi
 # Drop status files left by transfers more than a day old.
 find "$OUTPUT_DIR" -maxdepth 1 \( -name '.agent-file-receive.*.status' \
     -o -name '.agent-file-receive.*.pid' \) -mtime +1 -delete 2>/dev/null || true
+# ... and server records a day old whose server is gone (a live one is kept: it
+# is how --stop and the refusal find an orphan).
+for f in "$OUTPUT_DIR"/.agent-file-receive.*.srv; do
+    [[ -f "$f" ]] || continue
+    [[ -n "$(find "$f" -mtime +1 2>/dev/null)" ]] || continue
+    [[ -d "/proc/$(sed -n 1p "$f" 2>/dev/null)" ]] || rm -f "$f"
+done
 
 # ---------------------------------------------------------------------------
 # Throwaway cert and status file. Until the listener is running, this call

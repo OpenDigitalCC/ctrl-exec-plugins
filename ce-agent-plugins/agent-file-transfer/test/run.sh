@@ -563,6 +563,160 @@ PY
     case "$out" in *"Receiver on 127.0.0.1 closed"*) r=named;; *) r="$out";; esac
     ok "ce-push-blob: it says the receiver was closed ($mode)" named "$r"
   done
+
+  # === T-141: the port refusal names the holder; an orphaned server is closed
+  # helpers: a process is gone when its command line is empty (a zombie has none)
+  gone(){ [ -z "$(cat "/proc/$1/cmdline" 2>/dev/null | tr "\0" " ")" ]; }
+  await_gone(){ local n=0; while ! gone "$1" && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; gone "$1"; }
+  port_open(){ ss -tlnH "sport = :$1" | grep -q .; }
+  await_closed(){ local n=0; while port_open "$1" && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done; port_open "$1" && echo open || echo closed; }
+  MYP=99999
+
+  # --- the listener is killed outright (SIGKILL); its server is left holding the port
+  P="$(freeport)"; PORTS="$PORTS|$P"; MYP="$MYP|$P"; O="$W/orph/in.tar.gz"; O2="$W/orph/next.tar.gz"
+  out="$(timeout 30 "$RECV" --port "$P" --output "$O" --timeout 120 </dev/null 2>/dev/null)"
+  IDO="$(echo "$out" | field id)"
+  LPID="$(cat "$W/orph/.agent-file-receive.$IDO.pid")"
+  SPID="$(sed -n 1p "$W/orph/.agent-file-receive.$IDO.srv")"
+  ok "the listener records its server (.srv: pid, then -accept)" "$P" "$(sed -n 2p "$W/orph/.agent-file-receive.$IDO.srv")"
+  kill -9 "$LPID"; await_gone "$LPID"
+  port_open "$P" && r=held || r=free
+  ok "orphan: the server still holds the port after the listener is killed" held "$r"
+  timeout 30 "$RECV" --port "$P" --output "$O2" --timeout 20 </dev/null >"$W/orph.out" 2>"$W/orph.err"; rc=$?
+  ok "orphan: a new receive on that port is refused (exit 2)" 2 "$rc"
+  ok "orphan: the first refusal line is unchanged" "Error: Port $P is already in use" "$(sed -n 1p "$W/orph.err")"
+  grep -q "^holder: pid=$SPID command=openssl s_server " "$W/orph.err" && r=named || r="$(cat "$W/orph.err")"
+  ok "orphan: the refusal names the holder pid and command" named "$r"
+  grep -q "^holder: orphaned receiver server of transfer $IDO; close it with --stop $IDO --output $O2\$" "$W/orph.err" && r=named || r="$(cat "$W/orph.err")"
+  ok "orphan: the refusal names the transfer and the --stop call" named "$r"
+  ok "orphan: --status reports the dead listener" "failed:listener died (status left pending)" "$("$RECV" --status "$IDO" --output "$O" 2>/dev/null)"
+  "$RECV" --status "$IDO" --output "$O" >/dev/null 2>&1; ok "orphan: --status exits 1 for the dead listener" 1 $?
+  ok "orphan: --stop closes the server" "stopped:$IDO" "$("$RECV" --stop "$IDO" --output "$O" 2>/dev/null)"
+  ok "orphan: the port is free after --stop" closed "$(await_closed "$P")"
+  gone "$SPID" && r=gone || r=running
+  ok "orphan: the server process is gone after --stop" gone "$r"
+  ls "$W"/orph/.agent-file-receive.$IDO.pid "$W"/orph/.agent-file-receive.$IDO.srv >/dev/null 2>&1 && r=left || r=removed
+  ok "orphan: --stop removes the stale pid and srv files" removed "$r"
+  ok "orphan: the status reads failed with the reason, not pending" "failed:stopped by --stop (listener had died)" "$(status_of "$IDO" "$O")"
+  ok "orphan: --stop twice is harmless" "stopped:$IDO" "$("$RECV" --stop "$IDO" --output "$O" 2>/dev/null)"
+  out="$(timeout 30 "$RECV" --port "$P" --output "$O2" --timeout 60 </dev/null 2>/dev/null)"; rc=$?
+  ok "orphan: a new receive on the port works after --stop" 0 "$rc"
+  ID2="$(echo "$out" | field id)"
+  openssl s_client -connect "127.0.0.1:$P" -quiet -no_ign_eof -nocommands < "$W/a.tar.gz" >/dev/null 2>&1
+  ok "orphan: and completes a transfer" "received:$ASIZE" "$(await_state "$ID2" "$O2" 20 | head -1)"
+
+  # --- a holder that is not a receiver is named, never killed
+  P="$(freeport)"; PORTS="$PORTS|$P"; MYP="$MYP|$P"; O="$W/foreign/in.tar.gz"; mkdir -p "$W/foreign"
+  python3 -c 'import socket,sys,time
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(1); time.sleep(90)' "$P" &
+  HOLD=$!
+  for _ in $(seq 1 50); do port_open "$P" && break; sleep 0.1; done
+  timeout 30 "$RECV" --port "$P" --output "$O" </dev/null >/dev/null 2>"$W/foreign.err"; rc=$?
+  ok "foreign holder: the receive is refused (exit 2)" 2 "$rc"
+  ok "foreign holder: the first refusal line is unchanged" "Error: Port $P is already in use" "$(sed -n 1p "$W/foreign.err")"
+  grep -q "^holder: pid=$HOLD command=python3 " "$W/foreign.err" && r=named || r="$(cat "$W/foreign.err")"
+  ok "foreign holder: the refusal names its pid and command" named "$r"
+  grep -q 'orphaned\|--stop' "$W/foreign.err" && r=claimed || r=plain
+  ok "foreign holder: it is not called a receiver's server" plain "$r"
+  # a forged record naming the foreign holder: --stop must not kill it
+  IDF=00112233aabbccdd
+  printf 'state=pending\n' > "$W/foreign/.agent-file-receive.$IDF.status"
+  printf '%s\n%s\n' "$HOLD" "$P" > "$W/foreign/.agent-file-receive.$IDF.srv"
+  timeout 30 "$RECV" --stop "$IDF" --output "$O" >/dev/null 2>&1
+  gone "$HOLD" && r=killed || r=alive
+  ok "foreign holder: --stop never kills a process that is not that transfer's server" alive "$r"
+  # an unrelated openssl s_server on the same port, named by a forged record
+  kill "$HOLD" 2>/dev/null; wait "$HOLD" 2>/dev/null
+  openssl s_server -cert "$W/rec.crt" -key "$W/rec.key" -accept "127.0.0.1:$P" -quiet </dev/null >/dev/null 2>&1 &
+  HOLD=$!
+  for _ in $(seq 1 50); do port_open "$P" && break; sleep 0.1; done
+  printf 'state=pending\n' > "$W/foreign/.agent-file-receive.$IDF.status"
+  printf '%s\n127.0.0.1:%s\n' "$HOLD" "$P" > "$W/foreign/.agent-file-receive.$IDF.srv"
+  timeout 30 "$RECV" --port "$P" --output "$O" </dev/null >/dev/null 2>"$W/foreign2.err"
+  grep -q "^holder: pid=$HOLD command=openssl s_server " "$W/foreign2.err" && r=named || r="$(cat "$W/foreign2.err")"
+  ok "foreign s_server: the refusal names it" named "$r"
+  grep -q 'orphaned' "$W/foreign2.err" && r=claimed || r=plain
+  ok "foreign s_server: it is not called an orphan of a transfer" plain "$r"
+  timeout 30 "$RECV" --stop "$IDF" --output "$O" >/dev/null 2>&1
+  gone "$HOLD" && r=killed || r=alive
+  ok "foreign s_server: --stop never kills a server that is not the receiver's" alive "$r"
+  kill "$HOLD" 2>/dev/null; wait "$HOLD" 2>/dev/null
+  ok "foreign: the port is free once the test's own holder is stopped" closed "$(await_closed "$P")"
+
+  # --- a holder this user cannot inspect is said to be unreadable
+  if [ "$(id -u)" != 0 ]; then
+    # any listener of another user would do; none is assumed. Simulate with a
+    # shim ls that shows no process holding the socket (an unreadable /proc/<pid>/fd).
+    SH2="$W/nols"; mkdir "$SH2"; printf '#!/bin/sh\nexit 1\n' > "$SH2/ls"; chmod +x "$SH2/ls"
+    P="$(freeport)"; PORTS="$PORTS|$P"; MYP="$MYP|$P"
+    python3 -c 'import socket,sys,time
+s=socket.socket(); s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(1); time.sleep(60)' "$P" &
+    HOLD=$!
+    for _ in $(seq 1 50); do port_open "$P" && break; sleep 0.1; done
+    PATH="$SH2:$PATH" timeout 30 "$RECV" --port "$P" --output "$W/foreign/u.tar.gz" </dev/null >/dev/null 2>"$W/unread.err"; rc=$?
+    ok "unreadable holder: still refused (exit 2)" 2 "$rc"
+    ok "unreadable holder: the first line is unchanged" "Error: Port $P is already in use" "$(sed -n 1p "$W/unread.err")"
+    ok "unreadable holder: it says so" "holder: not readable by this user" "$(sed -n 2p "$W/unread.err")"
+    kill "$HOLD" 2>/dev/null; wait "$HOLD" 2>/dev/null
+  fi
+
+  # --- service restarts around the end of a transfer (systemd control-group TERM)
+  # A tar that waits makes the window between "transfer complete" (the server is
+  # already closed) and finish() long enough to land a signal in it, with no load.
+  REALTAR="$(command -v tar)"
+  TS="$W/slowtar"; mkdir "$TS"
+  printf '#!/bin/sh\nsleep 4\nexec %s "$@"\n' "$REALTAR" > "$TS/tar"; chmod +x "$TS/tar"
+  # restart_case <label> <signal-target: group|listener|both|kill-group> <phase: verify|wait>
+  restart_case(){
+    local label="$1" how="$2" phase="$3" rp ro rid rl rs n=0
+    rp="$(freeport)"; PORTS="$PORTS|$rp"; MYP="$MYP|$rp"; ro="$W/rst-$label/in.tar.gz"
+    out="$(PATH="$TS:$PATH" timeout 30 "$RECV" --port "$rp" --output "$ro" --timeout 120 </dev/null 2>/dev/null)"
+    rid="$(echo "$out" | field id)"
+    rl="$(cat "$W/rst-$label/.agent-file-receive.$rid.pid")"
+    rs="$(sed -n 1p "$W/rst-$label/.agent-file-receive.$rid.srv")"
+    if [ "$phase" = verify ]; then
+      openssl s_client -connect "127.0.0.1:$rp" -quiet -no_ign_eof -nocommands < "$W/a.tar.gz" >/dev/null 2>&1
+      # wait for the server to close (transfer complete) while the listener still verifies
+      while ! gone "$rs" && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+      ok "restart/$label: the signal lands after the server closed, before finish()" "pending-listener-alive" \
+         "$(status_of "$rid" "$ro" | head -1)-$(gone "$rl" && echo listener-dead || echo listener-alive)"
+    fi
+    case "$how" in
+      group)      kill -TERM -- "-$rl" 2>/dev/null ;;
+      kill-group) kill -KILL -- "-$rl" 2>/dev/null ;;
+      listener)   kill -TERM "$rl" 2>/dev/null ;;
+      both)       kill -TERM "$rl" "$rs" 2>/dev/null ;;
+    esac
+    await_gone "$rl"
+    ok "restart/$label: the listener is gone" gone "$(gone "$rl" && echo gone || echo running)"
+    ok "restart/$label: the port is free" closed "$(await_closed "$rp")"
+    gone "$rs" && r=gone || r=running
+    ok "restart/$label: no server process is left" gone "$r"
+    st="$(status_of "$rid" "$ro" | head -1)"
+    if [ "$how" = kill-group ]; then
+      ok "restart/$label: SIGKILL leaves no orphan, and the status says the listener died" "failed:listener died (status left pending)" "$st"
+    else
+      case "$st" in failed:*|timedout:*|received:*) r=final;; *) r="$st";; esac
+      ok "restart/$label: the status is final ($st)" final "$r"
+      ls "$W/rst-$label/.agent-file-receive.$rid.pid" "$W/rst-$label/.agent-file-receive.$rid.srv" >/dev/null 2>&1 && r=left || r=removed
+      ok "restart/$label: no pid or srv file is left" removed "$r"
+    fi
+    out="$(timeout 30 "$RECV" --port "$rp" --output "$W/rst-$label/next.tar.gz" --timeout 20 </dev/null 2>/dev/null)"; rc=$?
+    ok "restart/$label: a new receive on the port works" 0 "$rc"
+    "$RECV" --stop "$(echo "$out" | field id)" --output "$W/rst-$label/next.tar.gz" >/dev/null 2>&1
+  }
+  restart_case group-after-complete group verify
+  restart_case listener-after-complete listener verify
+  restart_case group-while-waiting group wait
+  restart_case both-while-waiting both wait
+  restart_case sigkill-group-while-waiting kill-group wait
+
+  # --- no process of this test is left running
+  sleep 0.5
+  left="$(pgrep -u "$(id -u)" -f "agent-file-receive.sh .*$W/(orph|foreign|rst-)|openssl s_server .*-accept .*($MYP)" | grep -v "^$$\$" | wc -l)"
+  [ "$left" != 0 ] && pgrep -u "$(id -u)" -af "agent-file-receive.sh .*$W/(orph|foreign|rst-)|openssl s_server .*-accept .*($MYP)"
+  ok "teardown: no receiver listener or server of this test is left running" 0 "$left"
 fi
 
 echo

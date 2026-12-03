@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-02T13:00:07Z
+Generated: 2026-12-03T14:58:16Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -172,6 +172,66 @@ Generated: 2026-12-02T13:00:07Z
   PASS  ce-push-blob: a failed send -> exit 1 (async)
   PASS  ce-push-blob: the failed send closed the receiver's listener (async)
   PASS  ce-push-blob: it says the receiver was closed (async)
+  PASS  the listener records its server (.srv: pid, then -accept)
+  PASS  orphan: the server still holds the port after the listener is killed
+  PASS  orphan: a new receive on that port is refused (exit 2)
+  PASS  orphan: the first refusal line is unchanged
+  PASS  orphan: the refusal names the holder pid and command
+  PASS  orphan: the refusal names the transfer and the --stop call
+  PASS  orphan: --status reports the dead listener
+  PASS  orphan: --status exits 1 for the dead listener
+  PASS  orphan: --stop closes the server
+  PASS  orphan: the port is free after --stop
+  PASS  orphan: the server process is gone after --stop
+  PASS  orphan: --stop removes the stale pid and srv files
+  PASS  orphan: the status reads failed with the reason, not pending
+  PASS  orphan: --stop twice is harmless
+  PASS  orphan: a new receive on the port works after --stop
+  PASS  orphan: and completes a transfer
+  PASS  foreign holder: the receive is refused (exit 2)
+  PASS  foreign holder: the first refusal line is unchanged
+  PASS  foreign holder: the refusal names its pid and command
+  PASS  foreign holder: it is not called a receiver's server
+  PASS  foreign holder: --stop never kills a process that is not that transfer's server
+  PASS  foreign s_server: the refusal names it
+  PASS  foreign s_server: it is not called an orphan of a transfer
+  PASS  foreign s_server: --stop never kills a server that is not the receiver's
+  PASS  foreign: the port is free once the test's own holder is stopped
+  PASS  unreadable holder: still refused (exit 2)
+  PASS  unreadable holder: the first line is unchanged
+  PASS  unreadable holder: it says so
+  PASS  restart/group-after-complete: the signal lands after the server closed, before finish()
+  PASS  restart/group-after-complete: the listener is gone
+  PASS  restart/group-after-complete: the port is free
+  PASS  restart/group-after-complete: no server process is left
+  PASS  restart/group-after-complete: the status is final (failed:stopped by --stop)
+  PASS  restart/group-after-complete: no pid or srv file is left
+  PASS  restart/group-after-complete: a new receive on the port works
+  PASS  restart/listener-after-complete: the signal lands after the server closed, before finish()
+  PASS  restart/listener-after-complete: the listener is gone
+  PASS  restart/listener-after-complete: the port is free
+  PASS  restart/listener-after-complete: no server process is left
+  PASS  restart/listener-after-complete: the status is final (failed:stopped by --stop)
+  PASS  restart/listener-after-complete: no pid or srv file is left
+  PASS  restart/listener-after-complete: a new receive on the port works
+  PASS  restart/group-while-waiting: the listener is gone
+  PASS  restart/group-while-waiting: the port is free
+  PASS  restart/group-while-waiting: no server process is left
+  PASS  restart/group-while-waiting: the status is final (failed:stopped by --stop)
+  PASS  restart/group-while-waiting: no pid or srv file is left
+  PASS  restart/group-while-waiting: a new receive on the port works
+  PASS  restart/both-while-waiting: the listener is gone
+  PASS  restart/both-while-waiting: the port is free
+  PASS  restart/both-while-waiting: no server process is left
+  PASS  restart/both-while-waiting: the status is final (failed:stopped by --stop)
+  PASS  restart/both-while-waiting: no pid or srv file is left
+  PASS  restart/both-while-waiting: a new receive on the port works
+  PASS  restart/sigkill-group-while-waiting: the listener is gone
+  PASS  restart/sigkill-group-while-waiting: the port is free
+  PASS  restart/sigkill-group-while-waiting: no server process is left
+  PASS  restart/sigkill-group-while-waiting: SIGKILL leaves no orphan, and the status says the listener died
+  PASS  restart/sigkill-group-while-waiting: a new receive on the port works
+  PASS  teardown: no receiver listener or server of this test is left running
 
-Results: 171 passed, 0 failed
+Results: 231 passed, 0 failed
 VERDICT: PASS

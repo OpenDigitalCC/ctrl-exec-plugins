@@ -1,6 +1,6 @@
 {
   "version": "2",
-  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout. With stop (a transfer id) and the same output it closes that transfer's listener.",
+  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout. With stop (a transfer id) and the same output it closes that transfer's listener, or its server when the listener has died. A receive on a port already in use is refused with exit 2 and names the holder.",
   "destructive": true,
   "arguments": {
     "type": "object",

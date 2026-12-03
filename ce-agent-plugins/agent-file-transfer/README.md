@@ -80,6 +80,45 @@ Stop (`--stop <id> --output <file>`)
   (exit 0); the status file then reports `failed`. `ce-push-blob` and
   `ce-file-transfer` call it when the send fails, so a failed send leaves no
   listener holding the port until `--timeout`. An unknown id exits 1.
+  If the listener itself has died (killed outright, so it could not clean up)
+  but its `openssl s_server` still holds the port, `--stop` closes that server
+  as well, removes the stale pid files and, when the status still reads
+  `pending`, marks it `failed` (`stopped by --stop (listener had died)`). It
+  signals only a process it can positively identify as that transfer's server:
+  the pid recorded for the transfer, running `openssl s_server` with the
+  receiver's `recv.crt` and the recorded `-accept` value. Any other process is
+  left alone.
+
+A listener that is killed outright (SIGKILL, the OOM killer) never writes its
+final state. `--status` then reports `failed:listener died (status left
+pending)` (exit 1) when the transfer's recorded listener pid is no longer a
+running receiver and the status file still reads `pending`.
+
+Beside the output the receiver keeps, per transfer id, `.agent-file-receive.<id>.status`,
+`.pid` (the listener) and `.srv` (the `openssl s_server`: its pid, then its
+`-accept` value); the listener removes the last two when it ends.
+
+### When the port is already in use
+
+A receive call on a port that something is already listening on exits 2 and
+prints, on stderr, the unchanged first line followed by what `/proc` says
+about the holder (read without `ss` or `lsof`, so it works on a busybox
+router):
+
+```
+Error: Port 7450 is already in use
+holder: pid=1234 command=openssl s_server -cert /tmp/tmp.x/recv.crt -key ... -accept 7450 -quiet
+holder: orphaned receiver server of transfer 5682a87d47f6c824; close it with --stop 5682a87d47f6c824 --output /var/backups/in.tar.gz
+```
+
+The last line appears when the holder is the server of a transfer whose
+listener is gone; run the `--stop` call it prints (any `--output` in the same
+directory will do) and the port is free. For a holder that is a live transfer
+it says so and gives the same `--stop`. A holder that is not a receiver's
+server (another service, another program) is named by pid and command only
+and is never stopped by this script. When the holder's `/proc/<pid>/fd`
+cannot be read (another user's process) the refusal says `holder: not
+readable by this user`.
 
 Run with no arguments, or with an unknown one, the script prints usage and
 exits 2. On failure or timeout the partial output is renamed to
@@ -113,6 +152,12 @@ and says so.
   an in-flight listener: that transfer fails and must be retried. Starting a
   receive call after the restart is enough; nothing is left behind except the
   status file, which reports `failed`.
+- A listener killed on its own (SIGKILL or the OOM killer, with its server
+  left running) is the one way a port stays held past `--timeout`; the refusal
+  then names the orphan and `--stop` closes it (see "When the port is already
+  in use"). Terminating the listener, or the listener and its server together
+  (SIGTERM or SIGKILL to the whole control group, as a service restart does),
+  at any point of a transfer leaves the port free and a final status (tested).
 - The senders (`ce-push-blob`, and the `agent-file-transfer` sender) stream
   with `openssl s_client`. On Alpine 3.21 (OpenSSL 3.3.7) `s_client` was seen
   to send nothing when a single read from stdin returns 8192 bytes or more, so

@@ -69,3 +69,30 @@ out="$(bash "$RECV" --port "$PORT" --output "$W/again.tar.gz" --timeout 20 < /de
 check "the port can be used again at once" 0 $?
 id="$(echo "$out" | sed -n 's/^id://p')"
 [ -z "$id" ] || bash "$RECV" --stop "$id" --output "$W/again.tar.gz" > /dev/null 2>&1
+
+# T-141: a listener killed outright leaves its server holding the port; the
+# refusal names the holder from /proc (busybox ls, awk, tr, sed, head), and
+# --status and --stop deal with it
+O="$W/orph.tar.gz"
+out="$(bash "$RECV" --port "$PORT" --output "$O" --timeout 120 < /dev/null 2> /dev/null)"
+id="$(echo "$out" | sed -n 's/^id://p')"
+lpid="$(cat "$W/.agent-file-receive.$id.pid")"
+spid="$(sed -n 1p "$W/.agent-file-receive.$id.srv")"
+check "the server pid is recorded" "$PORT" "$(sed -n 2p "$W/.agent-file-receive.$id.srv")"
+kill -9 "$lpid"
+n=0
+while [ -n "$(cat "/proc/$lpid/cmdline" 2> /dev/null | tr '\0' ' ')" ] && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+listening && r=held || r=free
+check "an orphaned server keeps the port" held "$r"
+bash "$RECV" --port "$PORT" --output "$W/next.tar.gz" < /dev/null > /dev/null 2> "$W/refused"
+check "a receive on the held port is refused (exit 2)" 2 $?
+check "the refusal's first line is unchanged" "Error: Port $PORT is already in use" "$(sed -n 1p "$W/refused")"
+grep -q "^holder: pid=$spid command=openssl s_server " "$W/refused" && r=named || r="$(cat "$W/refused")"
+check "the refusal names the holder (read from /proc)" named "$r"
+grep -q "^holder: orphaned receiver server of transfer $id; close it with --stop $id --output $W/next.tar.gz\$" "$W/refused" && r=named || r="$(cat "$W/refused")"
+check "the refusal names the orphaned transfer and the --stop call" named "$r"
+check "--status reports the dead listener" "failed:listener died (status left pending)" "$(bash "$RECV" --status "$id" --output "$O" 2> /dev/null)"
+check "--stop closes the orphaned server" "stopped:$id" "$(bash "$RECV" --stop "$id" --output "$O" 2> /dev/null)"
+listening && r=held || r=free
+check "the port is free after --stop" free "$r"
+check "the status is final after --stop" "failed:stopped by --stop (listener had died)" "$(bash "$RECV" --status "$id" --output "$O" 2> /dev/null)"
