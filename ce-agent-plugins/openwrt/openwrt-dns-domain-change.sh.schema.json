@@ -1,0 +1,56 @@
+{
+  "version": "1",
+  "description": "Set or clear the domain the router's dnsmasq serves (dhcp.@dnsmasq[0] options domain and local): with it a DHCP lease is answered as <host>.<domain> and the domain is answered locally, never forwarded. set: the domain, in lower case. clear: removes domain and local, only what this plugin set. Refused (exit 3, nothing changed) when the router has another domain or local setting not made by this plugin, when the domain was changed by hand since, when clear finds a serve instance (deny it first), or an apply with rollback is pending. The same values again are 'NO CHANGE' (exit 0). Applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm dns_domain within the window, or the router restores its dhcp config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (clear with no domain), 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "set or clear.",
+        "enum": [
+          "set",
+          "clear"
+        ]
+      },
+      "domain": {
+        "type": "string",
+        "description": "The domain, in lower case, such as aidev.lab.hps (set).",
+        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+        "maxLength": 253
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "domain",
+      "flag": "--domain"
+    },
+    {
+      "arg": "window",
+      "flag": "--window"
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}
