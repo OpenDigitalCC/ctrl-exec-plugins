@@ -1,0 +1,74 @@
+{
+  "version": "1",
+  "description": "Add or remove a DNS forwarder for one domain (dnsmasq server=/<domain>/<address>: queries for the domain and every name under it go to that server). add: domain and server address (IPv4 or IPv6). With rebind protection on (the default), dnsmasq drops an upstream answer holding a private address, so a forwarder to a lab with private names answers nothing: with allow_private the domain goes into rebind_domain and private answers are kept; without it, and with rebind protection on, the output warns that private answers will be dropped. The output always says which happened. remove: by domain; takes out the forwarder and the rebind_domain entry this plugin added, and nothing else. Refused (exit 3, nothing changed) when the domain has a forwarder already with another address or one this plugin did not make (an identical forwarder of ours is 'NO CHANGE', exit 0), remove of one this plugin did not make, or an apply with rollback is pending. Applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm dns_forward within the window, or the router restores its dhcp config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (remove), 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "add or remove.",
+        "enum": [
+          "add",
+          "remove"
+        ]
+      },
+      "domain": {
+        "type": "string",
+        "description": "The domain to forward, in lower case, such as aidev-lan.lab.hps.",
+        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+        "maxLength": 253
+      },
+      "server": {
+        "type": "string",
+        "description": "The DNS server for the domain: an IPv4 or IPv6 address, such as 10.125.202.13 (add).",
+        "pattern": "^[0-9A-Fa-f:.]{2,45}$"
+      },
+      "allow_private": {
+        "type": "boolean",
+        "description": "Put the domain in rebind_domain, so private (RFC 1918) answers from the server are kept (add)."
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "action",
+      "domain"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "domain",
+      "flag": "--domain"
+    },
+    {
+      "arg": "server",
+      "flag": "--server"
+    },
+    {
+      "arg": "allow_private",
+      "flag": "--allow-private"
+    },
+    {
+      "arg": "window",
+      "flag": "--window"
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "version": "1",
+  "description": "Add or remove a static IPv4 route (a uci network route section). add: name, target network (A.B.C.D/N, no host bits), gateway and interface. Refused (exit 3, nothing changed) when the interface does not exist or has no static address, the gateway is outside the interface's network or is the router's own address, a static route (any) names the target already, the name exists otherwise, the target is a default route, or an apply with rollback is pending. An identical route of ours is 'NO CHANGE' (exit 0). remove: by name, only a route this plugin made. A wrong route can cut the router off from its dispatcher, so it is applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm NAME within the window after checking the router can still be reached, or the router restores its network config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (remove), 10 preview. Needs root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "add or remove.",
+        "enum": [
+          "add",
+          "remove"
+        ]
+      },
+      "name": {
+        "type": "string",
+        "description": "Name of the route, such as tenant: a-z first, then a-z 0-9 _ (no __, no _ at the end).",
+        "pattern": "^[a-z](_?[a-z0-9])*$",
+        "maxLength": 20
+      },
+      "target": {
+        "type": "string",
+        "description": "The network routed, A.B.C.D/N with no host bits, such as 192.168.62.0/24 (add).",
+        "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"
+      },
+      "gateway": {
+        "type": "string",
+        "description": "The next hop, an IPv4 address in the interface's network, such as 10.125.202.13 (add).",
+        "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$"
+      },
+      "interface": {
+        "type": "string",
+        "description": "The logical interface the route leaves by, such as hpsext (add).",
+        "pattern": "^[a-z][a-z0-9_]{0,11}$"
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "action",
+      "name"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "name",
+      "flag": "--name"
+    },
+    {
+      "arg": "target",
+      "flag": "--target"
+    },
+    {
+      "arg": "gateway",
+      "flag": "--gateway"
+    },
+    {
+      "arg": "interface",
+      "flag": "--interface"
+    },
+    {
+      "arg": "window",
+      "flag": "--window"
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}

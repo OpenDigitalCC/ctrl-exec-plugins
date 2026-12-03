@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "description": "The domains the router's dnsmasq forwards to another DNS server (the /domain/address items of the dnsmasq server list): domain, server, whether the domain is in rebind_domain (private answers kept), and whether this plugin made it (ours); the last line says whether rebind protection is on. Text by default (one line per forwarder, a result line last); with json one JSON object. Makes no changes. Exit 0 ok, 2 usage.",
+  "read_only": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": "boolean",
+        "description": "One JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "Accepted and changes nothing: text is the default."
+      }
+    }
+  },
+  "argv": [
+    "list",
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    }
+  ]
+}
