@@ -295,6 +295,48 @@
     },
     {
       "type": "application",
+      "name": "openwrt-dns-domain-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): set or clear the dnsmasq domain and local settings, applied with rollback"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dns-address-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add, remove or list dnsmasq address=/name/ipv4 entries, applied with rollback"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dns-serve-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): let one outside zone ask for the router's domain only: a second dnsmasq instance, bound to that zone, forwarding the domain to the main instance, with its firewall rule; applied with rollback"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-route-list",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the static routes of the configuration (uci network route sections)"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-route-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add or remove a static IPv4 route, applied with rollback"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dns-forward-list",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): the domains forwarded to another DNS server, and their rebind_domain entries"
+    },
+    {
+      "type": "application",
+      "name": "openwrt-dns-forward-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add or remove a DNS forwarder for a domain, and its rebind_domain entry, applied with rollback"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"

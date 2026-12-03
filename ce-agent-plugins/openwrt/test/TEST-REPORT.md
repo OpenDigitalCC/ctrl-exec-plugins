@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-01T14:51:02Z
+Generated: 2026-12-03T19:36:55Z
 
 ## Static checks
 
@@ -168,6 +168,101 @@ Generated: 2026-12-01T14:51:02Z
   PASS  openwrt-reboot.sh parses (sh -n)
   PASS  openwrt-reboot.sh has no bashisms
   PASS  openwrt-reboot.sh shellcheck -s sh clean
+  PASS  openwrt-vpn-change.sh is executable
+  PASS  openwrt-vpn-change.sh shebang is #!/bin/sh
+  PASS  openwrt-vpn-change.sh parses (sh -n)
+  PASS  openwrt-vpn-change.sh has no bashisms
+  PASS  openwrt-vpn-change.sh shellcheck -s sh clean
+  PASS  openwrt-vpn-psk.sh is executable
+  PASS  openwrt-vpn-psk.sh shebang is #!/bin/sh
+  PASS  openwrt-vpn-psk.sh parses (sh -n)
+  PASS  openwrt-vpn-psk.sh has no bashisms
+  PASS  openwrt-vpn-psk.sh shellcheck -s sh clean
+  PASS  openwrt-interface-config.sh is executable
+  PASS  openwrt-interface-config.sh shebang is #!/bin/sh
+  PASS  openwrt-interface-config.sh parses (sh -n)
+  PASS  openwrt-interface-config.sh has no bashisms
+  PASS  openwrt-interface-config.sh shellcheck -s sh clean
+  PASS  openwrt-interface-change.sh is executable
+  PASS  openwrt-interface-change.sh shebang is #!/bin/sh
+  PASS  openwrt-interface-change.sh parses (sh -n)
+  PASS  openwrt-interface-change.sh has no bashisms
+  PASS  openwrt-interface-change.sh shellcheck -s sh clean
+  PASS  openwrt-config-backup.sh is executable
+  PASS  openwrt-config-backup.sh shebang is #!/bin/sh
+  PASS  openwrt-config-backup.sh parses (sh -n)
+  PASS  openwrt-config-backup.sh has no bashisms
+  PASS  openwrt-config-backup.sh shellcheck -s sh clean
+  PASS  openwrt-config-restore.sh is executable
+  PASS  openwrt-config-restore.sh shebang is #!/bin/sh
+  PASS  openwrt-config-restore.sh parses (sh -n)
+  PASS  openwrt-config-restore.sh has no bashisms
+  PASS  openwrt-config-restore.sh shellcheck -s sh clean
+  PASS  openwrt-package-install.sh is executable
+  PASS  openwrt-package-install.sh shebang is #!/bin/sh
+  PASS  openwrt-package-install.sh parses (sh -n)
+  PASS  openwrt-package-install.sh has no bashisms
+  PASS  openwrt-package-install.sh shellcheck -s sh clean
+  PASS  openwrt-egress-list.sh is executable
+  PASS  openwrt-egress-list.sh shebang is #!/bin/sh
+  PASS  openwrt-egress-list.sh parses (sh -n)
+  PASS  openwrt-egress-list.sh has no bashisms
+  PASS  openwrt-egress-list.sh shellcheck -s sh clean
+  PASS  openwrt-egress-change.sh is executable
+  PASS  openwrt-egress-change.sh shebang is #!/bin/sh
+  PASS  openwrt-egress-change.sh parses (sh -n)
+  PASS  openwrt-egress-change.sh has no bashisms
+  PASS  openwrt-egress-change.sh shellcheck -s sh clean
+  PASS  openwrt-traffic.sh is executable
+  PASS  openwrt-traffic.sh shebang is #!/bin/sh
+  PASS  openwrt-traffic.sh parses (sh -n)
+  PASS  openwrt-traffic.sh has no bashisms
+  PASS  openwrt-traffic.sh shellcheck -s sh clean
+  PASS  openwrt-vrrp.sh is executable
+  PASS  openwrt-vrrp.sh shebang is #!/bin/sh
+  PASS  openwrt-vrrp.sh parses (sh -n)
+  PASS  openwrt-vrrp.sh has no bashisms
+  PASS  openwrt-vrrp.sh shellcheck -s sh clean
+  PASS  openwrt-conntrack-flush.sh is executable
+  PASS  openwrt-conntrack-flush.sh shebang is #!/bin/sh
+  PASS  openwrt-conntrack-flush.sh parses (sh -n)
+  PASS  openwrt-conntrack-flush.sh has no bashisms
+  PASS  openwrt-conntrack-flush.sh shellcheck -s sh clean
+  PASS  openwrt-dns-domain-change.sh is executable
+  PASS  openwrt-dns-domain-change.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-domain-change.sh parses (sh -n)
+  PASS  openwrt-dns-domain-change.sh has no bashisms
+  PASS  openwrt-dns-domain-change.sh shellcheck -s sh clean
+  PASS  openwrt-dns-address-change.sh is executable
+  PASS  openwrt-dns-address-change.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-address-change.sh parses (sh -n)
+  PASS  openwrt-dns-address-change.sh has no bashisms
+  PASS  openwrt-dns-address-change.sh shellcheck -s sh clean
+  PASS  openwrt-dns-serve-change.sh is executable
+  PASS  openwrt-dns-serve-change.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-serve-change.sh parses (sh -n)
+  PASS  openwrt-dns-serve-change.sh has no bashisms
+  PASS  openwrt-dns-serve-change.sh shellcheck -s sh clean
+  PASS  openwrt-route-list.sh is executable
+  PASS  openwrt-route-list.sh shebang is #!/bin/sh
+  PASS  openwrt-route-list.sh parses (sh -n)
+  PASS  openwrt-route-list.sh has no bashisms
+  PASS  openwrt-route-list.sh shellcheck -s sh clean
+  PASS  openwrt-route-change.sh is executable
+  PASS  openwrt-route-change.sh shebang is #!/bin/sh
+  PASS  openwrt-route-change.sh parses (sh -n)
+  PASS  openwrt-route-change.sh has no bashisms
+  PASS  openwrt-route-change.sh shellcheck -s sh clean
+  PASS  openwrt-dns-forward-list.sh is executable
+  PASS  openwrt-dns-forward-list.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-forward-list.sh parses (sh -n)
+  PASS  openwrt-dns-forward-list.sh has no bashisms
+  PASS  openwrt-dns-forward-list.sh shellcheck -s sh clean
+  PASS  openwrt-dns-forward-change.sh is executable
+  PASS  openwrt-dns-forward-change.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-forward-change.sh parses (sh -n)
+  PASS  openwrt-dns-forward-change.sh has no bashisms
+  PASS  openwrt-dns-forward-change.sh shellcheck -s sh clean
   PASS  openwrt-network.lib parses (sh -n)
   PASS  openwrt-network.lib shellcheck -s sh clean
   PASS  openwrt-read.lib parses (sh -n)
@@ -278,6 +373,63 @@ Generated: 2026-12-01T14:51:02Z
   PASS  openwrt-reboot: no args exits 2
   PASS  openwrt-reboot: no args prints usage on stderr
   PASS  openwrt-reboot: unknown subcommand refused
+  PASS  openwrt-vpn-change: no args exits 2
+  PASS  openwrt-vpn-change: no args prints usage on stderr
+  PASS  openwrt-vpn-change: unknown subcommand refused
+  PASS  openwrt-vpn-psk: no args exits 2
+  PASS  openwrt-vpn-psk: no args prints usage on stderr
+  PASS  openwrt-vpn-psk: unknown subcommand refused
+  PASS  openwrt-interface-config: no args exits 2
+  PASS  openwrt-interface-config: no args prints usage on stderr
+  PASS  openwrt-interface-config: unknown subcommand refused
+  PASS  openwrt-interface-change: no args exits 2
+  PASS  openwrt-interface-change: no args prints usage on stderr
+  PASS  openwrt-interface-change: unknown subcommand refused
+  PASS  openwrt-config-backup: no args exits 2
+  PASS  openwrt-config-backup: no args prints usage on stderr
+  PASS  openwrt-config-backup: unknown subcommand refused
+  PASS  openwrt-config-restore: no args exits 2
+  PASS  openwrt-config-restore: no args prints usage on stderr
+  PASS  openwrt-config-restore: unknown subcommand refused
+  PASS  openwrt-package-install: no args exits 2
+  PASS  openwrt-package-install: no args prints usage on stderr
+  PASS  openwrt-package-install: unknown subcommand refused
+  PASS  openwrt-egress-list: no args exits 2
+  PASS  openwrt-egress-list: no args prints usage on stderr
+  PASS  openwrt-egress-list: unknown subcommand refused
+  PASS  openwrt-egress-change: no args exits 2
+  PASS  openwrt-egress-change: no args prints usage on stderr
+  PASS  openwrt-egress-change: unknown subcommand refused
+  PASS  openwrt-traffic: no args exits 2
+  PASS  openwrt-traffic: no args prints usage on stderr
+  PASS  openwrt-traffic: unknown subcommand refused
+  PASS  openwrt-vrrp: no args exits 2
+  PASS  openwrt-vrrp: no args prints usage on stderr
+  PASS  openwrt-vrrp: unknown subcommand refused
+  PASS  openwrt-conntrack-flush: no args exits 2
+  PASS  openwrt-conntrack-flush: no args prints usage on stderr
+  PASS  openwrt-conntrack-flush: unknown subcommand refused
+  PASS  openwrt-dns-domain-change: no args exits 2
+  PASS  openwrt-dns-domain-change: no args prints usage on stderr
+  PASS  openwrt-dns-domain-change: unknown subcommand refused
+  PASS  openwrt-dns-address-change: no args exits 2
+  PASS  openwrt-dns-address-change: no args prints usage on stderr
+  PASS  openwrt-dns-address-change: unknown subcommand refused
+  PASS  openwrt-dns-serve-change: no args exits 2
+  PASS  openwrt-dns-serve-change: no args prints usage on stderr
+  PASS  openwrt-dns-serve-change: unknown subcommand refused
+  PASS  openwrt-route-list: no args exits 2
+  PASS  openwrt-route-list: no args prints usage on stderr
+  PASS  openwrt-route-list: unknown subcommand refused
+  PASS  openwrt-route-change: no args exits 2
+  PASS  openwrt-route-change: no args prints usage on stderr
+  PASS  openwrt-route-change: unknown subcommand refused
+  PASS  openwrt-dns-forward-list: no args exits 2
+  PASS  openwrt-dns-forward-list: no args prints usage on stderr
+  PASS  openwrt-dns-forward-list: unknown subcommand refused
+  PASS  openwrt-dns-forward-change: no args exits 2
+  PASS  openwrt-dns-forward-change: no args prints usage on stderr
+  PASS  openwrt-dns-forward-change: unknown subcommand refused
 
 ## openwrt-firewall-reload (sh)
 
@@ -483,6 +635,63 @@ Generated: 2026-12-01T14:51:02Z
   PASS  openwrt-reboot: no args exits 2
   PASS  openwrt-reboot: no args prints usage on stderr
   PASS  openwrt-reboot: unknown subcommand refused
+  PASS  openwrt-vpn-change: no args exits 2
+  PASS  openwrt-vpn-change: no args prints usage on stderr
+  PASS  openwrt-vpn-change: unknown subcommand refused
+  PASS  openwrt-vpn-psk: no args exits 2
+  PASS  openwrt-vpn-psk: no args prints usage on stderr
+  PASS  openwrt-vpn-psk: unknown subcommand refused
+  PASS  openwrt-interface-config: no args exits 2
+  PASS  openwrt-interface-config: no args prints usage on stderr
+  PASS  openwrt-interface-config: unknown subcommand refused
+  PASS  openwrt-interface-change: no args exits 2
+  PASS  openwrt-interface-change: no args prints usage on stderr
+  PASS  openwrt-interface-change: unknown subcommand refused
+  PASS  openwrt-config-backup: no args exits 2
+  PASS  openwrt-config-backup: no args prints usage on stderr
+  PASS  openwrt-config-backup: unknown subcommand refused
+  PASS  openwrt-config-restore: no args exits 2
+  PASS  openwrt-config-restore: no args prints usage on stderr
+  PASS  openwrt-config-restore: unknown subcommand refused
+  PASS  openwrt-package-install: no args exits 2
+  PASS  openwrt-package-install: no args prints usage on stderr
+  PASS  openwrt-package-install: unknown subcommand refused
+  PASS  openwrt-egress-list: no args exits 2
+  PASS  openwrt-egress-list: no args prints usage on stderr
+  PASS  openwrt-egress-list: unknown subcommand refused
+  PASS  openwrt-egress-change: no args exits 2
+  PASS  openwrt-egress-change: no args prints usage on stderr
+  PASS  openwrt-egress-change: unknown subcommand refused
+  PASS  openwrt-traffic: no args exits 2
+  PASS  openwrt-traffic: no args prints usage on stderr
+  PASS  openwrt-traffic: unknown subcommand refused
+  PASS  openwrt-vrrp: no args exits 2
+  PASS  openwrt-vrrp: no args prints usage on stderr
+  PASS  openwrt-vrrp: unknown subcommand refused
+  PASS  openwrt-conntrack-flush: no args exits 2
+  PASS  openwrt-conntrack-flush: no args prints usage on stderr
+  PASS  openwrt-conntrack-flush: unknown subcommand refused
+  PASS  openwrt-dns-domain-change: no args exits 2
+  PASS  openwrt-dns-domain-change: no args prints usage on stderr
+  PASS  openwrt-dns-domain-change: unknown subcommand refused
+  PASS  openwrt-dns-address-change: no args exits 2
+  PASS  openwrt-dns-address-change: no args prints usage on stderr
+  PASS  openwrt-dns-address-change: unknown subcommand refused
+  PASS  openwrt-dns-serve-change: no args exits 2
+  PASS  openwrt-dns-serve-change: no args prints usage on stderr
+  PASS  openwrt-dns-serve-change: unknown subcommand refused
+  PASS  openwrt-route-list: no args exits 2
+  PASS  openwrt-route-list: no args prints usage on stderr
+  PASS  openwrt-route-list: unknown subcommand refused
+  PASS  openwrt-route-change: no args exits 2
+  PASS  openwrt-route-change: no args prints usage on stderr
+  PASS  openwrt-route-change: unknown subcommand refused
+  PASS  openwrt-dns-forward-list: no args exits 2
+  PASS  openwrt-dns-forward-list: no args prints usage on stderr
+  PASS  openwrt-dns-forward-list: unknown subcommand refused
+  PASS  openwrt-dns-forward-change: no args exits 2
+  PASS  openwrt-dns-forward-change: no args prints usage on stderr
+  PASS  openwrt-dns-forward-change: unknown subcommand refused
 
 ## openwrt-firewall-reload (busybox ash)
 
@@ -1576,7 +1785,7 @@ Generated: 2026-12-01T14:51:02Z
   PASS  rule add --target allow refused (exit 2)
   PASS  rule add --proto sctp refused (exit 2)
   PASS  rule add --port 0 refused (exit 2)
-  PASS  rule add --port 22-22 refused (exit 2)
+  PASS  rule add --port 23-22 refused (exit 2)
   PASS  rule add --src-ip 2001:db8::/129 refused (exit 2)
   PASS  rule add --src-ip 192.0.2.0/33 refused (exit 2)
   PASS  rule add --src-ip host.example refused (exit 2)
@@ -1596,6 +1805,42 @@ Generated: 2026-12-01T14:51:02Z
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4' refused (exit 2)
   PASS  rule 'remove --name r1 --src wan' refused (exit 2)
   PASS  rule 'remove' refused (exit 2)
+  PASS  port list '80,443,0,7443' refused (exit 2)
+  PASS    names '--port: 0 is not a port 1-65535'
+  PASS  port list '80,65536' refused (exit 2)
+  PASS    names '--port: 65536 is not a port 1-65535'
+  PASS  port list '80,http' refused (exit 2)
+  PASS    names '--port: http is not a port 1-65535'
+  PASS  port list '80,080' refused (exit 2)
+  PASS    names '--port: 080 is not a port 1-65535'
+  PASS  port list '80,8010-8000' refused (exit 2)
+  PASS    names '--port: 8010-8000 runs backwards'
+  PASS  port list '80,1-2-3' refused (exit 2)
+  PASS    names '--port: 1-2-3 is not a port or a range P1-P2'
+  PASS  port list '80,8000-x' refused (exit 2)
+  PASS    names '--port: 8000-x is not a range P1-P2'
+  PASS  port list '80,443,80' refused (exit 2)
+  PASS    names '--port names 80 twice'
+  PASS  port list '8000-8010,8000-8010' refused (exit 2)
+  PASS    names '--port names 8000-8010 twice'
+  PASS  port list '8000-8010,8005' refused (exit 2)
+  PASS    names '--port: 8005 overlaps 8000-8010'
+  PASS  port list '8005,8000-8010' refused (exit 2)
+  PASS    names '--port: 8000-8010 overlaps 8005'
+  PASS  port list '8000-8010,8010-8020' refused (exit 2)
+  PASS    names '--port: 8010-8020 overlaps 8000-8010'
+  PASS  port list '80,,443' refused (exit 2)
+  PASS    names '--port: an empty entry'
+  PASS  port list '80,443,' refused (exit 2)
+  PASS    names '--port: an empty entry'
+  PASS  port list ',80' refused (exit 2)
+  PASS    names '--port: an empty entry'
+  PASS  port list '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17' refused (exit 2)
+  PASS    names '--port: at most 16 ports or ranges'
+  PASS  a port list needs tcp, udp or tcpudp (exit 2)
+  PASS  the usage names the name rule
+  PASS  a name of 22 characters refused (exit 2)
+  PASS    the reason names the limit
   PASS  no ubus call for any usage error
 
 ## openwrt-firewall-rule-change: preview and refusals (sh)
@@ -1608,6 +1853,10 @@ Generated: 2026-12-01T14:51:02Z
   PASS  --family 6 without addresses
   PASS  IPv4 addresses: family ipv4, tcpudp, a range
   PASS    tcp udp
+  PASS    the range as given
+  PASS  a port list: one rule, one dest_port naming every port
+  PASS    exit 10
+  PASS  ports and ranges mixed, in the order given
   PASS  a source zone that does not exist: refused (exit 3)
   PASS  a source zone that does not exist: reason given
   PASS  a destination zone that does not exist: refused (exit 3)
@@ -1617,6 +1866,12 @@ Generated: 2026-12-01T14:51:02Z
   PASS  no change staged for any refusal
   PASS  the same rule again: NO CHANGE, exit 0
   PASS    nothing staged or applied
+  PASS  a port list rule again: NO CHANGE, exit 0
+  PASS    nothing staged or applied
+  PASS  the same name, the ports in another order: refused (exit 3)
+  PASS  the same name, the ports in another order: reason given
+  PASS  rule list prints the port list back as given
+  PASS    --json: the uci value
 
 ## openwrt-firewall-rule-change: apply, confirm, remove (sh)
 
@@ -1632,6 +1887,9 @@ Generated: 2026-12-01T14:51:02Z
   PASS  remove of a hand-made rule: refused (exit 3)
   PASS  remove of a hand-made rule: reason given
   PASS  remove of no such rule: exit 4
+  PASS  a port list applies as one rule, one window
+  PASS    one dest_port staged
+  PASS    one apply with rollback
 
 ## openwrt-firewall-rule-list (busybox ash)
 
@@ -1648,7 +1906,7 @@ Generated: 2026-12-01T14:51:02Z
   PASS  rule add --target allow refused (exit 2)
   PASS  rule add --proto sctp refused (exit 2)
   PASS  rule add --port 0 refused (exit 2)
-  PASS  rule add --port 22-22 refused (exit 2)
+  PASS  rule add --port 23-22 refused (exit 2)
   PASS  rule add --src-ip 2001:db8::/129 refused (exit 2)
   PASS  rule add --src-ip 192.0.2.0/33 refused (exit 2)
   PASS  rule add --src-ip host.example refused (exit 2)
@@ -1668,6 +1926,42 @@ Generated: 2026-12-01T14:51:02Z
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4' refused (exit 2)
   PASS  rule 'remove --name r1 --src wan' refused (exit 2)
   PASS  rule 'remove' refused (exit 2)
+  PASS  port list '80,443,0,7443' refused (exit 2)
+  PASS    names '--port: 0 is not a port 1-65535'
+  PASS  port list '80,65536' refused (exit 2)
+  PASS    names '--port: 65536 is not a port 1-65535'
+  PASS  port list '80,http' refused (exit 2)
+  PASS    names '--port: http is not a port 1-65535'
+  PASS  port list '80,080' refused (exit 2)
+  PASS    names '--port: 080 is not a port 1-65535'
+  PASS  port list '80,8010-8000' refused (exit 2)
+  PASS    names '--port: 8010-8000 runs backwards'
+  PASS  port list '80,1-2-3' refused (exit 2)
+  PASS    names '--port: 1-2-3 is not a port or a range P1-P2'
+  PASS  port list '80,8000-x' refused (exit 2)
+  PASS    names '--port: 8000-x is not a range P1-P2'
+  PASS  port list '80,443,80' refused (exit 2)
+  PASS    names '--port names 80 twice'
+  PASS  port list '8000-8010,8000-8010' refused (exit 2)
+  PASS    names '--port names 8000-8010 twice'
+  PASS  port list '8000-8010,8005' refused (exit 2)
+  PASS    names '--port: 8005 overlaps 8000-8010'
+  PASS  port list '8005,8000-8010' refused (exit 2)
+  PASS    names '--port: 8000-8010 overlaps 8005'
+  PASS  port list '8000-8010,8010-8020' refused (exit 2)
+  PASS    names '--port: 8010-8020 overlaps 8000-8010'
+  PASS  port list '80,,443' refused (exit 2)
+  PASS    names '--port: an empty entry'
+  PASS  port list '80,443,' refused (exit 2)
+  PASS    names '--port: an empty entry'
+  PASS  port list ',80' refused (exit 2)
+  PASS    names '--port: an empty entry'
+  PASS  port list '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17' refused (exit 2)
+  PASS    names '--port: at most 16 ports or ranges'
+  PASS  a port list needs tcp, udp or tcpudp (exit 2)
+  PASS  the usage names the name rule
+  PASS  a name of 22 characters refused (exit 2)
+  PASS    the reason names the limit
   PASS  no ubus call for any usage error
 
 ## openwrt-firewall-rule-change: preview and refusals (busybox ash)
@@ -1680,6 +1974,10 @@ Generated: 2026-12-01T14:51:02Z
   PASS  --family 6 without addresses
   PASS  IPv4 addresses: family ipv4, tcpudp, a range
   PASS    tcp udp
+  PASS    the range as given
+  PASS  a port list: one rule, one dest_port naming every port
+  PASS    exit 10
+  PASS  ports and ranges mixed, in the order given
   PASS  a source zone that does not exist: refused (exit 3)
   PASS  a source zone that does not exist: reason given
   PASS  a destination zone that does not exist: refused (exit 3)
@@ -1689,6 +1987,12 @@ Generated: 2026-12-01T14:51:02Z
   PASS  no change staged for any refusal
   PASS  the same rule again: NO CHANGE, exit 0
   PASS    nothing staged or applied
+  PASS  a port list rule again: NO CHANGE, exit 0
+  PASS    nothing staged or applied
+  PASS  the same name, the ports in another order: refused (exit 3)
+  PASS  the same name, the ports in another order: reason given
+  PASS  rule list prints the port list back as given
+  PASS    --json: the uci value
 
 ## openwrt-firewall-rule-change: apply, confirm, remove (busybox ash)
 
@@ -1704,6 +2008,9 @@ Generated: 2026-12-01T14:51:02Z
   PASS  remove of a hand-made rule: refused (exit 3)
   PASS  remove of a hand-made rule: reason given
   PASS  remove of no such rule: exit 4
+  PASS  a port list applies as one rule, one window
+  PASS    one dest_port staged
+  PASS    one apply with rollback
 
 ## openwrt-block-list (sh)
 
@@ -1820,7 +2127,7 @@ Generated: 2026-12-01T14:51:02Z
   PASS  an apply with rollback pending: refused (exit 3)
   PASS    saying why
   PASS  reboot: exit 0, the answer first
-  PASS    the run returned before the reboot (0 s)
+  PASS    the run returned before the reboot (1 s)
   PASS    no reboot yet
   PASS    logged
   PASS    the detached job rebooted once, after the delay
@@ -2107,6 +2414,10 @@ Generated: 2026-12-01T14:51:02Z
   PASS  wifi --json
   PASS  wifi: no iwinfo: absent with its package
   PASS  wifi: a router without Wi-Fi
+  PASS  wifi: no network.wireless object: no Wi-Fi, not failed
+  PASS    --json: netifd ok
+  PASS  wifi: network.wireless there but its status fails: netifd failed
+  PASS  wifi: no network object either: netifd failed
 
 ## openwrt-packages (sh)
 
@@ -2118,6 +2429,18 @@ Generated: 2026-12-01T14:51:02Z
   PASS  packages: lists_dir from /etc/opkg.conf
   PASS  packages: opkg failing exits 1
   PASS  packages: unknown subcommand refused
+
+## openwrt-packages on apk (sh)
+
+  PASS  apk installed: name and version, versions with and without a release
+  PASS  apk upgradable without an index: unknown, never none
+  PASS    read offline; list --upgradable not run; no update
+  PASS    --json: lists missing
+  PASS  apk upgradable with an index
+  PASS    never apk update
+  PASS    every apk call offline
+  PASS    --json
+  PASS  apk failing exits 1, its words passed on
 
 ## openwrt-status (busybox ash)
 
@@ -2392,6 +2715,10 @@ Generated: 2026-12-01T14:51:02Z
   PASS  wifi --json
   PASS  wifi: no iwinfo: absent with its package
   PASS  wifi: a router without Wi-Fi
+  PASS  wifi: no network.wireless object: no Wi-Fi, not failed
+  PASS    --json: netifd ok
+  PASS  wifi: network.wireless there but its status fails: netifd failed
+  PASS  wifi: no network object either: netifd failed
 
 ## openwrt-packages (busybox ash)
 
@@ -2403,6 +2730,634 @@ Generated: 2026-12-01T14:51:02Z
   PASS  packages: lists_dir from /etc/opkg.conf
   PASS  packages: opkg failing exits 1
   PASS  packages: unknown subcommand refused
+
+## openwrt-packages on apk (busybox ash)
+
+  PASS  apk installed: name and version, versions with and without a release
+  PASS  apk upgradable without an index: unknown, never none
+  PASS    read offline; list --upgradable not run; no update
+  PASS    --json: lists missing
+  PASS  apk upgradable with an index
+  PASS    never apk update
+  PASS    every apk call offline
+  PASS    --json
+  PASS  apk failing exits 1, its words passed on
+
+## openwrt-vpn-change: arguments (sh)
+
+  PASS  up without --interface: usage
+  PASS  peer-add without --allowed-ips: usage
+  PASS  a public key that is not one: usage
+  PASS  a key without its = : usage
+  PASS  a CIDR out of range: usage
+  PASS  no --psk argument exists: usage
+  PASS  an endpoint without a port: usage
+  PASS  up takes no peer: usage
+  PASS  an interface that is no token: usage
+
+## openwrt-vpn-change: preview, refusals, not found (sh)
+
+  PASS  preview exits 10
+  PASS  preview heading says rollback and why
+  PASS    the peer section
+  PASS    the key in the standard alphabet
+  PASS    both allowed IPs
+  PASS    an IPv6 endpoint split at its last colon
+  PASS    the port
+  PASS    route
+  PASS  preview stages nothing
+  PASS  no such interface: 4
+  PASS  not WireGuard: refused (exit 3)
+  PASS  not WireGuard: reason given
+  PASS  a key another peer has: refused (exit 3)
+  PASS  a key another peer has: reason given
+  PASS  remove of no such peer: 4
+  PASS  up of an interface not disabled: 0
+  PASS    NO CHANGE
+
+## openwrt-vpn-change: apply with and without rollback (sh)
+
+  PASS  down without context: applied with rollback
+  PASS    call order
+  PASS    state: kind, name, check
+  PASS  confirm keeps it
+  PASS  the dispatcher on mgmt: applied at once
+  PASS    without rollback
+  PASS    nothing pending
+  PASS  the dispatcher through wg0: rollback
+  PASS  the same peer again: 0
+  PASS    NO CHANGE
+  PASS    its pre-shared key not shown
+  PASS  the peer name with other values: refused (exit 3)
+  PASS  the peer name with other values: reason given
+  PASS  a peer added at once: the interface set up again
+  PASS    by ifup
+  PASS  psk-clear preview
+  PASS  peer-remove preview deletes the section
+  PASS  remove of a peer made by hand: refused (exit 3)
+  PASS  remove of a peer made by hand: reason given
+
+## openwrt-vpn-psk (sh)
+
+  PASS  no key on stdin: usage
+  PASS    says where the key comes from
+  PASS  not a key: usage
+  PASS    the input not echoed
+  PASS  preview exits 10
+  PASS    the key left out
+  PASS    the key not shown
+  PASS  set exits 0
+  PASS    applied with rollback (no context)
+  PASS    the key not in the output
+  PASS    the key on no command line
+  PASS    staged by ucode from stdin, standard alphabet
+  PASS    with rpcd's uci set in the run's own session
+  PASS    call order (the key staged between grant and apply)
+  PASS    no uci -t (rpcd 2026.10.04 reads no change folder written by another)
+  PASS    no change folder made under /var/run/rpcd
+  PASS    the interface set up again for its peers
+  PASS    by ifup
+  PASS  staging the key fails: exit 1
+  PASS    the reason, the key not named
+  PASS    the key not in the output
+  PASS    the session destroyed, nothing applied
+  PASS    nothing pending
+  PASS    no change folder left under /var/run/rpcd
+  PASS  the dispatcher on mgmt: applied at once
+  PASS    without rollback
+  PASS    the key staged by ucode first
+  PASS    the key staged once
+  PASS  no ucode: exit 1
+  PASS    names the packages
+  PASS    the session destroyed, nothing applied
+  PASS  the same key again: NO CHANGE
+  PASS  no such peer: 4
+  PASS  not WireGuard: 3
+
+## openwrt-vpn-change: arguments (busybox ash)
+
+  PASS  up without --interface: usage
+  PASS  peer-add without --allowed-ips: usage
+  PASS  a public key that is not one: usage
+  PASS  a key without its = : usage
+  PASS  a CIDR out of range: usage
+  PASS  no --psk argument exists: usage
+  PASS  an endpoint without a port: usage
+  PASS  up takes no peer: usage
+  PASS  an interface that is no token: usage
+
+## openwrt-vpn-change: preview, refusals, not found (busybox ash)
+
+  PASS  preview exits 10
+  PASS  preview heading says rollback and why
+  PASS    the peer section
+  PASS    the key in the standard alphabet
+  PASS    both allowed IPs
+  PASS    an IPv6 endpoint split at its last colon
+  PASS    the port
+  PASS    route
+  PASS  preview stages nothing
+  PASS  no such interface: 4
+  PASS  not WireGuard: refused (exit 3)
+  PASS  not WireGuard: reason given
+  PASS  a key another peer has: refused (exit 3)
+  PASS  a key another peer has: reason given
+  PASS  remove of no such peer: 4
+  PASS  up of an interface not disabled: 0
+  PASS    NO CHANGE
+
+## openwrt-vpn-change: apply with and without rollback (busybox ash)
+
+  PASS  down without context: applied with rollback
+  PASS    call order
+  PASS    state: kind, name, check
+  PASS  confirm keeps it
+  PASS  the dispatcher on mgmt: applied at once
+  PASS    without rollback
+  PASS    nothing pending
+  PASS  the dispatcher through wg0: rollback
+  PASS  the same peer again: 0
+  PASS    NO CHANGE
+  PASS    its pre-shared key not shown
+  PASS  the peer name with other values: refused (exit 3)
+  PASS  the peer name with other values: reason given
+  PASS  a peer added at once: the interface set up again
+  PASS    by ifup
+  PASS  psk-clear preview
+  PASS  peer-remove preview deletes the section
+  PASS  remove of a peer made by hand: refused (exit 3)
+  PASS  remove of a peer made by hand: reason given
+
+## openwrt-vpn-psk (busybox ash)
+
+  PASS  no key on stdin: usage
+  PASS    says where the key comes from
+  PASS  not a key: usage
+  PASS    the input not echoed
+  PASS  preview exits 10
+  PASS    the key left out
+  PASS    the key not shown
+  PASS  set exits 0
+  PASS    applied with rollback (no context)
+  PASS    the key not in the output
+  PASS    the key on no command line
+  PASS    staged by ucode from stdin, standard alphabet
+  PASS    with rpcd's uci set in the run's own session
+  PASS    call order (the key staged between grant and apply)
+  PASS    no uci -t (rpcd 2026.10.04 reads no change folder written by another)
+  PASS    no change folder made under /var/run/rpcd
+  PASS    the interface set up again for its peers
+  PASS    by ifup
+  PASS  staging the key fails: exit 1
+  PASS    the reason, the key not named
+  PASS    the key not in the output
+  PASS    the session destroyed, nothing applied
+  PASS    nothing pending
+  PASS    no change folder left under /var/run/rpcd
+  PASS  the dispatcher on mgmt: applied at once
+  PASS    without rollback
+  PASS    the key staged by ucode first
+  PASS    the key staged once
+  PASS  no ucode: exit 1
+  PASS    names the packages
+  PASS    the session destroyed, nothing applied
+  PASS  the same key again: NO CHANGE
+  PASS  no such peer: 4
+  PASS  not WireGuard: 3
+
+## openwrt-interface-config (sh)
+
+  PASS  show exits 0
+  PASS    proto and device
+  PASS    live MTU
+  PASS    live MAC
+  PASS    dispatcher unknown without context
+  PASS  json: the dispatcher arrives on mgmt
+  PASS    valid JSON
+  PASS  no such interface: 4
+
+## openwrt-interface-change (sh)
+
+  PASS  MTU below 68: usage
+  PASS  static without prefix: usage
+  PASS  dhcp with gateway: usage
+  PASS  mac and reset: usage
+  PASS  no context and no --window: refused
+  PASS    the rule stated
+  PASS  the dispatcher's interface without --window: refused
+  PASS    naming it
+  PASS  another interface: applied with rollback
+  PASS    the MTU
+  PASS    state check
+  PASS  too late but in place: KEPT
+  PASS  the dispatcher's interface with --window: applied
+  PASS    with that window
+  PASS  address of a PPPoE interface: refused (exit 3)
+  PASS  address of a PPPoE interface: reason given
+  PASS  an overlapping static address: refused (exit 3)
+  PASS  an overlapping static address: reason given
+  PASS  a gateway outside the subnet: refused (exit 3)
+  PASS  a gateway outside the subnet: reason given
+  PASS  static preview
+  PASS  dhcp preview
+  PASS  the same address: NO CHANGE
+  PASS  a multicast MAC: refused (exit 3)
+  PASS  a multicast MAC: reason given
+  PASS  mac on a device without a section: one of ours
+  PASS  mac on the bridge's own device section, by its real name
+  PASS  a config without anonymous sections: the plan stays whole
+  PASS  reset with nothing set: NO CHANGE
+  PASS  the same MAC again: NO CHANGE
+  PASS  reset deletes our section
+
+## openwrt-interface-config (busybox ash)
+
+  PASS  show exits 0
+  PASS    proto and device
+  PASS    live MTU
+  PASS    live MAC
+  PASS    dispatcher unknown without context
+  PASS  json: the dispatcher arrives on mgmt
+  PASS    valid JSON
+  PASS  no such interface: 4
+
+## openwrt-interface-change (busybox ash)
+
+  PASS  MTU below 68: usage
+  PASS  static without prefix: usage
+  PASS  dhcp with gateway: usage
+  PASS  mac and reset: usage
+  PASS  no context and no --window: refused
+  PASS    the rule stated
+  PASS  the dispatcher's interface without --window: refused
+  PASS    naming it
+  PASS  another interface: applied with rollback
+  PASS    the MTU
+  PASS    state check
+  PASS  too late but in place: KEPT
+  PASS  the dispatcher's interface with --window: applied
+  PASS    with that window
+  PASS  address of a PPPoE interface: refused (exit 3)
+  PASS  address of a PPPoE interface: reason given
+  PASS  an overlapping static address: refused (exit 3)
+  PASS  an overlapping static address: reason given
+  PASS  a gateway outside the subnet: refused (exit 3)
+  PASS  a gateway outside the subnet: reason given
+  PASS  static preview
+  PASS  dhcp preview
+  PASS  the same address: NO CHANGE
+  PASS  a multicast MAC: refused (exit 3)
+  PASS  a multicast MAC: reason given
+  PASS  mac on a device without a section: one of ours
+  PASS  mac on the bridge's own device section, by its real name
+  PASS  a config without anonymous sections: the plan stays whole
+  PASS  reset with nothing set: NO CHANGE
+  PASS  the same MAC again: NO CHANGE
+  PASS  reset deletes our section
+
+## openwrt-config-backup (sh)
+
+  PASS  backup exits 0
+  PASS  first line
+  PASS    target
+  PASS    board
+  PASS    the agent's own named as left out
+  PASS    three files
+  PASS    the archive matches its sha256
+  PASS    the base64 decodes to the archive's size
+  PASS    the archive holds the config, not the agent's
+  PASS    76 characters a line
+  PASS    no agent secret in it
+  PASS  json: the same archive
+  PASS  json: left_out
+
+## openwrt-config-restore (sh)
+
+  PASS  no backup on stdin: usage
+  PASS  not a backup: refused
+  PASS  identical to the router: NO CHANGE
+  PASS  preview
+  PASS    nothing written
+  PASS  another board: refused
+  PASS    naming both
+  PASS  another target: refused
+  PASS  a wrong sha256: refused
+  PASS  apply exits 0
+  PASS    heading
+  PASS    the network file is the backup's
+  PASS    the missing file is back
+  PASS    the services reloaded
+  PASS    the agent's own never touched
+  PASS  status: pending
+  PASS  another change while it is pending: refused
+  PASS    naming the restore
+  PASS  confirm of another name: refused
+  PASS  rollback config
+  PASS    the network file as it was
+  PASS    the added file deleted
+  PASS    timer and state gone
+  PASS  the JSON form applies too
+  PASS  confirm config
+  PASS    the backup's file stays
+  PASS    the copies dropped
+  PASS  an archive with the agent's own: only the rest
+  PASS  an archive with ..: refused
+
+## openwrt-config-backup (busybox ash)
+
+  PASS  backup exits 0
+  PASS  first line
+  PASS    target
+  PASS    board
+  PASS    the agent's own named as left out
+  PASS    three files
+  PASS    the archive matches its sha256
+  PASS    the base64 decodes to the archive's size
+  PASS    the archive holds the config, not the agent's
+  PASS    76 characters a line
+  PASS    no agent secret in it
+  PASS  json: the same archive
+  PASS  json: left_out
+
+## openwrt-config-restore (busybox ash)
+
+  PASS  no backup on stdin: usage
+  PASS  not a backup: refused
+  PASS  identical to the router: NO CHANGE
+  PASS  preview
+  PASS    nothing written
+  PASS  another board: refused
+  PASS    naming both
+  PASS  another target: refused
+  PASS  a wrong sha256: refused
+  PASS  apply exits 0
+  PASS    heading
+  PASS    the network file is the backup's
+  PASS    the missing file is back
+  PASS    the services reloaded
+  PASS    the agent's own never touched
+  PASS  status: pending
+  PASS  another change while it is pending: refused
+  PASS    naming the restore
+  PASS  confirm of another name: refused
+  PASS  rollback config
+  PASS    the network file as it was
+  PASS    the added file deleted
+  PASS    timer and state gone
+  PASS  the JSON form applies too
+  PASS  confirm config
+  PASS    the backup's file stays
+  PASS    the copies dropped
+  PASS  an archive with the agent's own: only the rest
+  PASS  an archive with ..: refused
+
+## openwrt-package-install (sh)
+
+  PASS  a path: usage
+  PASS  not an .ipk name: usage
+  PASS  no such file: 4
+  PASS  the same version installed: NO CHANGE
+  PASS  another architecture: refused (exit 3)
+  PASS  another architecture: reason given
+  PASS  a dependency nowhere (local): refused (exit 3)
+  PASS  a dependency nowhere (local): reason given
+  PASS  with feeds: preview names what comes from the feeds
+  PASS  preview: the package and the dependency beside it, nothing else
+  PASS    opkg install not run
+  PASS  install exits 0
+  PASS    heading
+  PASS    one opkg install of both files
+  PASS  opkg fails: 1
+  PASS    its words passed on
+
+## openwrt-package-install (busybox ash)
+
+  PASS  a path: usage
+  PASS  not an .ipk name: usage
+  PASS  no such file: 4
+  PASS  the same version installed: NO CHANGE
+  PASS  another architecture: refused (exit 3)
+  PASS  another architecture: reason given
+  PASS  a dependency nowhere (local): refused (exit 3)
+  PASS  a dependency nowhere (local): reason given
+  PASS  with feeds: preview names what comes from the feeds
+  PASS  preview: the package and the dependency beside it, nothing else
+  PASS    opkg install not run
+  PASS  install exits 0
+  PASS    heading
+  PASS    one opkg install of both files
+  PASS  opkg fails: 1
+  PASS    its words passed on
+
+## openwrt-package-install on apk (sh)
+
+  PASS  an .ipk on apk: usage, names .apk
+  PASS  a path: usage
+  PASS  no such file: 4
+  PASS  the same version installed: NO CHANGE
+  PASS  another architecture: refused (exit 3)
+  PASS  another architecture: reason given
+  PASS  a file apk cannot read: refused (exit 3)
+  PASS  a file apk cannot read: reason given
+  PASS  a dependency nowhere (local): refused (exit 3)
+  PASS  a dependency nowhere (local): reason given
+  PASS  with feeds: preview names what comes from the feeds (no version constraint)
+  PASS  preview: the package and the dependency beside it; provides (libpthread, so:) met
+  PASS    apk add not run
+  PASS  a dependency met by what a file beside it provides
+  PASS  install exits 0
+  PASS    heading, the files, apk's lines
+  PASS    one apk add of both files, offline
+  PASS  --deps feeds: apk add with the network
+  PASS  --deps local: apk's cache warnings per feed left out
+  PASS  --deps feeds: every apk line kept
+  PASS  apk fails: 1
+  PASS    its words passed on
+  PASS    named as apk add
+  PASS    --deps local: the cache warnings left out there too, the other kept
+  PASS  no /etc/apk/arch: apk --print-arch
+  PASS  neither opkg nor apk: failed (1)
+
+## openwrt-package-install on apk (busybox ash)
+
+  PASS  an .ipk on apk: usage, names .apk
+  PASS  a path: usage
+  PASS  no such file: 4
+  PASS  the same version installed: NO CHANGE
+  PASS  another architecture: refused (exit 3)
+  PASS  another architecture: reason given
+  PASS  a file apk cannot read: refused (exit 3)
+  PASS  a file apk cannot read: reason given
+  PASS  a dependency nowhere (local): refused (exit 3)
+  PASS  a dependency nowhere (local): reason given
+  PASS  with feeds: preview names what comes from the feeds (no version constraint)
+  PASS  preview: the package and the dependency beside it; provides (libpthread, so:) met
+  PASS    apk add not run
+  PASS  a dependency met by what a file beside it provides
+  PASS  install exits 0
+  PASS    heading, the files, apk's lines
+  PASS    one apk add of both files, offline
+  PASS  --deps feeds: apk add with the network
+  PASS  --deps local: apk's cache warnings per feed left out
+  PASS  --deps feeds: every apk line kept
+  PASS  apk fails: 1
+  PASS    its words passed on
+  PASS    named as apk add
+  PASS    --deps local: the cache warnings left out there too, the other kept
+  PASS  no /etc/apk/arch: apk --print-arch
+  PASS  neither opkg nor apk: failed (1)
+
+## openwrt-egress-change and -list (sh)
+
+  PASS  add-timed without --minutes: usage
+  PASS  0 minutes: usage
+  PASS  a port without tcp/udp: usage
+  PASS  no such zone: refused (exit 3)
+  PASS  no such zone: reason given
+  PASS  the same zone both sides: refused (exit 3)
+  PASS  the same zone both sides: reason given
+  PASS  preview exits 10
+  PASS    heading names the end
+  PASS    the rule
+  PASS    IPv6 family
+  PASS    stop_date in fw4's form
+  PASS    marked ours
+  PASS  add-timed exits 0
+  PASS    heading
+  PASS    without rollback
+  PASS    the firewall reloaded
+  PASS  list: the live entry
+  PASS  list: the expired one
+  PASS  list: lan forwards anyway
+  PASS  list: result line
+  PASS  json: two entries, one expired
+  PASS  the same values again: RENEWED
+  PASS    the expired entry deleted with it
+  PASS  other values for the name: refused (exit 3)
+  PASS  other values for the name: reason given
+  PASS  remove preview
+  PASS  remove of no such entry: 4
+  PASS  remove of a rule made by hand: refused (exit 3)
+  PASS  remove of a rule made by hand: reason given
+
+## openwrt-egress-change and -list (busybox ash)
+
+  PASS  add-timed without --minutes: usage
+  PASS  0 minutes: usage
+  PASS  a port without tcp/udp: usage
+  PASS  no such zone: refused (exit 3)
+  PASS  no such zone: reason given
+  PASS  the same zone both sides: refused (exit 3)
+  PASS  the same zone both sides: reason given
+  PASS  preview exits 10
+  PASS    heading names the end
+  PASS    the rule
+  PASS    IPv6 family
+  PASS    stop_date in fw4's form
+  PASS    marked ours
+  PASS  add-timed exits 0
+  PASS    heading
+  PASS    without rollback
+  PASS    the firewall reloaded
+  PASS  list: the live entry
+  PASS  list: the expired one
+  PASS  list: lan forwards anyway
+  PASS  list: result line
+  PASS  json: two entries, one expired
+  PASS  the same values again: RENEWED
+  PASS    the expired entry deleted with it
+  PASS  other values for the name: refused (exit 3)
+  PASS  other values for the name: reason given
+  PASS  remove preview
+  PASS  remove of no such entry: 4
+  PASS  remove of a rule made by hand: refused (exit 3)
+  PASS  remove of a rule made by hand: reason given
+
+## openwrt-traffic (sh)
+
+  PASS  clients exits 0
+  PASS  busiest first
+  PASS    a client without an address
+  PASS    result line
+  PASS    nlbw grouped by mac and ip
+  PASS    the period passed on
+  PASS  json: one listed of three, the busiest
+  PASS  periods newest first
+  PASS  a period not a date: usage
+  PASS  periods takes no limit: usage
+  PASS  nlbwmon not running: 1
+  PASS    nlbw's words
+  PASS  without nlbwmon: absent, exit 0
+
+## openwrt-vrrp (sh)
+
+  PASS  no keepalived: absent
+  PASS  holds both: master
+  PASS    the address held
+  PASS    result line
+  PASS  holds none, running: backup
+  PASS    not held
+  PASS    valid JSON
+  PASS  not running: stopped
+
+## openwrt-conntrack-flush (sh)
+
+  PASS  preview counts
+  PASS  preview of an IPv6 address in short form
+  PASS  the router's own address: refused (exit 3)
+  PASS  the router's own address: reason given
+  PASS  the dispatcher's address: refused (exit 3)
+  PASS  the dispatcher's address: reason given
+  PASS  an unknown flag: usage
+  PASS  not an address: usage
+  PASS  flush counts every side (nothing matched is no error)
+  PASS    four deletes, each side
+  PASS  conntrack refused by the kernel: 1
+  PASS    says why
+  PASS  without conntrack: the package named
+
+## openwrt-traffic (busybox ash)
+
+  PASS  clients exits 0
+  PASS  busiest first
+  PASS    a client without an address
+  PASS    result line
+  PASS    nlbw grouped by mac and ip
+  PASS    the period passed on
+  PASS  json: one listed of three, the busiest
+  PASS  periods newest first
+  PASS  a period not a date: usage
+  PASS  periods takes no limit: usage
+  PASS  nlbwmon not running: 1
+  PASS    nlbw's words
+  PASS  without nlbwmon: absent, exit 0
+
+## openwrt-vrrp (busybox ash)
+
+  PASS  no keepalived: absent
+  PASS  holds both: master
+  PASS    the address held
+  PASS    result line
+  PASS  holds none, running: backup
+  PASS    not held
+  PASS    valid JSON
+  PASS  not running: stopped
+
+## openwrt-conntrack-flush (busybox ash)
+
+  PASS  preview counts
+  PASS  preview of an IPv6 address in short form
+  PASS  the router's own address: refused (exit 3)
+  PASS  the router's own address: reason given
+  PASS  the dispatcher's address: refused (exit 3)
+  PASS  the dispatcher's address: reason given
+  PASS  an unknown flag: usage
+  PASS  not an address: usage
+  PASS  flush counts every side (nothing matched is no error)
+  PASS    four deletes, each side
+  PASS  conntrack refused by the kernel: 1
+  PASS    says why
+  PASS  without conntrack: the package named
 
 ## Schema sidecars
 
@@ -2439,6 +3394,25 @@ Generated: 2026-12-01T14:51:02Z
   PASS  openwrt-block-list schema: argv covers exactly the properties
   PASS  openwrt-block-change schema: argv covers exactly the properties
   PASS  openwrt-reboot schema: argv covers exactly the properties
+  PASS  openwrt-vpn-change schema: argv covers exactly the properties
+  PASS  openwrt-vpn-psk schema: argv covers exactly the properties
+  PASS  openwrt-interface-config schema: argv covers exactly the properties
+  PASS  openwrt-interface-change schema: argv covers exactly the properties
+  PASS  openwrt-config-backup schema: argv covers exactly the properties
+  PASS  openwrt-config-restore schema: argv covers exactly the properties
+  PASS  openwrt-package-install schema: argv covers exactly the properties
+  PASS  openwrt-egress-list schema: argv covers exactly the properties
+  PASS  openwrt-egress-change schema: argv covers exactly the properties
+  PASS  openwrt-traffic schema: argv covers exactly the properties
+  PASS  openwrt-vrrp schema: argv covers exactly the properties
+  PASS  openwrt-conntrack-flush schema: argv covers exactly the properties
+  PASS  openwrt-dns-domain-change schema: argv covers exactly the properties
+  PASS  openwrt-dns-address-change schema: argv covers exactly the properties
+  PASS  openwrt-dns-serve-change schema: argv covers exactly the properties
+  PASS  openwrt-route-list schema: argv covers exactly the properties
+  PASS  openwrt-route-change schema: argv covers exactly the properties
+  PASS  openwrt-dns-forward-list schema: argv covers exactly the properties
+  PASS  openwrt-dns-forward-change schema: argv covers exactly the properties
   PASS  openwrt-firewall-reload schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {"text": true} runs (exit 0)
@@ -2477,6 +3451,22 @@ Generated: 2026-12-01T14:51:02Z
   PASS  openwrt-block-list schema argv for {} runs (exit 0)
   PASS  openwrt-block-change schema argv for {"action": "block", "mac": "aa:bb:cc:00:00:05", "zone": "wan", "preview": true} runs (exit 10)
   PASS  openwrt-block-change schema argv for {"action": "lift", "address": "192.0.2.10"} runs (exit 4)
+  PASS  openwrt-vpn-change schema argv for {"action": "peer-remove", "interface": "nope", "name": "lap"} runs (exit 4)
+  PASS  openwrt-vpn-change schema argv for {"action": "peer-add", "interface": "nope", "name": "lap", "public_key": "xTIBA5rboUvnH4ht_djb6e697QjLERt1NAB4mZqp8Dg=", "allowed_ips": "10.99.0.2/32,fd00::2/128", "endpoint": "vpn.example.com:51820", "keepalive": 25, "route": true, "window": 30, "preview": true} runs (exit 4)
+  PASS  openwrt-vpn-psk schema argv for {"action": "set", "interface": "wg0", "name": "lap", "window": 30, "preview": true} runs (exit 2)
+  PASS  openwrt-interface-config schema argv for {"interface": "nope", "json": true} runs (exit 4)
+  PASS  openwrt-interface-change schema argv for {"action": "mtu", "interface": "nope", "mtu": 1450, "window": 30, "preview": true} runs (exit 4)
+  PASS  openwrt-interface-change schema argv for {"action": "address", "interface": "nope", "static": "192.0.2.10/24", "gateway": "192.0.2.1", "window": 30} runs (exit 4)
+  PASS  openwrt-interface-change schema argv for {"action": "mac", "interface": "nope", "reset": true, "window": 30} runs (exit 4)
+  PASS  openwrt-config-restore schema argv for {"window": 30, "preview": true} runs (exit 2)
+  PASS  openwrt-package-install schema argv for {"file": "nope_1.0_all.ipk", "deps": "feeds", "preview": true} runs (exit 4)
+  PASS  openwrt-egress-list schema argv for {"json": true} runs (exit 0)
+  PASS  openwrt-egress-change schema argv for {"action": "remove", "name": "nope", "preview": true} runs (exit 4)
+  PASS  openwrt-egress-change schema argv for {"action": "add-timed", "name": "upd", "zone": "nope", "host": "203.0.113.7", "minutes": 30, "to_zone": "wan", "proto": "tcp", "port": "443", "preview": true} runs (exit 3)
+  PASS  openwrt-traffic schema argv for {"action": "clients", "period": "2026-11-01", "limit": 5, "json": true} runs (exit 0)
+  PASS  openwrt-traffic schema argv for {"action": "periods"} runs (exit 0)
+  PASS  openwrt-vrrp schema argv for {"json": true} runs (exit 0)
+  PASS  openwrt-conntrack-flush schema argv for {"address": "192.0.2.20"} runs (exit 1)
   PASS  openwrt-reboot schema argv for {"delay": 10, "preview": true} runs (exit 10)
   PASS  port-forward schema window bounds = script bounds
   PASS  openwrt-status schema argv for {} runs (exit 0)
@@ -2530,6 +3520,13 @@ Generated: 2026-12-01T14:51:02Z
   PASS  openwrt-port-forward-list schema: json is the first property
   PASS  openwrt-firewall-rule-list schema: json is the first property
   PASS  openwrt-block-list schema: json is the first property
+  PASS  openwrt-interface-config schema: json is the first property
+  PASS  openwrt-config-backup schema: json is the first property
+  PASS  openwrt-egress-list schema: json is the first property
+  PASS  openwrt-traffic schema: json is the first property
+  PASS  openwrt-vrrp schema: json is the first property
+  PASS  openwrt-route-list schema: json is the first property
+  PASS  openwrt-dns-forward-list schema: json is the first property
   PASS  add schema window bounds = script bounds
   PASS  confirm schema actions = script actions
   PASS  log schema lines bounds = script bounds
@@ -2612,9 +3609,48 @@ Generated: 2026-12-01T14:51:02Z
   PASS    its sidecar beside it, 644
   PASS  installed openwrt-reboot.sh
   PASS    its sidecar beside it, 644
+  PASS  installed openwrt-vpn-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-vpn-psk.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-interface-config.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-interface-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-config-backup.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-config-restore.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-package-install.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-egress-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-egress-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-traffic.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-vrrp.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-conntrack-flush.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-domain-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-address-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-serve-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-route-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-route-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-forward-list.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-forward-change.sh
+  PASS    its sidecar beside it, 644
   PASS  no scripts.conf entry for a sidecar
   PASS  a sidecar install reported
   PASS  an entry per script appended, each once
+  PASS  the psk script takes confidential input
   PASS  the scripts install.sh installs are the ones tested
   PASS  openwrt-read.lib installed beside the scripts, not executable
   PASS  openwrt-network.lib installed beside the scripts, not executable
@@ -2654,5 +3690,815 @@ Generated: 2026-12-01T14:51:02Z
   PASS  no scripts.conf explained
   PASS  non-root without --dry-run refused
 
-Results: 2371 passed, 0 failed, 0 skipped
+## openwrt-dns-domain-change (sh)
+
+  PASS  domain-change '' refused (exit 2)
+  PASS  domain-change 'set' refused (exit 2)
+  PASS  domain-change 'clear --domain aidev.lab.hps' refused (exit 2)
+  PASS  domain-change 'set --domain Aidev.lab.hps' refused (exit 2)
+  PASS  domain-change 'set --domain .lab' refused (exit 2)
+  PASS  domain-change 'set --domain lab..hps' refused (exit 2)
+  PASS  domain-change 'set --domain -lab.hps' refused (exit 2)
+  PASS  domain-change 'set --domain lab_hps' refused (exit 2)
+  PASS  domain-change 'set --domain aidev.lab.hps --window 5' refused (exit 2)
+  PASS  domain-change 'set --domain aidev.lab.hps --window 601' refused (exit 2)
+  PASS  domain-change 'set --domain aidev.lab.hps --bogus' refused (exit 2)
+  PASS  domain-change 'set --domain' refused (exit 2)
+  PASS  domain-change 'show' refused (exit 2)
+  PASS  domain-change 'clear extra' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  set --preview exits 10
+  PASS  set preview: the uci changes
+  PASS    no ubus call, nothing staged
+  PASS  set exits 0
+  PASS  set heading
+  PASS  the applied changes are the preview's
+  PASS    then what was set
+  PASS  applied with rollback and the window
+  PASS  call order: pending probe, session, grant, stage, apply, destroy
+  PASS  three changes staged
+  PASS  the state file names the check
+  PASS    and the confirm token
+  PASS  confirm dns_domain
+  PASS  the same again: NO CHANGE, exit 0
+  PASS  another domain of ours: preview changes the three options
+  PASS  clear preview: the three options go
+  PASS  clear exits 0
+  PASS    heading
+  PASS    the check: domain unset
+  PASS  set then clear: the configs are as they were (exactly)
+  PASS  status after clear, rpcd's window not over: pending
+  PASS  window over, the configs show the clear: in place
+  PASS  window over, the configs show the set again (a rollback put it back): rolled back
+  PASS  set over a stock domain: refused (exit 3)
+  PASS  set over a stock domain: reason given
+  PASS  clear of a stock domain: refused (exit 3)
+  PASS  clear of a stock domain: reason given
+  PASS  set of the very values the router has: NO CHANGE
+  PASS  set when only domain is set (not ours): refused (exit 3)
+  PASS  set when only domain is set (not ours): reason given
+  PASS  clear with no domain: not found, exit 4
+  PASS    said
+  PASS  set after the domain was changed by hand: refused (exit 3)
+  PASS  set after the domain was changed by hand: reason given
+  PASS  clear after the domain was changed by hand: refused (exit 3)
+  PASS  clear after the domain was changed by hand: reason given
+  PASS  set while an apply with rollback is pending: refused (exit 3)
+  PASS  set while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  clear while a serve instance answers the domain: refused (exit 3)
+  PASS  clear while a serve instance answers the domain: reason given
+  PASS  set another domain: the serve instance follows
+
+## openwrt-dns-domain-change (busybox ash)
+
+  PASS  domain-change '' refused (exit 2)
+  PASS  domain-change 'set' refused (exit 2)
+  PASS  domain-change 'clear --domain aidev.lab.hps' refused (exit 2)
+  PASS  domain-change 'set --domain Aidev.lab.hps' refused (exit 2)
+  PASS  domain-change 'set --domain .lab' refused (exit 2)
+  PASS  domain-change 'set --domain lab..hps' refused (exit 2)
+  PASS  domain-change 'set --domain -lab.hps' refused (exit 2)
+  PASS  domain-change 'set --domain lab_hps' refused (exit 2)
+  PASS  domain-change 'set --domain aidev.lab.hps --window 5' refused (exit 2)
+  PASS  domain-change 'set --domain aidev.lab.hps --window 601' refused (exit 2)
+  PASS  domain-change 'set --domain aidev.lab.hps --bogus' refused (exit 2)
+  PASS  domain-change 'set --domain' refused (exit 2)
+  PASS  domain-change 'show' refused (exit 2)
+  PASS  domain-change 'clear extra' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  set --preview exits 10
+  PASS  set preview: the uci changes
+  PASS    no ubus call, nothing staged
+  PASS  set exits 0
+  PASS  set heading
+  PASS  the applied changes are the preview's
+  PASS    then what was set
+  PASS  applied with rollback and the window
+  PASS  call order: pending probe, session, grant, stage, apply, destroy
+  PASS  three changes staged
+  PASS  the state file names the check
+  PASS    and the confirm token
+  PASS  confirm dns_domain
+  PASS  the same again: NO CHANGE, exit 0
+  PASS  another domain of ours: preview changes the three options
+  PASS  clear preview: the three options go
+  PASS  clear exits 0
+  PASS    heading
+  PASS    the check: domain unset
+  PASS  set then clear: the configs are as they were (exactly)
+  PASS  status after clear, rpcd's window not over: pending
+  PASS  window over, the configs show the clear: in place
+  PASS  window over, the configs show the set again (a rollback put it back): rolled back
+  PASS  set over a stock domain: refused (exit 3)
+  PASS  set over a stock domain: reason given
+  PASS  clear of a stock domain: refused (exit 3)
+  PASS  clear of a stock domain: reason given
+  PASS  set of the very values the router has: NO CHANGE
+  PASS  set when only domain is set (not ours): refused (exit 3)
+  PASS  set when only domain is set (not ours): reason given
+  PASS  clear with no domain: not found, exit 4
+  PASS    said
+  PASS  set after the domain was changed by hand: refused (exit 3)
+  PASS  set after the domain was changed by hand: reason given
+  PASS  clear after the domain was changed by hand: refused (exit 3)
+  PASS  clear after the domain was changed by hand: reason given
+  PASS  set while an apply with rollback is pending: refused (exit 3)
+  PASS  set while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  clear while a serve instance answers the domain: refused (exit 3)
+  PASS  clear while a serve instance answers the domain: reason given
+  PASS  set another domain: the serve instance follows
+
+## openwrt-dns-address-change (sh)
+
+  PASS  address-change '' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps' refused (exit 2)
+  PASS  address-change 'add --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name Lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab..hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.256' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 2001:db8::1' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50/24' refused (exit 2)
+  PASS  address-change 'remove' refused (exit 2)
+  PASS  address-change 'remove --name lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'list --name x' refused (exit 2)
+  PASS  address-change 'list --preview' refused (exit 2)
+  PASS  address-change 'add --name a.aidev.lab.hps --address 192.0.2.50 --json' refused (exit 2)
+  PASS  address-change 'list --window 30' refused (exit 2)
+  PASS  address-change 'set' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50 --window 9' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  list: the entry made by hand
+  PASS  list --json
+  PASS  add --preview exits 10
+  PASS  add preview: both lists are rewritten whole, the new item last
+  PASS    no ubus call, nothing staged
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's
+  PASS    then the entry
+  PASS  applied with rollback
+  PASS  call order
+  PASS  two lists staged
+  PASS    as whole lists
+  PASS  the state file names the check
+  PASS  not confirmed, the config as it was: rolled back
+  PASS    the configs are as they were
+  PASS  the config with the entry: in place
+  PASS  list: ours now
+  PASS  the same entry again: NO CHANGE, exit 0
+  PASS  another address for the name (ours): refused (exit 3)
+  PASS  another address for the name (ours): reason given
+  PASS  an entry by hand, another address: refused (exit 3)
+  PASS  an entry by hand, another address: reason given
+  PASS  an entry by hand, the same address: refused (exit 3)
+  PASS  an entry by hand, the same address: reason given
+  PASS  a name outside the domain: refused (exit 3)
+  PASS  a name outside the domain: reason given
+  PASS  a name that only ends in the domain's letters: refused (exit 3)
+  PASS  a name that only ends in the domain's letters: reason given
+  PASS  the domain itself is inside it
+  PASS  a name deep under it is inside
+  PASS  remove an entry by hand: refused (exit 3)
+  PASS  remove an entry by hand: reason given
+  PASS  remove of a name with no entry: exit 4
+  PASS    said
+  PASS  remove preview: the lists as they were
+  PASS  remove exits 0
+  PASS    heading
+  PASS    the removed entry
+  PASS    the check
+  PASS  add then remove: the configs are as they were (exactly)
+  PASS  remove of the only entry: both options deleted
+  PASS  add then remove on an empty list: the configs are as they were (exactly)
+  PASS  no domain set: any name
+  PASS  our record of an entry that is gone: add refused: refused (exit 3)
+  PASS  our record of an entry that is gone: add refused: reason given
+  PASS    remove takes the record out
+  PASS  a list item with a space is never rewritten: refused (exit 3)
+  PASS  a list item with a space is never rewritten: reason given
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS    list is not blocked
+  PASS  an apply failure: exit 1
+  PASS    nothing changed
+
+## openwrt-dns-address-change (busybox ash)
+
+  PASS  address-change '' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps' refused (exit 2)
+  PASS  address-change 'add --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name Lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab..hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.256' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 2001:db8::1' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50/24' refused (exit 2)
+  PASS  address-change 'remove' refused (exit 2)
+  PASS  address-change 'remove --name lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'list --name x' refused (exit 2)
+  PASS  address-change 'list --preview' refused (exit 2)
+  PASS  address-change 'add --name a.aidev.lab.hps --address 192.0.2.50 --json' refused (exit 2)
+  PASS  address-change 'list --window 30' refused (exit 2)
+  PASS  address-change 'set' refused (exit 2)
+  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50 --window 9' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  list: the entry made by hand
+  PASS  list --json
+  PASS  add --preview exits 10
+  PASS  add preview: both lists are rewritten whole, the new item last
+  PASS    no ubus call, nothing staged
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's
+  PASS    then the entry
+  PASS  applied with rollback
+  PASS  call order
+  PASS  two lists staged
+  PASS    as whole lists
+  PASS  the state file names the check
+  PASS  not confirmed, the config as it was: rolled back
+  PASS    the configs are as they were
+  PASS  the config with the entry: in place
+  PASS  list: ours now
+  PASS  the same entry again: NO CHANGE, exit 0
+  PASS  another address for the name (ours): refused (exit 3)
+  PASS  another address for the name (ours): reason given
+  PASS  an entry by hand, another address: refused (exit 3)
+  PASS  an entry by hand, another address: reason given
+  PASS  an entry by hand, the same address: refused (exit 3)
+  PASS  an entry by hand, the same address: reason given
+  PASS  a name outside the domain: refused (exit 3)
+  PASS  a name outside the domain: reason given
+  PASS  a name that only ends in the domain's letters: refused (exit 3)
+  PASS  a name that only ends in the domain's letters: reason given
+  PASS  the domain itself is inside it
+  PASS  a name deep under it is inside
+  PASS  remove an entry by hand: refused (exit 3)
+  PASS  remove an entry by hand: reason given
+  PASS  remove of a name with no entry: exit 4
+  PASS    said
+  PASS  remove preview: the lists as they were
+  PASS  remove exits 0
+  PASS    heading
+  PASS    the removed entry
+  PASS    the check
+  PASS  add then remove: the configs are as they were (exactly)
+  PASS  remove of the only entry: both options deleted
+  PASS  add then remove on an empty list: the configs are as they were (exactly)
+  PASS  no domain set: any name
+  PASS  our record of an entry that is gone: add refused: refused (exit 3)
+  PASS  our record of an entry that is gone: add refused: reason given
+  PASS    remove takes the record out
+  PASS  a list item with a space is never rewritten: refused (exit 3)
+  PASS  a list item with a space is never rewritten: reason given
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS    list is not blocked
+  PASS  an apply failure: exit 1
+  PASS    nothing changed
+
+## openwrt-dns-serve-change (sh)
+
+  PASS  serve-change '' refused (exit 2)
+  PASS  serve-change 'allow' refused (exit 2)
+  PASS  serve-change 'allow --zone wan' refused (exit 2)
+  PASS  serve-change 'allow --src-ip 10.125.202.0/24' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.125.202.0/33' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.125.202.0/0' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.125.202.0/' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 300.1.1.1' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip lan' refused (exit 2)
+  PASS  serve-change 'allow --zone 1wan --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'allow --zone averylongzonename --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'allow --zone w-an --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'deny' refused (exit 2)
+  PASS  serve-change 'deny --zone wan --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.0.0.1 --window 9' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.0.0.1 --bogus' refused (exit 2)
+  PASS  serve-change 'list --zone wan' refused (exit 2)
+  PASS  serve-change 'allow --zone' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  allow --preview exits 10
+  PASS    no ubus call, nothing staged
+  PASS  preview heading
+  PASS  preview: the instance section, ours
+  PASS    marked
+  PASS    bound to the zone's interface
+  PASS    not on loopback
+  PASS    no resolv file upstream
+  PASS    the domain, to the main instance, and nothing else
+  PASS    one server line only
+  PASS    private answers kept
+  PASS  the main instance leaves the zone alone
+  PASS  the firewall rule: tcp udp 53
+  PASS    from the named source
+  PASS    from the zone
+  PASS    to the router
+  PASS    no dest (so input to the router, not forward)
+  PASS  allow exits 0
+  PASS  allow heading
+  PASS  the applied changes are the preview's
+  PASS    then the serve
+  PASS  applied with rollback and the window
+  PASS  call order
+  PASS  the state file: both sections checked
+  PASS  confirm dns_serve
+  PASS  the same again: NO CHANGE
+  PASS  another source for a served zone: refused (exit 3)
+  PASS  another source for a served zone: reason given
+  PASS  a changed domain without the instance following: refused (exit 3)
+  PASS  a changed domain without the instance following: reason given
+  PASS  deny preview
+  PASS  deny exits 0
+  PASS    the check: both gone
+  PASS  allow then deny: dhcp and firewall are as they were (exactly)
+  PASS  deny of a zone with no serve: exit 4
+  PASS    said
+  PASS  wan already in the main instance's notinterface: not added again
+  PASS    and no record of an addition
+  PASS    deny leaves the main instance's own wan alone
+  PASS    and the configs are as they were (exactly)
+  PASS  a notinterface list of the router's own: wan added then taken back, lan kept (exactly)
+  PASS  two networks: both are interfaces of the instance
+  PASS    the second too
+  PASS    both left alone by the main instance
+  PASS  a single address as the source
+  PASS  two networks: allow then deny, exact restoration
+  PASS  a zone that does not exist: refused (exit 3)
+  PASS  a zone that does not exist: reason given
+  PASS  a zone with no network: refused (exit 3)
+  PASS  a zone with no network: reason given
+  PASS  a zone holding loopback: refused (exit 3)
+  PASS  a zone holding loopback: reason given
+  PASS  no domain set: refused (exit 3)
+  PASS  no domain set: reason given
+  PASS  a DHCP pool serves the zone's network: refused (exit 3)
+  PASS  a DHCP pool serves the zone's network: reason given
+  PASS  the main instance disabled: refused (exit 3)
+  PASS  the main instance disabled: reason given
+  PASS  the main instance with port 0: refused (exit 3)
+  PASS  the main instance with port 0: reason given
+  PASS  the main instance not on loopback: refused (exit 3)
+  PASS  the main instance not on loopback: reason given
+  PASS  the main instance's interface list lacks loopback: refused (exit 3)
+  PASS  the main instance's interface list lacks loopback: reason given
+  PASS  the main instance names the zone's network: refused (exit 3)
+  PASS  the main instance names the zone's network: reason given
+  PASS  a notinterface item with a space: refused (exit 3)
+  PASS  a notinterface item with a space: reason given
+  PASS  a dhcp section of that name, not ours: allow: refused (exit 3)
+  PASS  a dhcp section of that name, not ours: allow: reason given
+  PASS  a dhcp section of that name, not ours: deny: refused (exit 3)
+  PASS  a dhcp section of that name, not ours: deny: reason given
+  PASS  a firewall rule of that name, not ours: allow: refused (exit 3)
+  PASS  a firewall rule of that name, not ours: allow: reason given
+  PASS  a firewall rule of that name, not ours: deny: refused (exit 3)
+  PASS  a firewall rule of that name, not ours: deny: reason given
+  PASS  our instance without its rule: refused (exit 3)
+  PASS  our instance without its rule: reason given
+  PASS    deny removes the half that is there
+  PASS  allow while an apply with rollback is pending: refused (exit 3)
+  PASS  allow while an apply with rollback is pending: reason given
+  PASS  deny while an apply with rollback is pending: refused (exit 3)
+  PASS  deny while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+
+## openwrt-dns-serve-change (busybox ash)
+
+  PASS  serve-change '' refused (exit 2)
+  PASS  serve-change 'allow' refused (exit 2)
+  PASS  serve-change 'allow --zone wan' refused (exit 2)
+  PASS  serve-change 'allow --src-ip 10.125.202.0/24' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.125.202.0/33' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.125.202.0/0' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.125.202.0/' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 300.1.1.1' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip lan' refused (exit 2)
+  PASS  serve-change 'allow --zone 1wan --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'allow --zone averylongzonename --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'allow --zone w-an --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'deny' refused (exit 2)
+  PASS  serve-change 'deny --zone wan --src-ip 10.0.0.1' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.0.0.1 --window 9' refused (exit 2)
+  PASS  serve-change 'allow --zone wan --src-ip 10.0.0.1 --bogus' refused (exit 2)
+  PASS  serve-change 'list --zone wan' refused (exit 2)
+  PASS  serve-change 'allow --zone' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  allow --preview exits 10
+  PASS    no ubus call, nothing staged
+  PASS  preview heading
+  PASS  preview: the instance section, ours
+  PASS    marked
+  PASS    bound to the zone's interface
+  PASS    not on loopback
+  PASS    no resolv file upstream
+  PASS    the domain, to the main instance, and nothing else
+  PASS    one server line only
+  PASS    private answers kept
+  PASS  the main instance leaves the zone alone
+  PASS  the firewall rule: tcp udp 53
+  PASS    from the named source
+  PASS    from the zone
+  PASS    to the router
+  PASS    no dest (so input to the router, not forward)
+  PASS  allow exits 0
+  PASS  allow heading
+  PASS  the applied changes are the preview's
+  PASS    then the serve
+  PASS  applied with rollback and the window
+  PASS  call order
+  PASS  the state file: both sections checked
+  PASS  confirm dns_serve
+  PASS  the same again: NO CHANGE
+  PASS  another source for a served zone: refused (exit 3)
+  PASS  another source for a served zone: reason given
+  PASS  a changed domain without the instance following: refused (exit 3)
+  PASS  a changed domain without the instance following: reason given
+  PASS  deny preview
+  PASS  deny exits 0
+  PASS    the check: both gone
+  PASS  allow then deny: dhcp and firewall are as they were (exactly)
+  PASS  deny of a zone with no serve: exit 4
+  PASS    said
+  PASS  wan already in the main instance's notinterface: not added again
+  PASS    and no record of an addition
+  PASS    deny leaves the main instance's own wan alone
+  PASS    and the configs are as they were (exactly)
+  PASS  a notinterface list of the router's own: wan added then taken back, lan kept (exactly)
+  PASS  two networks: both are interfaces of the instance
+  PASS    the second too
+  PASS    both left alone by the main instance
+  PASS  a single address as the source
+  PASS  two networks: allow then deny, exact restoration
+  PASS  a zone that does not exist: refused (exit 3)
+  PASS  a zone that does not exist: reason given
+  PASS  a zone with no network: refused (exit 3)
+  PASS  a zone with no network: reason given
+  PASS  a zone holding loopback: refused (exit 3)
+  PASS  a zone holding loopback: reason given
+  PASS  no domain set: refused (exit 3)
+  PASS  no domain set: reason given
+  PASS  a DHCP pool serves the zone's network: refused (exit 3)
+  PASS  a DHCP pool serves the zone's network: reason given
+  PASS  the main instance disabled: refused (exit 3)
+  PASS  the main instance disabled: reason given
+  PASS  the main instance with port 0: refused (exit 3)
+  PASS  the main instance with port 0: reason given
+  PASS  the main instance not on loopback: refused (exit 3)
+  PASS  the main instance not on loopback: reason given
+  PASS  the main instance's interface list lacks loopback: refused (exit 3)
+  PASS  the main instance's interface list lacks loopback: reason given
+  PASS  the main instance names the zone's network: refused (exit 3)
+  PASS  the main instance names the zone's network: reason given
+  PASS  a notinterface item with a space: refused (exit 3)
+  PASS  a notinterface item with a space: reason given
+  PASS  a dhcp section of that name, not ours: allow: refused (exit 3)
+  PASS  a dhcp section of that name, not ours: allow: reason given
+  PASS  a dhcp section of that name, not ours: deny: refused (exit 3)
+  PASS  a dhcp section of that name, not ours: deny: reason given
+  PASS  a firewall rule of that name, not ours: allow: refused (exit 3)
+  PASS  a firewall rule of that name, not ours: allow: reason given
+  PASS  a firewall rule of that name, not ours: deny: refused (exit 3)
+  PASS  a firewall rule of that name, not ours: deny: reason given
+  PASS  our instance without its rule: refused (exit 3)
+  PASS  our instance without its rule: reason given
+  PASS    deny removes the half that is there
+  PASS  allow while an apply with rollback is pending: refused (exit 3)
+  PASS  allow while an apply with rollback is pending: reason given
+  PASS  deny while an apply with rollback is pending: refused (exit 3)
+  PASS  deny while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+
+## openwrt-dns-forward-list and -change (sh)
+
+  PASS  forward-list '' refused (exit 2)
+  PASS  forward-list 'show' refused (exit 2)
+  PASS  forward-list 'list extra' refused (exit 2)
+  PASS  forward-list 'list --bogus' refused (exit 2)
+  PASS  forward-list 'list --preview' refused (exit 2)
+  PASS  forward-list: a forwarder by hand, plain servers not listed
+  PASS  forward-list --json
+  PASS  forward-change '' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example' refused (exit 2)
+  PASS  forward-change 'add --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'add --domain Lab.example --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'add --domain lab..example --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server lab' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.300' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.9/24' refused (exit 2)
+  PASS  forward-change 'remove' refused (exit 2)
+  PASS  forward-change 'remove --domain lab.example --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'remove --domain lab.example --allow-private' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.9 --window 9' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.9 --bogus' refused (exit 2)
+  PASS  forward-change 'set' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  add --preview exits 10
+  PASS  add preview: the lists and the warning
+  PASS    no ubus call, nothing staged
+  PASS  add exits 0
+  PASS  add heading
+  PASS    the warning is in the output
+  PASS    no rebind_domain written
+  PASS  applied with rollback
+  PASS  call order
+  PASS  the state file: the check
+  PASS  forward-list: ours, private answers dropped
+  PASS  the same again: NO CHANGE, exit 0
+  PASS    said, with the warning
+  PASS    and the warning
+  PASS  another server for a domain of ours: refused (exit 3)
+  PASS  another server for a domain of ours: reason given
+  PASS  remove exits 0
+  PASS    the removed forwarder
+  PASS    the check
+  PASS  add (no private) then remove: the configs are as they were (exactly)
+  PASS  remove with no forwarder: exit 4
+  PASS    said
+  PASS  add --allow-private preview: the domain goes into rebind_domain
+  PASS    no warning
+  PASS    the check names both lists
+  PASS  forward-list: private answers kept
+  PASS  the same again: NO CHANGE
+  PASS  remove takes the rebind_domain entry too
+  PASS  add --allow-private then remove: the configs are as they were (exactly)
+  PASS  a forwarder of ours, now with --allow-private: only rebind_domain is added
+  PASS  an IPv6 server, lower case
+  PASS  rebind protection off: said, no warning
+  PASS    no WARNING line
+  PASS  rebind protection off with --allow-private: the entry still goes in
+  PASS  remove a forwarder by hand: refused (exit 3)
+  PASS  remove a forwarder by hand: reason given
+  PASS  add over a forwarder by hand, another server: refused (exit 3)
+  PASS  add over a forwarder by hand, another server: reason given
+  PASS  add over a forwarder by hand, the same server: refused (exit 3)
+  PASS  add over a forwarder by hand, the same server: reason given
+  PASS  a rebind_domain entry there already: not recorded as ours
+  PASS    ce_dns_rebind not written
+  PASS    remove leaves it in
+  PASS    and the configs (the plain server 8.8.8.8 too) are as they were (exactly)
+  PASS  a list item with a space is never rewritten: refused (exit 3)
+  PASS  a list item with a space is never rewritten: reason given
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  an apply failure: exit 1
+
+## openwrt-dns-forward-list and -change (busybox ash)
+
+  PASS  forward-list '' refused (exit 2)
+  PASS  forward-list 'show' refused (exit 2)
+  PASS  forward-list 'list extra' refused (exit 2)
+  PASS  forward-list 'list --bogus' refused (exit 2)
+  PASS  forward-list 'list --preview' refused (exit 2)
+  PASS  forward-list: a forwarder by hand, plain servers not listed
+  PASS  forward-list --json
+  PASS  forward-change '' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example' refused (exit 2)
+  PASS  forward-change 'add --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'add --domain Lab.example --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'add --domain lab..example --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server lab' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.300' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.9/24' refused (exit 2)
+  PASS  forward-change 'remove' refused (exit 2)
+  PASS  forward-change 'remove --domain lab.example --server 192.0.2.9' refused (exit 2)
+  PASS  forward-change 'remove --domain lab.example --allow-private' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.9 --window 9' refused (exit 2)
+  PASS  forward-change 'add --domain lab.example --server 192.0.2.9 --bogus' refused (exit 2)
+  PASS  forward-change 'set' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  add --preview exits 10
+  PASS  add preview: the lists and the warning
+  PASS    no ubus call, nothing staged
+  PASS  add exits 0
+  PASS  add heading
+  PASS    the warning is in the output
+  PASS    no rebind_domain written
+  PASS  applied with rollback
+  PASS  call order
+  PASS  the state file: the check
+  PASS  forward-list: ours, private answers dropped
+  PASS  the same again: NO CHANGE, exit 0
+  PASS    said, with the warning
+  PASS    and the warning
+  PASS  another server for a domain of ours: refused (exit 3)
+  PASS  another server for a domain of ours: reason given
+  PASS  remove exits 0
+  PASS    the removed forwarder
+  PASS    the check
+  PASS  add (no private) then remove: the configs are as they were (exactly)
+  PASS  remove with no forwarder: exit 4
+  PASS    said
+  PASS  add --allow-private preview: the domain goes into rebind_domain
+  PASS    no warning
+  PASS    the check names both lists
+  PASS  forward-list: private answers kept
+  PASS  the same again: NO CHANGE
+  PASS  remove takes the rebind_domain entry too
+  PASS  add --allow-private then remove: the configs are as they were (exactly)
+  PASS  a forwarder of ours, now with --allow-private: only rebind_domain is added
+  PASS  an IPv6 server, lower case
+  PASS  rebind protection off: said, no warning
+  PASS    no WARNING line
+  PASS  rebind protection off with --allow-private: the entry still goes in
+  PASS  remove a forwarder by hand: refused (exit 3)
+  PASS  remove a forwarder by hand: reason given
+  PASS  add over a forwarder by hand, another server: refused (exit 3)
+  PASS  add over a forwarder by hand, another server: reason given
+  PASS  add over a forwarder by hand, the same server: refused (exit 3)
+  PASS  add over a forwarder by hand, the same server: reason given
+  PASS  a rebind_domain entry there already: not recorded as ours
+  PASS    ce_dns_rebind not written
+  PASS    remove leaves it in
+  PASS    and the configs (the plain server 8.8.8.8 too) are as they were (exactly)
+  PASS  a list item with a space is never rewritten: refused (exit 3)
+  PASS  a list item with a space is never rewritten: reason given
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  an apply failure: exit 1
+
+## openwrt-route-list and -change (sh)
+
+  PASS  route-list '' refused (exit 2)
+  PASS  route-list 'show' refused (exit 2)
+  PASS  route-list 'list extra' refused (exit 2)
+  PASS  route-list 'list --bogus' refused (exit 2)
+  PASS  route-list 'list --preview' refused (exit 2)
+  PASS  route-list: by hand, a netmask form, an IPv6 route
+  PASS  route-list --json
+  PASS  route-change '' refused (exit 2)
+  PASS  route-change 'add --name tenant' refused (exit 2)
+  PASS  route-change 'add --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9' refused (exit 2)
+  PASS  route-change 'add --name Tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/33 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.5/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway lan --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface LAN' refused (exit 2)
+  PASS  route-change 'remove' refused (exit 2)
+  PASS  route-change 'remove --name tenant --target 192.168.62.0/24' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --window 9' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --bogus' refused (exit 2)
+  PASS  route-change 'add --name a__b --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'set' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  add --preview exits 10
+  PASS  add preview: the section
+  PASS    no ubus call, nothing staged
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's
+  PASS  applied with rollback and the window
+  PASS  call order
+  PASS  the state file: the check
+  PASS  confirm tenant
+  PASS  route-list: ours
+  PASS  the same again: NO CHANGE, exit 0
+  PASS  the same name, another gateway: refused (exit 3)
+  PASS  the same name, another gateway: reason given
+  PASS  another name for a target ours routes: refused (exit 3)
+  PASS  another name for a target ours routes: reason given
+  PASS  remove preview
+  PASS  remove exits 0
+  PASS    the removed route
+  PASS    the check
+  PASS  add then remove: the configs are as they were (exactly)
+  PASS  remove of a name with no route: exit 4
+  PASS    said
+  PASS  remove a route by hand (section name): refused (exit 3)
+  PASS  remove a route by hand (section name): reason given
+  PASS  remove a route by hand (option name): refused (exit 3)
+  PASS  remove a route by hand (option name): reason given
+  PASS  a target a hand route has: refused (exit 3)
+  PASS  a target a hand route has: reason given
+  PASS  a target a netmask-form route has: refused (exit 3)
+  PASS  a target a netmask-form route has: reason given
+  PASS  an interface that does not exist: refused (exit 3)
+  PASS  an interface that does not exist: reason given
+  PASS  an interface with no static address: refused (exit 3)
+  PASS  an interface with no static address: reason given
+  PASS  a gateway outside the interface's network: refused (exit 3)
+  PASS  a gateway outside the interface's network: reason given
+  PASS  the router's own address as the gateway: refused (exit 3)
+  PASS  the router's own address as the gateway: reason given
+  PASS  the broadcast address as the gateway: refused (exit 3)
+  PASS  the broadcast address as the gateway: reason given
+  PASS  a default route: refused (exit 3)
+  PASS  a default route: reason given
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  an apply failure: exit 1
+  PASS  no static routes: ok 0 routes
+
+## openwrt-route-list and -change (busybox ash)
+
+  PASS  route-list '' refused (exit 2)
+  PASS  route-list 'show' refused (exit 2)
+  PASS  route-list 'list extra' refused (exit 2)
+  PASS  route-list 'list --bogus' refused (exit 2)
+  PASS  route-list 'list --preview' refused (exit 2)
+  PASS  route-list: by hand, a netmask form, an IPv6 route
+  PASS  route-list --json
+  PASS  route-change '' refused (exit 2)
+  PASS  route-change 'add --name tenant' refused (exit 2)
+  PASS  route-change 'add --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9' refused (exit 2)
+  PASS  route-change 'add --name Tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/33 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.5/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway lan --interface lan' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface LAN' refused (exit 2)
+  PASS  route-change 'remove' refused (exit 2)
+  PASS  route-change 'remove --name tenant --target 192.168.62.0/24' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --window 9' refused (exit 2)
+  PASS  route-change 'add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --bogus' refused (exit 2)
+  PASS  route-change 'add --name a__b --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan' refused (exit 2)
+  PASS  route-change 'set' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  add --preview exits 10
+  PASS  add preview: the section
+  PASS    no ubus call, nothing staged
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's
+  PASS  applied with rollback and the window
+  PASS  call order
+  PASS  the state file: the check
+  PASS  confirm tenant
+  PASS  route-list: ours
+  PASS  the same again: NO CHANGE, exit 0
+  PASS  the same name, another gateway: refused (exit 3)
+  PASS  the same name, another gateway: reason given
+  PASS  another name for a target ours routes: refused (exit 3)
+  PASS  another name for a target ours routes: reason given
+  PASS  remove preview
+  PASS  remove exits 0
+  PASS    the removed route
+  PASS    the check
+  PASS  add then remove: the configs are as they were (exactly)
+  PASS  remove of a name with no route: exit 4
+  PASS    said
+  PASS  remove a route by hand (section name): refused (exit 3)
+  PASS  remove a route by hand (section name): reason given
+  PASS  remove a route by hand (option name): refused (exit 3)
+  PASS  remove a route by hand (option name): reason given
+  PASS  a target a hand route has: refused (exit 3)
+  PASS  a target a hand route has: reason given
+  PASS  a target a netmask-form route has: refused (exit 3)
+  PASS  a target a netmask-form route has: reason given
+  PASS  an interface that does not exist: refused (exit 3)
+  PASS  an interface that does not exist: reason given
+  PASS  an interface with no static address: refused (exit 3)
+  PASS  an interface with no static address: reason given
+  PASS  a gateway outside the interface's network: refused (exit 3)
+  PASS  a gateway outside the interface's network: reason given
+  PASS  the router's own address as the gateway: refused (exit 3)
+  PASS  the router's own address as the gateway: reason given
+  PASS  the broadcast address as the gateway: refused (exit 3)
+  PASS  the broadcast address as the gateway: reason given
+  PASS  a default route: refused (exit 3)
+  PASS  a default route: reason given
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS  an apply failure: exit 1
+  PASS  no static routes: ok 0 routes
+
+## openwrt-dns show: domain, forwarders, rebind, serve (sh)
+
+  PASS  no domain, no forwarder, no serve: none of those lines
+  PASS    rebind protection on by default
+  PASS  show: domain and local
+  PASS  show: the address entry
+  PASS  show: the forwarder, its rebind_domain, ours
+  PASS  show: the rebind domains
+  PASS  show: the serve instance
+  PASS  show: the serve instance is not taken for the main one (the domain is the main's)
+  PASS  show --json: forwarders
+  PASS  show --json: rebind
+  PASS  show --json: serve
+
+## openwrt-dns show: domain, forwarders, rebind, serve (busybox ash)
+
+  PASS  no domain, no forwarder, no serve: none of those lines
+  PASS    rebind protection on by default
+  PASS  show: domain and local
+  PASS  show: the address entry
+  PASS  show: the forwarder, its rebind_domain, ours
+  PASS  show: the rebind domains
+  PASS  show: the serve instance
+  PASS  show: the serve instance is not taken for the main one (the domain is the main's)
+  PASS  show --json: forwarders
+  PASS  show --json: rebind
+  PASS  show --json: serve
+
+Results: 4091 passed, 0 failed, 0 skipped
 VERDICT: PASS

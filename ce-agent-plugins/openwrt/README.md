@@ -49,6 +49,13 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-block-list` | the clients blocked from the outward zone | no |
 | `openwrt-block-change` | block a client (by MAC or address) from the outward zone, or lift it | yes |
 | `openwrt-reboot` | restart the router, the answer sent before the connection drops | yes |
+| `openwrt-dns-domain-change` | set or clear the dnsmasq domain and local settings, with rollback | yes |
+| `openwrt-dns-address-change` | add, remove or list `address=/name/ip` entries, with rollback | yes |
+| `openwrt-dns-serve-change` | let one outside zone ask for the router's domain only (a second dnsmasq instance and its firewall rule), with rollback | yes |
+| `openwrt-dns-forward-list` | the domains forwarded to another DNS server, and their `rebind_domain` entries | no |
+| `openwrt-dns-forward-change` | add or remove a DNS forwarder for a domain, with rollback | yes |
+| `openwrt-route-list` | the static routes of the configuration (not the kernel table: `openwrt-routes`) | no |
+| `openwrt-route-change` | add or remove a static IPv4 route, with rollback | yes |
 
 The scripts keep only the input checks that stop an argument being misread.
 Who may run what, on which routers, is ctrl-exec's job: the allowlist
@@ -343,6 +350,13 @@ openwrt-egress-change = /opt/ctrl-exec-scripts/openwrt-egress-change.sh profile=
 openwrt-traffic = /opt/ctrl-exec-scripts/openwrt-traffic.sh profile=openwrt
 openwrt-vrrp = /opt/ctrl-exec-scripts/openwrt-vrrp.sh profile=openwrt
 openwrt-conntrack-flush = /opt/ctrl-exec-scripts/openwrt-conntrack-flush.sh profile=openwrt
+openwrt-dns-domain-change = /opt/ctrl-exec-scripts/openwrt-dns-domain-change.sh profile=openwrt
+openwrt-dns-address-change = /opt/ctrl-exec-scripts/openwrt-dns-address-change.sh profile=openwrt
+openwrt-dns-serve-change = /opt/ctrl-exec-scripts/openwrt-dns-serve-change.sh profile=openwrt
+openwrt-route-list = /opt/ctrl-exec-scripts/openwrt-route-list.sh profile=openwrt
+openwrt-route-change = /opt/ctrl-exec-scripts/openwrt-route-change.sh profile=openwrt
+openwrt-dns-forward-list = /opt/ctrl-exec-scripts/openwrt-dns-forward-list.sh profile=openwrt
+openwrt-dns-forward-change = /opt/ctrl-exec-scripts/openwrt-dns-forward-change.sh profile=openwrt
 ```
 
 `input=raw` (the pre-shared key, the backup to restore) and
@@ -357,7 +371,8 @@ allowed only those can read the router and change nothing; each
 `*-list` script of 0.3.16 is a read as well. A caller allowed
 `openwrt-network-add`, `-remove`, `openwrt-port-forward-change`,
 `openwrt-firewall-rule-change`, `openwrt-interface-change`,
-`openwrt-vpn-change`, `openwrt-vpn-psk` or `openwrt-config-restore` must
+`openwrt-dns-domain-change`, `-address-change`, `-serve-change`,
+`-forward-change`, `openwrt-route-change`, `openwrt-vpn-change`, `openwrt-vpn-psk` or `openwrt-config-restore` must
 also be allowed
 `openwrt-network-confirm`, or every change it makes rolls back. Each
 script has a schema sidecar (`<script>.sh.schema.json`) giving it typed
@@ -1120,6 +1135,163 @@ an address change); otherwise the change rolls back.
   an address of the router itself and for the dispatcher's address. No
   rollback: no configuration changes. `--preview` counts the entries.
 
+## The scripts of 0.3.23
+
+Seven scripts for DNS and static routes. Every change script is applied with
+rollback like the others (`--window`, default 60 s, 10-600; confirm with
+`openwrt-network-confirm confirm TOKEN`; `--preview` prints the uci changes
+under `PREVIEW - nothing changed` and exits 10), refuses with exit 3 and
+changes nothing, and touches only what it made itself: a section it names
+`ce...`, or an item it records in a `ce_dns_...` list of the dnsmasq
+section. Anything made by LuCI or by hand is refused, never removed.
+The router's own resolver is the first `dnsmasq` section that is not a serve
+instance of `openwrt-dns-serve-change`; the scripts read its real name with
+`uci -X show dhcp` and write it by that name.
+
+| Confirm token | Script |
+|---|---|
+| `dns_domain` | `openwrt-dns-domain-change` |
+| `dns_address` | `openwrt-dns-address-change` |
+| `dns_serve` | `openwrt-dns-serve-change` |
+| `dns_forward` | `openwrt-dns-forward-change` |
+| the route's `NAME` | `openwrt-route-change` |
+
+`openwrt-dns.sh show` reports all of it: `dnsmasq domain=... local=...`, the
+address entries (`record address /name/ip`), the forwarders
+(`forwarder DOMAIN server=ADDR rebind_domain=yes|no ours=yes|no`), the
+rebind state (`rebind protection=on|off domains=...`) and each serve
+instance (`serve zone=... src=... instance=dhcp.ceserve_ZONE ...`); `--json`
+adds `forwarders`, `rebind` and `serve`.
+
+### DNS domain and address entries (tenant routers)
+
+`openwrt-dns-domain-change.sh set --domain DOMAIN | clear [--window S] [--preview]`
+: Sets `domain` and `local '/DOMAIN/'` on the router's dnsmasq (a lease is
+  answered as `<host>.DOMAIN`, the domain is answered locally and never
+  forwarded) and our marker `ce_dns_domain`. `clear` removes the three, and
+  only when they are the ones set. Refused: `set` over a domain or local
+  setting that this plugin did not make (a stock OpenWrt has `domain lan`:
+  clear it in LuCI first; the same values again are `NO CHANGE`), either
+  when the values were changed by hand after the set, `clear` while a serve
+  instance exists (deny it first). A domain change moves the serve instances
+  with it. `clear` with no domain: exit 4.
+
+`openwrt-dns-address-change.sh add --name NAME --address IPV4 | remove --name NAME | list [--json]`
+: `address=/NAME/IPV4`: NAME and every name under it answer IPV4 (no AAAA).
+  `list` shows every entry, ours or not. Refused: a NAME outside the
+  configured domain (the domain itself or a name ending `.DOMAIN`; with no
+  domain set any name goes), a NAME that has an entry (another address, or
+  one this plugin did not make), `remove` of an entry this plugin did not
+  make, a list item with a space (it cannot be rewritten). The same entry
+  of ours again is `NO CHANGE`; `remove` of an unknown name exits 4.
+  The `address` and `ce_dns_address` lists are rewritten whole, so a remove
+  gives back the lists as they were (an emptied list is deleted).
+
+### Letting an outside zone ask for the domain
+
+`openwrt-dns-serve-change.sh allow --zone ZONE --src-ip CIDR | deny --zone ZONE [--window S] [--preview]`
+: Lets one firewall zone (the outside one, `wan`) ask the router's dnsmasq
+  for the router's domain and nothing else, from one source (an address or
+  `A.B.C.D/N`, N 1-32). `deny` takes it all away again, exactly.
+
+The mechanism, and why it is built this way:
+
+- dnsmasq has no per-interface or per-source switch for recursion: an
+  interface the main instance listens on gets full recursion. So the main
+  instance is told to leave the zone's interface alone (`notinterface`,
+  added to the list only when the main instance has no `interface` list;
+  what was added is recorded in `ce_main_notif` on the new section, so
+  `deny` removes exactly that) and a **second dnsmasq instance**
+  (`dhcp.ceserve_ZONE`, multi-instance dnsmasq as OpenWrt 24.10 and 25.12
+  run it, `procd` starts it on the reload) listens there instead.
+- The second instance has no upstream: `noresolv 1`, and one
+  `server=/DOMAIN/127.0.0.1` (the main instance; `127.0.0.1#PORT` when the
+  main instance has a port). Names under the domain are forwarded to the
+  main instance, which answers them as it does for its own clients: DHCP
+  lease names, host and domain records and address entries alike (the
+  second instance cannot read the main one's leases, so forwarding is how
+  lease names are served). Every other name has no server to go to: dnsmasq
+  answers REFUSED. Nothing is resolved recursively for the outside.
+- `notinterface lo` on the second instance (otherwise it binds 127.0.0.1,
+  which the main instance holds), `rebind_protection 0` (its only upstream is
+  the main instance, and the domain answers with private addresses, which
+  `stop-dns-rebind` would drop), `localservice 0` (the source need not be on
+  the zone's subnet), `cachesize 0`, `localuse 0` (it leaves
+  `/tmp/resolv.conf` to the main instance), its own `leasefile`, and
+  `nonwildcard 1`.
+- `firewall.ceserve_ZONE`: a rule from the zone, `src_ip` the CIDR, `tcp
+  udp`, `dest_port 53`, no `dest` (so it is input to the router), IPv4,
+  ACCEPT. Allow and deny make and remove the instance, the rule and the
+  main instance's `notinterface` additions in one apply, and in one rollback
+  window.
+
+What was shown, and where: the container tests (below) build this
+configuration with the plugin, start two real dnsmasq instances from it
+on a dummy interface, and query them: the domain's names answer
+(including a private address and an `address=` wildcard), another name is
+refused, and the listening sockets are the ones expected. That the
+firewall rule admits the named source and nothing else, and that the
+second instance's DHCP socket does not disturb DHCP on the LAN, is left
+for the bench router: the container has one network namespace and no
+traffic from outside.
+
+Refused (exit 3): a zone that does not exist, has no network or holds
+loopback; no domain set; a main instance that is disabled, has `port 0`,
+does not listen on loopback (a `notinterface` or an `interface` list
+without it), or names the zone's network in its `interface` list; a DHCP
+pool serving one of the zone's networks (the second instance would serve
+DHCP there too: `option ignore 1` first); a `ceserve_ZONE` section, in dhcp
+or firewall, that this plugin did not make, or half a pair; an allow for a
+zone served already with other values (deny first; the same values are `NO
+CHANGE`). `deny` of a zone with no serve: exit 4.
+
+OpenWrt gives every dnsmasq instance the `host`, `domain`, `cname` and
+`dhcp` sections that carry no `option instance`. The second instance
+therefore also reads the router's host and domain records and answers a
+record's name itself, in the domain or not. Keep host and domain records
+inside the domain, or give them `option instance`.
+
+### DNS forwarders and static routes (the house router)
+
+`openwrt-dns-forward-list.sh list [--json]`
+: The `/domain/address` items of dnsmasq's `server` list: domain, server,
+  `rebind_domain=yes|no`, `ours`, and the router's rebind protection.
+
+`openwrt-dns-forward-change.sh add --domain DOMAIN --server ADDR [--allow-private] | remove --domain DOMAIN`
+: `server=/DOMAIN/ADDR` (IPv4 or IPv6, default port). With rebind
+  protection on (the default) dnsmasq drops an upstream answer holding a
+  private address, so a forwarder to a lab with private names answers
+  nothing. With `--allow-private` the domain goes into `rebind_domain`
+  (and into our `ce_dns_rebind`, unless it was there already: what was there
+  before is never taken out). Without it, and with protection on, the output
+  says `WARNING: rebind protection is on and DOMAIN is not in
+  rebind_domain: private (RFC 1918) answers from ADDR will be dropped`.
+  The output always says what happened to the rebind handling. `remove`
+  undoes exactly what the plugin added, the `rebind_domain` entry too (it
+  says when one stays because it was not ours). Refused: a DOMAIN that has a
+  forwarder already (another address, or one this plugin did not make),
+  `remove` of one this plugin did not make.
+
+`openwrt-route-list.sh list [--json]`
+: The static routes of the **configuration** (uci `network` `route` and
+  `route6` sections): name, target (a target with a netmask is shown as
+  `A.B.C.D/N`), gateway, interface, metric, section, `ours`.
+  `openwrt-routes` is another thing: the kernel's routing table as it is
+  now, including the routes netifd installed for DHCP and connected
+  networks. A configured route whose interface is down is listed here and
+  absent there.
+
+`openwrt-route-change.sh add --name NAME --target CIDR --gateway ADDR --interface IFACE | remove --name NAME`
+: A `network.ceroute_NAME` section (`ce_managed openwrt-route`); netifd
+  installs it. Refused: an interface that does not exist or has no static
+  address; a gateway outside the interface's network, the router's own
+  address on it, or its network or broadcast address; a target that any
+  static route (also by hand) names already; a target with host bits set;
+  a default route (this plugin sets none); a name that exists otherwise;
+  `remove` of a route this plugin did not make. Only the configuration is
+  changed: that the route is installed is for `openwrt-routes` and
+  `openwrt-reach`.
+
 ## Examples
 
 ```sh
@@ -1245,6 +1417,10 @@ tool staged and did not commit left alone, repeats (`NO CHANGE`), a forward
 and a reject of the agent's port left to roll back (configs byte for byte
 as before), confirms, removes, and the reboot's refusal while a change is
 pending; then
+`test/container-0323.sh` runs the 0.3.23 scripts against the same real
+`uci`, `ubusd`, `rpcd` and `fw4`: previews, refusals, applies and confirms read
+back with `uci`, fw4's own print of the serve rule, each change undone with
+the configs byte for byte as before, and a change left to roll back; then
 `test/container-reads.sh` runs the read scripts under the image's busybox,
 `uci`, `ip`, `nft` and `opkg` or `apk`: real output shapes read back with
 `jsonfilter`, ping and traceroute on loopback, a TCP connect to a real
@@ -1257,9 +1433,21 @@ first makes small test `.apk` packages and a signed repository index
 the `.apk` with, a throwaway key from the host's `openssl`) for
 `openwrt-package-install` and `openwrt-packages upgradable`; without them
 those checks SKIP. A known container-only failure is still a FAIL, marked
-`[KNOWN ...]` with its reason (Limitations). There is no
-procd in the container, so nothing reacts to `config.change`: netifd and the
-firewall taking the change up is left to a real router. The image must already
+`[KNOWN ...]` with its reason (Limitations). In that container there is no
+procd, so nothing reacts to `config.change`. For the DNS scripts
+`test/container.sh` therefore boots a second container per variant from the
+image's own `/sbin/init` (procd, netifd, rpcd, dnsmasq; `--cap-add NET_ADMIN`,
+still `--network none`) and runs `test/container-0323-dns.sh`: dummy `wan` and
+`lan` interfaces, the plugin's changes, the image's own dnsmasq init script
+starting two real instances (with `ujail` set aside: a container cannot run
+jails), and `nslookup` against them: the sockets each holds, lease, host
+record, address entry and wildcard answered on the wan address, every other
+name REFUSED there while the main instance still recurses on the LAN, a
+forwarder whose private answer is dropped and then kept by `--allow-private`,
+and `deny` and the removes leaving the configs byte for byte as before. What
+a container cannot show (the firewall rule admitting the named source and no
+other, DHCP on the LAN beside the second instance, a route installed by
+netifd on a real link) is left to a real router. The image must already
 be present (the test never pulls); a missing
 image or docker is a SKIP. The tested variants are listed in one place, the
 `VARIANTS` list at the top of `test/container.sh`. The last run of each is
@@ -1339,6 +1527,15 @@ a new target needs no code change.
   in RAM, or the indexes apk holds; it does not fetch them.
 - `openwrt-vpn` shows WireGuard only, and its live state needs
   `wireguard-tools`; `openwrt-wifi`'s live state needs `iwinfo`.
+- DNS and routes (0.3.23): the scripts act on the first dnsmasq section that
+  is not a serve instance, and refuse a list item with a space rather than
+  rewrite it. A serve instance answers outside the domain for the host and
+  domain records it shares with the main instance (see the serve section).
+  The source restriction of `openwrt-dns-serve-change` is the firewall rule
+  alone: dnsmasq itself answers any source that reaches its port on the
+  zone's interface. The route scripts check the gateway against static
+  addresses only (an interface with DHCP or PPPoE has none to check
+  against, and is refused). IPv6 routes are listed, not changed.
 - The package depends on `rpcd` (a default package of the release images,
   which LuCI needs). If rpcd is not running, `openwrt-network-add`, `-remove`
   and `-confirm` fail with "cannot ask rpcd" and change nothing.

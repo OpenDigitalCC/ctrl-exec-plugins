@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot openwrt-vpn-change openwrt-vpn-psk openwrt-interface-config openwrt-interface-change openwrt-config-backup openwrt-config-restore openwrt-package-install openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot openwrt-vpn-change openwrt-vpn-psk openwrt-interface-config openwrt-interface-change openwrt-config-backup openwrt-config-restore openwrt-package-install openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush openwrt-dns-domain-change openwrt-dns-address-change openwrt-dns-serve-change openwrt-route-list openwrt-route-change openwrt-dns-forward-list openwrt-dns-forward-change"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -63,7 +63,15 @@ case "$1" in
     get)
         [ -f "$STUB_DATA/uci.$2" ] && { cat "$STUB_DATA/uci.$2"; exit 0; }
         c="${2%%.*}" s="${2#*.}"
-        case "$s" in *.*) exit 1 ;; esac
+        # config.section.option: the option's value from the export (a list: its items, space-separated)
+        case "$s" in *.*)
+            [ -f "$STUB_DATA/uci.export.$c" ] || exit 1
+            awk -v s="${s%%.*}" -v o="${s#*.}" '
+                $1 == "config" { n = $3; gsub(/\047/, "", n); if (n == "") n = sprintf("cfg%02x%04x", i, i); i++; cur = (n == s); next }
+                cur && ($1 == "option" || $1 == "list") && $2 == o { v = $0; sub(/^[ \t]*(option|list)[ \t]+[^ \t]+[ \t]+/, "", v); gsub(/\047/, "", v); r = (f ? r " " : "") v; f = 1 }
+                END { if (f) print r; exit !f }' "$STUB_DATA/uci.export.$c"
+            exit ;;
+        esac
         [ -f "$STUB_DATA/uci.export.$c" ] || exit 1
         awk -v s="$s" '$1 == "config" { n = $3; gsub(/\047/, "", n); if (n == s) { print $2; f = 1; exit } } END { exit !f }' "$STUB_DATA/uci.export.$c" ;;
     *) exit 1 ;;
@@ -2693,6 +2701,696 @@ RC=$?
 if [ "$(id -u)" != 0 ]; then
     expect_eq "non-root without --dry-run refused" 1 "$RC"
 fi
+
+# --- the 0.3.23 scripts (T-142, T-143) -----------------------------------------------
+# A uci simulator for the stub: the stub's uci answers from static export files, so
+# "the config after a change" is made by applying the change's own preview (the uci
+# commands the script prints) to those files. canon CFG prints a config as
+# sim_apply writes it, to compare "before" and "after" exactly.
+cat > "$T/uci-sim.awk" <<'EOF'
+# usage: awk -v dir=DIR -v ops=FILE -f uci-sim.awk   (ops: "uci set|add_list|delete ..." lines;
+# empty ops: the config named by -v only=NAME is printed in canonical form)
+function unq(v) { if (substr(v, 1, 1) == "'" && substr(v, length(v), 1) == "'") v = substr(v, 2, length(v) - 2); return v }
+function load(c,    f, l, t, n, k, p, i0) {
+    f = dir "/uci.export." c; ns = 0; i0 = 0
+    while ((getline l < f) > 0) {
+        if (l ~ /^config /) {
+            split(l, a, " "); ns++; st[ns] = a[2]; sn[ns] = (a[3] == "" ? "" : unq(a[3])); ne[ns] = 0
+            sr[ns] = (sn[ns] == "" ? sprintf("cfg%02x%04x", i0, i0) : sn[ns]); i0++
+        } else if (l ~ /^[ \t]+(option|list) /) {
+            sub(/^[ \t]+/, "", l); k = (substr(l, 1, 4) == "list") ? "L" : "O"; sub(/^(option|list) /, "", l)
+            p = index(l, " "); ne[ns]++; ek[ns, ne[ns]] = k; eo[ns, ne[ns]] = substr(l, 1, p - 1); ev[ns, ne[ns]] = unq(substr(l, p + 1))
+        }
+    }
+    close(f)
+}
+function find(s,    i) { for (i = 1; i <= ns; i++) if (sr[i] == s || sn[i] == s) return i; return 0 }
+function drop(i, o,    j, m) {
+    m = 0
+    for (j = 1; j <= ne[i]; j++) if (eo[i, j] != o) { m++; ek[i, m] = ek[i, j]; eo[i, m] = eo[i, j]; ev[i, m] = ev[i, j] }
+    ne[i] = m
+}
+function opt_set(i, o, v,    j, f) {
+    for (j = 1; j <= ne[i]; j++) if (eo[i, j] == o) { f = j; break }
+    if (f) { ek[i, f] = "O"; ev[i, f] = v; for (j = ne[i]; j > f; j--) if (eo[i, j] == o) { for (m = j; m < ne[i]; m++) { ek[i, m] = ek[i, m + 1]; eo[i, m] = eo[i, m + 1]; ev[i, m] = ev[i, m + 1] }; ne[i]-- } }
+    else { ne[i]++; ek[i, ne[i]] = "O"; eo[i, ne[i]] = o; ev[i, ne[i]] = v }
+}
+function list_add(i, o, v, key,    j, f) {
+    if (!(key in seen)) { seen[key] = 1; for (j = 1; j <= ne[i]; j++) if (eo[i, j] == o) { f = j; break }; drop(i, o) }
+    ne[i]++; ek[i, ne[i]] = "L"; eo[i, ne[i]] = o; ev[i, ne[i]] = v
+}
+function del_sec(i,    j) { for (j = i; j < ns; j++) { st[j] = st[j + 1]; sn[j] = sn[j + 1]; sr[j] = sr[j + 1]; ne[j] = ne[j + 1]; for (m = 1; m <= ne[j]; m++) { ek[j, m] = ek[j + 1, m]; eo[j, m] = eo[j + 1, m]; ev[j, m] = ev[j + 1, m] } }; ns-- }
+function store(c,    f, i, j) {
+    f = dir "/uci.export." c
+    printf "package %s\n", c > f
+    for (i = 1; i <= ns; i++) {
+        printf "\nconfig %s%s\n", st[i], (sn[i] == "" ? "" : " '" sn[i] "'") > f
+        for (j = 1; j <= ne[i]; j++) printf "\t%s %s '%s'\n", (ek[i, j] == "L" ? "list" : "option"), eo[i, j], ev[i, j] > f
+    }
+    close(f)
+}
+BEGIN {
+    n = 0
+    while ((getline l < ops) > 0) {
+        sub(/^uci /, "", l); n++
+        v = index(l, " "); op[n] = substr(l, 1, v - 1); l = substr(l, v + 1)
+        if (op[n] == "delete") { arg[n] = l; val[n] = "" }
+        else { e = index(l, "="); arg[n] = substr(l, 1, e - 1); val[n] = unq(substr(l, e + 1)) }
+        split(arg[n], pp, "."); cf[pp[1]] = 1
+    }
+    close(ops)
+    if (only != "") cf[only] = 1
+    for (c in cf) {
+        load(c); delete seen
+        for (k = 1; k <= n; k++) {
+            split(arg[k], pp, "."); if (pp[1] != c) continue
+            s = pp[2]; o = pp[3]
+            if (op[k] == "set" && o == "") { i = find(s); if (!i) { ns++; st[ns] = val[k]; sn[ns] = s; sr[ns] = s; ne[ns] = 0 } }
+            else if (op[k] == "set") { i = find(s); opt_set(i, o, val[k]) }
+            else if (op[k] == "add_list") { i = find(s); list_add(i, o, val[k], c SUBSEP s SUBSEP o) }
+            else if (op[k] == "delete") { i = find(s); if (o == "") del_sec(i); else drop(i, o) }
+        }
+        store(c)
+    }
+}
+EOF
+# sim_apply: apply the uci commands in the preview OUT (the lines after the heading,
+# up to the first line that is no uci command) to the stub's exports
+sim_apply() { printf '%s\n' "$1" | grep '^uci ' > "$T/ops"; awk -v dir="$D" -v ops="$T/ops" -f "$T/uci-sim.awk"; }
+canon() { awk -v dir="$D" -v ops=/dev/null -v only="$1" -f "$T/uci-sim.awk"; cat "$D/uci.export.$1"; }
+# snap_cfg NAME: the three configs in canonical form, kept as $T/snap.NAME
+snap_cfg() { for c in dhcp firewall network; do canon "$c" > /dev/null; cat "$D/uci.export.$c"; done > "$T/snap.$1"; }
+same_cfg() { snap_cfg now; if cmp -s "$T/snap.$1" "$T/snap.now"; then pass "$2"; else fail "$2" "$(diff "$T/snap.$1" "$T/snap.now" | head -n 6 | tr '\n' '|')"; fi; }
+pending_state() { cat "$R/var/run/openwrt-network.pending" 2> /dev/null; }
+
+# dns_router [LINE...]: net_router, with a dhcp config whose first (anonymous)
+# dnsmasq section holds the LINEs (each "option x 'y'" or "list x 'y'"), a lan pool, a
+# wan pool that is ignored, a pin and a host record; the firewall has zones lan and wan
+dns_router() {
+    net_router
+    rm -f "$D/applied" "$D"/init.*.fail "$R/var/run/openwrt-network.pending"
+    {
+        printf "package dhcp\n\nconfig dnsmasq\n\toption leasefile '/tmp/dhcp.leases'\n"
+        for l in "$@"; do printf '\t%s\n' "$l"; done
+        cat <<'EOF'
+
+config dhcp 'lan'
+	option interface 'lan'
+	option start '100'
+	option limit '150'
+	option leasetime '12h'
+
+config dhcp 'wan'
+	option interface 'wan'
+	option ignore '1'
+
+config host
+	option name 'nas-01'
+	option mac 'AA:BB:CC:00:00:01'
+	option ip '192.0.2.20'
+
+config domain 'cedns_nas'
+	option name 'nas.aidev.lab.hps'
+	option ip '192.0.2.20'
+	option ce_managed 'openwrt-dns-host'
+EOF
+    } > "$D/uci.export.dhcp"
+    : > "$STUB_LOG"
+}
+MAIN=cfg000000
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns-domain-change ($SH)"
+dns_router
+: > "$STUB_LOG"
+for bad in "" "set" "clear --domain aidev.lab.hps" "set --domain Aidev.lab.hps" "set --domain .lab" "set --domain lab..hps" "set --domain -lab.hps" "set --domain lab_hps" \
+    "set --domain aidev.lab.hps --window 5" "set --domain aidev.lab.hps --window 601" "set --domain aidev.lab.hps --bogus" "set --domain" "show" "clear extra"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-domain-change $bad
+    expect_eq "domain-change '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+snap_cfg base
+run "$SH" openwrt-dns-domain-change set --domain aidev.lab.hps --preview
+expect_eq "set --preview exits 10" 10 "$RC"
+expect_eq "set preview: the uci changes" "PREVIEW - nothing changed|uci set dhcp.$MAIN.domain='aidev.lab.hps'|uci set dhcp.$MAIN.local='/aidev.lab.hps/'|uci set dhcp.$MAIN.ce_dns_domain='aidev.lab.hps'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
+PREV="$OUT"
+: > "$STUB_LOG"
+run "$SH" openwrt-dns-domain-change set --domain aidev.lab.hps --window 30
+expect_eq "set exits 0" 0 "$RC"
+expect_eq "set heading" "APPLIED - rollback in 30 s unless confirmed: openwrt-network-confirm confirm dns_domain" "$(head -n 1 <<< "$OUT")"
+expect_eq "the applied changes are the preview's" "$(tail -n +2 <<< "$PREV")" "$(sed -n '2,4p' <<< "$OUT")"
+expect_eq "  then what was set" "domain aidev.lab.hps local /aidev.lab.hps/ ours=yes (dhcp.@dnsmasq[0])" "$(tail -n 1 <<< "$OUT")"
+expect_has "applied with rollback and the window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":30'
+expect_eq "call order: pending probe, session, grant, stage, apply, destroy" "confirm create grant stage apply destroy" "$(order)"
+expect_eq "three changes staged" 3 "$(staged)"
+expect_has "the state file names the check" "$(pending_state)" "check=dhcp.$MAIN.domain==aidev.lab.hps"
+expect_has "  and the confirm token" "$(pending_state)" "name=dns_domain"
+sim_apply "$OUT"
+run "$SH" openwrt-network-confirm confirm dns_domain
+expect_eq "confirm dns_domain" "CONFIRMED dns-domain-set dns_domain: kept" "$(head -n 1 <<< "$OUT")"
+snap_cfg set
+run "$SH" openwrt-dns-domain-change set --domain aidev.lab.hps
+expect_eq "the same again: NO CHANGE, exit 0" "0|NO CHANGE - domain aidev.lab.hps and local /aidev.lab.hps/ are set already" "$RC|$OUT"
+run "$SH" openwrt-dns-domain-change set --domain other.lab.hps --preview
+expect_eq "another domain of ours: preview changes the three options" "10|uci set dhcp.$MAIN.domain='other.lab.hps'|uci set dhcp.$MAIN.local='/other.lab.hps/'|uci set dhcp.$MAIN.ce_dns_domain='other.lab.hps'" "$RC|$(sed -n '2,4p' <<< "$OUT" | paste -sd '|')"
+run "$SH" openwrt-dns-domain-change clear --preview
+expect_eq "clear preview: the three options go" "10|PREVIEW - nothing changed|uci delete dhcp.$MAIN.domain|uci delete dhcp.$MAIN.local|uci delete dhcp.$MAIN.ce_dns_domain" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-domain-change clear
+expect_eq "clear exits 0" 0 "$RC"
+expect_has "  heading" "$(head -n 1 <<< "$OUT")" "confirm dns_domain"
+expect_has "  the check: domain unset" "$(pending_state)" "check=dhcp.$MAIN.domain=="
+sim_apply "$OUT"
+same_cfg base "set then clear: the configs are as they were (exactly)"
+# a confirm that finds the change in place or rolled back (rpcd's window passed)
+run "$SH" openwrt-network-confirm status
+has_status() { expect_has "$1" "$OUT" "$2"; }
+has_status "status after clear, rpcd's window not over: pending" "PENDING dns-domain-clear dns_domain"
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm status
+has_status "window over, the configs show the clear: in place" "NONE pending; the last change (dns-domain-clear dns_domain) was not confirmed but is in place"
+sim_apply "$PREV"
+run "$SH" openwrt-network-confirm status
+has_status "window over, the configs show the set again (a rollback put it back): rolled back" "NONE pending; the last change (dns-domain-clear dns_domain) was rolled back"
+# refusals
+dns_router "option domain 'lan'" "option local '/lan/'"
+: > "$STUB_LOG"
+chg_refused "set over a stock domain" "the router has domain lan and local /lan/ already, not set by openwrt-dns-domain-change" openwrt-dns-domain-change set --domain aidev.lab.hps
+chg_refused "clear of a stock domain" "domain lan and local /lan/ were not set by openwrt-dns-domain-change: not cleared" openwrt-dns-domain-change clear
+run "$SH" openwrt-dns-domain-change set --domain lan
+expect_eq "set of the very values the router has: NO CHANGE" "0|NO CHANGE - domain lan and local /lan/ are set already (not by this plugin: clear will refuse them)" "$RC|$OUT"
+dns_router "option domain 'lan'"
+chg_refused "set when only domain is set (not ours)" "the router has domain lan and local - already" openwrt-dns-domain-change set --domain aidev.lab.hps
+dns_router
+run "$SH" openwrt-dns-domain-change clear
+expect_eq "clear with no domain: not found, exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no domain is set"
+dns_router "option domain 'changed.hps'" "option local '/aidev.lab.hps/'" "option ce_dns_domain 'aidev.lab.hps'"
+chg_refused "set after the domain was changed by hand" "were changed after openwrt-dns-domain-change set aidev.lab.hps: not changed" openwrt-dns-domain-change set --domain x.lab.hps
+chg_refused "clear after the domain was changed by hand" "were changed after openwrt-dns-domain-change set aidev.lab.hps: not cleared" openwrt-dns-domain-change clear
+dns_router "option domain 'aidev.lab.hps'" "option local '/aidev.lab.hps/'" "option ce_dns_domain 'aidev.lab.hps'"
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "set while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-domain-change set --domain x.lab.hps
+run "$SH" openwrt-dns-domain-change set --domain x.lab.hps --preview
+expect_eq "  a preview is not blocked" 10 "$RC"
+rm -f "$D/rpcd.pending"
+printf '\nconfig dnsmasq '"'"'ceserve_wan'"'"'\n\toption ce_managed '"'"'openwrt-dns-serve'"'"'\n\toption ce_zone '"'"'wan'"'"'\n\tlist server '"'"'/aidev.lab.hps/127.0.0.1'"'"'\n' >> "$D/uci.export.dhcp"
+chg_refused "clear while a serve instance answers the domain" "the serve instance dhcp.ceserve_wan (zone wan) answers the domain aidev.lab.hps: deny it first" openwrt-dns-domain-change clear
+run "$SH" openwrt-dns-domain-change set --domain x.lab.hps --preview
+expect_eq "set another domain: the serve instance follows" "10|1" "$RC|$(grep -cF "uci add_list dhcp.ceserve_wan.server='/x.lab.hps/127.0.0.1'" <<< "$OUT")"
+done
+
+DOM="option domain 'aidev.lab.hps'" LOC="option local '/aidev.lab.hps/'" CED="option ce_dns_domain 'aidev.lab.hps'"
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns-address-change ($SH)"
+dns_router "$DOM" "$LOC" "$CED" "list address '/hand.aidev.lab.hps/192.0.2.99'"
+: > "$STUB_LOG"
+for bad in "" "add --name lab.aidev.lab.hps" "add --address 192.0.2.50" "add --name Lab.aidev.lab.hps --address 192.0.2.50" "add --name lab..hps --address 192.0.2.50" \
+    "add --name lab.aidev.lab.hps --address 192.0.2.256" "add --name lab.aidev.lab.hps --address 2001:db8::1" "add --name lab.aidev.lab.hps --address 192.0.2.50/24" \
+    "remove" "remove --name lab.aidev.lab.hps --address 192.0.2.50" "list --name x" "list --preview" "add --name a.aidev.lab.hps --address 192.0.2.50 --json" "list --window 30" "set" \
+    "add --name lab.aidev.lab.hps --address 192.0.2.50 --window 9"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-address-change $bad
+    expect_eq "address-change '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+run "$SH" openwrt-dns-address-change list
+expect_eq "list: the entry made by hand" "0|address hand.aidev.lab.hps address=192.0.2.99 ours=no|ok: 1 entries" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-address-change list --json
+expect_eq "list --json" '{"domain":"aidev.lab.hps","entries":[{"name":"hand.aidev.lab.hps","address":"192.0.2.99","ours":false}]}' "$OUT"
+snap_cfg base
+run "$SH" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50 --preview
+expect_eq "add --preview exits 10" 10 "$RC"
+expect_eq "add preview: both lists are rewritten whole, the new item last" "PREVIEW - nothing changed|uci add_list dhcp.$MAIN.address='/hand.aidev.lab.hps/192.0.2.99'|uci add_list dhcp.$MAIN.address='/lab.aidev.lab.hps/192.0.2.50'|uci add_list dhcp.$MAIN.ce_dns_address='lab.aidev.lab.hps'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
+PREV="$OUT"
+: > "$STUB_LOG"
+run "$SH" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+expect_eq "add exits 0" 0 "$RC"
+expect_eq "add heading" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_address" "$(head -n 1 <<< "$OUT")"
+expect_eq "the applied changes are the preview's" "$(tail -n +2 <<< "$PREV")" "$(sed -n '2,4p' <<< "$OUT")"
+expect_eq "  then the entry" "address /lab.aidev.lab.hps/192.0.2.50 in dhcp.@dnsmasq[0] ours=yes (answers lab.aidev.lab.hps and every name under it)" "$(tail -n 1 <<< "$OUT")"
+expect_has "applied with rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":60'
+expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
+expect_eq "two lists staged" 2 "$(staged)"
+expect_has "  as whole lists" "$(cat "$D/staged")" '"address":["/hand.aidev.lab.hps/192.0.2.99","/lab.aidev.lab.hps/192.0.2.50"]'
+expect_has "the state file names the check" "$(pending_state)" "check=dhcp.$MAIN.address=+/lab.aidev.lab.hps/192.0.2.50"
+# never confirmed and the configs not changed: rolled back
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm status
+expect_has "not confirmed, the config as it was: rolled back" "$OUT" "NONE pending; the last change (dns-address-add dns_address) was rolled back"
+same_cfg base "  the configs are as they were"
+sim_apply "$PREV"
+run "$SH" openwrt-network-confirm status
+expect_has "the config with the entry: in place" "$OUT" "was not confirmed but is in place"
+snap_cfg added
+run "$SH" openwrt-dns-address-change list
+expect_eq "list: ours now" "address hand.aidev.lab.hps address=192.0.2.99 ours=no|address lab.aidev.lab.hps address=192.0.2.50 ours=yes|ok: 2 entries" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+expect_eq "the same entry again: NO CHANGE, exit 0" "0|NO CHANGE - address /lab.aidev.lab.hps/192.0.2.50 is there already" "$RC|$OUT"
+chg_refused "another address for the name (ours)" "an address entry for lab.aidev.lab.hps exists already: /lab.aidev.lab.hps/192.0.2.50 (made by this plugin); remove that first" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.51
+chg_refused "an entry by hand, another address" "an address entry for hand.aidev.lab.hps exists already: /hand.aidev.lab.hps/192.0.2.99 (dhcp.@dnsmasq[0], not made by openwrt-dns-address-change)" openwrt-dns-address-change add --name hand.aidev.lab.hps --address 192.0.2.51
+chg_refused "an entry by hand, the same address" "not made by openwrt-dns-address-change" openwrt-dns-address-change add --name hand.aidev.lab.hps --address 192.0.2.99
+chg_refused "a name outside the domain" "other.lab.hps is outside the domain aidev.lab.hps (dnsmasq domain of dhcp.@dnsmasq[0]): names must be aidev.lab.hps or end in .aidev.lab.hps" openwrt-dns-address-change add --name other.lab.hps --address 192.0.2.51
+chg_refused "a name that only ends in the domain's letters" "is outside the domain" openwrt-dns-address-change add --name xaidev.lab.hps --address 192.0.2.51
+run "$SH" openwrt-dns-address-change add --name aidev.lab.hps --address 192.0.2.51 --preview
+expect_eq "the domain itself is inside it" 10 "$RC"
+run "$SH" openwrt-dns-address-change add --name a.b.c.aidev.lab.hps --address 192.0.2.51 --preview
+expect_eq "a name deep under it is inside" 10 "$RC"
+chg_refused "remove an entry by hand" "the address entry /hand.aidev.lab.hps/192.0.2.99 (dhcp.@dnsmasq[0]) was not made by openwrt-dns-address-change: not removed" openwrt-dns-address-change remove --name hand.aidev.lab.hps
+run "$SH" openwrt-dns-address-change remove --name nosuch.aidev.lab.hps
+expect_eq "remove of a name with no entry: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no address entry for nosuch.aidev.lab.hps; nothing changed"
+run "$SH" openwrt-dns-address-change remove --name lab.aidev.lab.hps --preview
+expect_eq "remove preview: the lists as they were" "10|PREVIEW - nothing changed|uci add_list dhcp.$MAIN.address='/hand.aidev.lab.hps/192.0.2.99'|uci delete dhcp.$MAIN.ce_dns_address" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-address-change remove --name lab.aidev.lab.hps
+expect_eq "remove exits 0" 0 "$RC"
+expect_eq "  heading" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_address" "$(head -n 1 <<< "$OUT")"
+expect_eq "  the removed entry" "removed: address /lab.aidev.lab.hps/192.0.2.50 from dhcp.@dnsmasq[0] ours=yes" "$(tail -n 1 <<< "$OUT")"
+expect_has "  the check" "$(pending_state)" "check=dhcp.$MAIN.ce_dns_address=-lab.aidev.lab.hps"
+sim_apply "$OUT"
+same_cfg base "add then remove: the configs are as they were (exactly)"
+# a list that was empty: the option goes again
+dns_router "$DOM" "$LOC" "$CED"
+snap_cfg empty
+run "$SH" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+sim_apply "$OUT"
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-address-change remove --name lab.aidev.lab.hps
+expect_eq "remove of the only entry: both options deleted" "uci delete dhcp.$MAIN.address|uci delete dhcp.$MAIN.ce_dns_address" "$(sed -n '2,3p' <<< "$OUT" | paste -sd '|')"
+sim_apply "$OUT"
+same_cfg empty "add then remove on an empty list: the configs are as they were (exactly)"
+# no domain: any name
+dns_router
+run "$SH" openwrt-dns-address-change add --name anything.example --address 192.0.2.50 --preview
+expect_eq "no domain set: any name" 10 "$RC"
+# a record of ours whose entry was taken out by hand
+dns_router "$DOM" "$LOC" "$CED" "list ce_dns_address 'gone.aidev.lab.hps'"
+chg_refused "our record of an entry that is gone: add refused" "our record says gone.aidev.lab.hps has an entry, but dhcp.@dnsmasq[0] has none; remove the record first" openwrt-dns-address-change add --name gone.aidev.lab.hps --address 192.0.2.50
+run "$SH" openwrt-dns-address-change remove --name gone.aidev.lab.hps --preview
+expect_eq "  remove takes the record out" "10|uci delete dhcp.$MAIN.ce_dns_address" "$RC|$(sed -n 2p <<< "$OUT")"
+dns_router "$DOM" "$LOC" "$CED" "list address '/a b/192.0.2.1'"
+chg_refused "a list item with a space is never rewritten" "has an item with a space: not rewritten" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+dns_router "$DOM" "$LOC" "$CED"
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "add while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+run "$SH" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50 --preview
+expect_eq "  a preview is not blocked" 10 "$RC"
+run "$SH" openwrt-dns-address-change list
+expect_eq "  list is not blocked" 0 "$RC"
+rm -f "$D/rpcd.pending"
+touch "$D/fail.apply"
+run "$SH" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+expect_eq "an apply failure: exit 1" 1 "$RC"
+expect_has "  nothing changed" "$ERR" "failed, nothing changed: ubus call uci apply failed"
+done
+
+fw_add_zone() { printf '\nconfig zone\n\toption name '"'"'%s'"'"'\n' "$1" >> "$D/uci.export.firewall"; shift; for n in "$@"; do printf '\tlist network '"'"'%s'"'"'\n' "$n" >> "$D/uci.export.firewall"; done; }
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns-serve-change ($SH)"
+dns_router "$DOM" "$LOC" "$CED"
+: > "$STUB_LOG"
+for bad in "" "allow" "allow --zone wan" "allow --src-ip 10.125.202.0/24" "allow --zone wan --src-ip 10.125.202.0/33" "allow --zone wan --src-ip 10.125.202.0/0" "allow --zone wan --src-ip 10.125.202.0/" \
+    "allow --zone wan --src-ip 300.1.1.1" "allow --zone wan --src-ip lan" "allow --zone 1wan --src-ip 10.0.0.1" "allow --zone averylongzonename --src-ip 10.0.0.1" "allow --zone w-an --src-ip 10.0.0.1" \
+    "deny" "deny --zone wan --src-ip 10.0.0.1" "allow --zone wan --src-ip 10.0.0.1 --window 9" "allow --zone wan --src-ip 10.0.0.1 --bogus" "list --zone wan" "allow --zone"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-serve-change $bad
+    expect_eq "serve-change '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+snap_cfg base
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+expect_eq "allow --preview exits 10" 10 "$RC"
+expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
+PREV="$OUT"
+expect_eq "preview heading" "PREVIEW - nothing changed" "$(head -n 1 <<< "$PREV")"
+expect_has "preview: the instance section, ours" "$PREV" "uci set dhcp.ceserve_wan=dnsmasq"
+expect_has "  marked" "$PREV" "uci set dhcp.ceserve_wan.ce_managed='openwrt-dns-serve'"
+expect_has "  bound to the zone's interface" "$PREV" "uci add_list dhcp.ceserve_wan.interface='wan'"
+expect_has "  not on loopback" "$PREV" "uci add_list dhcp.ceserve_wan.notinterface='lo'"
+expect_has "  no resolv file upstream" "$PREV" "uci set dhcp.ceserve_wan.noresolv='1'"
+expect_has "  the domain, to the main instance, and nothing else" "$PREV" "uci add_list dhcp.ceserve_wan.server='/aidev.lab.hps/127.0.0.1'"
+expect_eq "  one server line only" 1 "$(grep -c "dhcp.ceserve_wan.server=" <<< "$PREV")"
+expect_has "  private answers kept" "$PREV" "uci set dhcp.ceserve_wan.rebind_protection='0'"
+expect_has "the main instance leaves the zone alone" "$PREV" "uci add_list dhcp.$MAIN.notinterface='wan'"
+expect_has "the firewall rule: tcp udp 53" "$PREV" "uci set firewall.ceserve_wan.dest_port='53'"
+expect_has "  from the named source" "$PREV" "uci add_list firewall.ceserve_wan.src_ip='10.125.202.0/24'"
+expect_has "  from the zone" "$PREV" "uci set firewall.ceserve_wan.src='wan'"
+expect_has "  to the router" "$PREV" "uci set firewall.ceserve_wan.target='ACCEPT'"
+expect_eq "  no dest (so input to the router, not forward)" 0 "$(grep -c "firewall.ceserve_wan.dest=" <<< "$PREV")"
+: > "$STUB_LOG"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --window 45
+expect_eq "allow exits 0" 0 "$RC"
+expect_eq "allow heading" "APPLIED - rollback in 45 s unless confirmed: openwrt-network-confirm confirm dns_serve" "$(head -n 1 <<< "$OUT")"
+expect_eq "the applied changes are the preview's" "$(sed -n '2,$p' <<< "$PREV")" "$(grep '^uci ' <<< "$OUT")"
+expect_has "  then the serve" "$OUT" "serve zone=wan src=10.125.202.0/24 domain=aidev.lab.hps interfaces=wan forward=/aidev.lab.hps/127.0.0.1 instance=dhcp.ceserve_wan rule=firewall.ceserve_wan ours=yes"
+expect_has "applied with rollback and the window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":45'
+expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
+expect_has "the state file: both sections checked" "$(pending_state)" "check=dhcp.ceserve_wan=present firewall.ceserve_wan=present"
+sim_apply "$OUT"
+run "$SH" openwrt-network-confirm confirm dns_serve
+expect_eq "confirm dns_serve" "CONFIRMED dns-serve-allow dns_serve: kept" "$(head -n 1 <<< "$OUT")"
+run "$SH" openwrt-dns.sh show
+snap_cfg served
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+expect_eq "the same again: NO CHANGE" "0|NO CHANGE - zone wan is served already: src_ip 10.125.202.0/24, domain aidev.lab.hps (dhcp.ceserve_wan, firewall.ceserve_wan)" "$RC|$OUT"
+chg_refused "another source for a served zone" "zone wan is served already with src_ip 10.125.202.0/24" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.203.0/24
+chg_refused "a changed domain without the instance following" "deny it first" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.203.5
+run "$SH" openwrt-dns-serve-change deny --zone wan --preview
+expect_eq "deny preview" "10|PREVIEW - nothing changed|uci delete dhcp.ceserve_wan|uci delete firewall.ceserve_wan|uci delete dhcp.$MAIN.notinterface" "$RC|$(sed -n '1,4p;5p' <<< "$OUT" | paste -sd '|')"
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-serve-change deny --zone wan
+expect_eq "deny exits 0" 0 "$RC"
+expect_has "  the check: both gone" "$(pending_state)" "check=dhcp.ceserve_wan=absent firewall.ceserve_wan=absent"
+sim_apply "$OUT"
+same_cfg base "allow then deny: dhcp and firewall are as they were (exactly)"
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-serve-change deny --zone wan
+expect_eq "deny of a zone with no serve: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: zone wan has no serve; nothing changed"
+# the main instance already has a notinterface list: only what was added goes again
+dns_router "$DOM" "$LOC" "$CED" "list notinterface 'lan'" "list notinterface 'wan'"
+snap_cfg nif
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.7
+expect_eq "wan already in the main instance's notinterface: not added again" 0 "$(grep -c "dhcp.$MAIN.notinterface" <<< "$OUT")"
+expect_eq "  and no record of an addition" 0 "$(grep -c ce_main_notif <<< "$OUT")"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-serve-change deny --zone wan
+expect_eq "  deny leaves the main instance's own wan alone" 0 "$(grep -c "dhcp.$MAIN.notinterface" <<< "$OUT")"
+sim_apply "$OUT"
+same_cfg nif "  and the configs are as they were (exactly)"
+dns_router "$DOM" "$LOC" "$CED" "list notinterface 'lan'"
+snap_cfg nif2
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.7
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-serve-change deny --zone wan
+sim_apply "$OUT"
+same_cfg nif2 "a notinterface list of the router's own: wan added then taken back, lan kept (exactly)"
+# a zone of two networks, one single-source address
+dns_router "$DOM" "$LOC" "$CED"
+fw_add_zone dmz lan2 lan3
+snap_cfg two
+run "$SH" openwrt-dns-serve-change allow --zone dmz --src-ip 203.0.113.9 --preview
+expect_has "two networks: both are interfaces of the instance" "$OUT" "uci add_list dhcp.ceserve_dmz.interface='lan2'"
+expect_has "  the second too" "$OUT" "uci add_list dhcp.ceserve_dmz.interface='lan3'"
+expect_has "  both left alone by the main instance" "$OUT" "uci add_list dhcp.$MAIN.notinterface='lan3'"
+expect_has "a single address as the source" "$OUT" "uci add_list firewall.ceserve_dmz.src_ip='203.0.113.9'"
+run "$SH" openwrt-dns-serve-change allow --zone dmz --src-ip 203.0.113.9
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-serve-change deny --zone dmz
+sim_apply "$OUT"
+same_cfg two "two networks: allow then deny, exact restoration"
+# refusals
+dns_router "$DOM" "$LOC" "$CED"
+chg_refused "a zone that does not exist" "zone nosuch does not exist" openwrt-dns-serve-change allow --zone nosuch --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED"; fw_add_zone empty
+chg_refused "a zone with no network" "zone empty has no network" openwrt-dns-serve-change allow --zone empty --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED"; fw_add_zone lo loopback
+chg_refused "a zone holding loopback" "zone lo holds the loopback network" openwrt-dns-serve-change allow --zone lo --src-ip 10.0.0.1
+dns_router
+chg_refused "no domain set" "the router has no domain" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED"
+sed -i "/config dhcp 'wan'/,/ignore/{/ignore/d}" "$D/uci.export.dhcp"
+chg_refused "a DHCP pool serves the zone's network" "dhcp.wan serves DHCP on wan (zone wan): the second instance would serve it there too" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED" "option disabled '1'"
+chg_refused "the main instance disabled" "is disabled" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED" "option port '0'"
+chg_refused "the main instance with port 0" "has port 0" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED" "list notinterface 'loopback'"
+chg_refused "the main instance not on loopback" "does not listen on loopback" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED" "list interface 'lan'"
+chg_refused "the main instance's interface list lacks loopback" "interface list without loopback" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED" "list interface 'lan'" "list interface 'loopback'" "list interface 'wan'"
+chg_refused "the main instance names the zone's network" "listens on wan explicitly" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED" "list notinterface 'a b'"
+chg_refused "a notinterface item with a space" "has an item with a space: not rewritten" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+dns_router "$DOM" "$LOC" "$CED"
+printf '\nconfig dnsmasq '"'"'ceserve_wan'"'"'\n\toption interface '"'"'wan'"'"'\n' >> "$D/uci.export.dhcp"
+chg_refused "a dhcp section of that name, not ours: allow" "dhcp.ceserve_wan exists and was not made by openwrt-dns-serve-change" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+chg_refused "a dhcp section of that name, not ours: deny" "dhcp.ceserve_wan was not made by openwrt-dns-serve-change: not removed" openwrt-dns-serve-change deny --zone wan
+dns_router "$DOM" "$LOC" "$CED"
+printf '\nconfig rule '"'"'ceserve_wan'"'"'\n\toption name '"'"'mine'"'"'\n\toption target '"'"'DROP'"'"'\n' >> "$D/uci.export.firewall"
+chg_refused "a firewall rule of that name, not ours: allow" "firewall.ceserve_wan exists and was not made by openwrt-dns-serve-change" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+chg_refused "a firewall rule of that name, not ours: deny" "firewall.ceserve_wan was not made by openwrt-dns-serve-change: not removed" openwrt-dns-serve-change deny --zone wan
+dns_router "$DOM" "$LOC" "$CED"
+printf '\nconfig dnsmasq '"'"'ceserve_wan'"'"'\n\toption ce_managed '"'"'openwrt-dns-serve'"'"'\n' >> "$D/uci.export.dhcp"
+chg_refused "our instance without its rule" "exists without its firewall rule: deny the zone first" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+run "$SH" openwrt-dns-serve-change deny --zone wan --preview
+expect_eq "  deny removes the half that is there" "10|uci delete dhcp.ceserve_wan" "$RC|$(sed -n 2p <<< "$OUT")"
+dns_router "$DOM" "$LOC" "$CED"
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "allow while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1
+chg_refused "deny while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-serve-change deny --zone wan
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1 --preview
+expect_eq "  a preview is not blocked" 10 "$RC"
+rm -f "$D/rpcd.pending"
+done
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns-forward-list and -change ($SH)"
+dns_router "list server '/hand.lab/192.0.2.7'" "list server '8.8.8.8'" "list rebind_domain 'hand.lab'"
+: > "$STUB_LOG"
+for bad in "" "show" "list extra" "list --bogus" "list --preview"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-forward-list $bad
+    expect_eq "forward-list '$bad' refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-dns-forward-list list
+expect_eq "forward-list: a forwarder by hand, plain servers not listed" "0|forward hand.lab server=192.0.2.7 rebind_domain=yes ours=no|ok: 1 forwarders, rebind protection on" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-forward-list list --json
+expect_eq "forward-list --json" '{"rebind_protection":true,"forwarders":[{"domain":"hand.lab","server":"192.0.2.7","rebind_domain":true,"ours":false}]}' "$OUT"
+for bad in "" "add --domain lab.example" "add --server 192.0.2.9" "add --domain Lab.example --server 192.0.2.9" "add --domain lab..example --server 192.0.2.9" "add --domain lab.example --server lab" \
+    "add --domain lab.example --server 192.0.2.300" "add --domain lab.example --server 192.0.2.9/24" "remove" "remove --domain lab.example --server 192.0.2.9" "remove --domain lab.example --allow-private" \
+    "add --domain lab.example --server 192.0.2.9 --window 9" "add --domain lab.example --server 192.0.2.9 --bogus" "set"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-forward-change $bad
+    expect_eq "forward-change '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+# --- add without --allow-private, rebind protection on (the default)
+dns_router
+snap_cfg base
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --preview
+expect_eq "add --preview exits 10" 10 "$RC"
+expect_eq "add preview: the lists and the warning" "PREVIEW - nothing changed|uci add_list dhcp.$MAIN.server='/aidev-lan.lab.hps/10.125.202.13'|uci add_list dhcp.$MAIN.ce_dns_forward='/aidev-lan.lab.hps/10.125.202.13'|WARNING: rebind protection is on and aidev-lan.lab.hps is not in rebind_domain: private (RFC 1918) answers from 10.125.202.13 will be dropped, so a name that answers a private address gets no answer; use --allow-private to keep them" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
+: > "$STUB_LOG"
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13
+expect_eq "add exits 0" 0 "$RC"
+expect_eq "add heading" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_forward" "$(head -n 1 <<< "$OUT")"
+expect_has "  the warning is in the output" "$OUT" "WARNING: rebind protection is on and aidev-lan.lab.hps is not in rebind_domain"
+expect_eq "  no rebind_domain written" 0 "$(grep -c "rebind_domain=" <<< "$OUT")"
+expect_has "applied with rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":60'
+expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
+expect_has "the state file: the check" "$(pending_state)" "check=dhcp.$MAIN.server=+/aidev-lan.lab.hps/10.125.202.13"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-forward-list list
+expect_eq "forward-list: ours, private answers dropped" "0|forward aidev-lan.lab.hps server=10.125.202.13 rebind_domain=no ours=yes|ok: 1 forwarders, rebind protection on" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13
+expect_eq "the same again: NO CHANGE, exit 0" "0" "$RC"
+expect_has "  said, with the warning" "$OUT" "NO CHANGE - forwarder /aidev-lan.lab.hps/10.125.202.13 is there already"
+expect_has "  and the warning" "$OUT" "WARNING: rebind protection is on"
+chg_refused "another server for a domain of ours" "a forwarder for aidev-lan.lab.hps exists already: /aidev-lan.lab.hps/10.125.202.13 (dhcp.@dnsmasq[0], made by this plugin); remove it first" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.14
+run "$SH" openwrt-dns-forward-change remove --domain aidev-lan.lab.hps
+expect_eq "remove exits 0" 0 "$RC"
+expect_has "  the removed forwarder" "$OUT" "removed: forwarder /aidev-lan.lab.hps/10.125.202.13 from dhcp.@dnsmasq[0] ours=yes"
+expect_has "  the check" "$(pending_state)" "check=dhcp.$MAIN.server=-/aidev-lan.lab.hps/10.125.202.13"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+same_cfg base "add (no private) then remove: the configs are as they were (exactly)"
+run "$SH" openwrt-dns-forward-change remove --domain aidev-lan.lab.hps
+expect_eq "remove with no forwarder: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no forwarder for aidev-lan.lab.hps; nothing changed"
+# --- add with --allow-private
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --allow-private --preview
+expect_eq "add --allow-private preview: the domain goes into rebind_domain" "10|uci add_list dhcp.$MAIN.server='/aidev-lan.lab.hps/10.125.202.13'|uci add_list dhcp.$MAIN.ce_dns_forward='/aidev-lan.lab.hps/10.125.202.13'|uci add_list dhcp.$MAIN.rebind_domain='aidev-lan.lab.hps'|uci add_list dhcp.$MAIN.ce_dns_rebind='aidev-lan.lab.hps'|rebind: aidev-lan.lab.hps added to rebind_domain: private answers from 10.125.202.13 are kept" "$RC|$(sed -n '2,$p' <<< "$OUT" | paste -sd '|')"
+expect_eq "  no warning" 0 "$(grep -c WARNING <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --allow-private
+expect_has "  the check names both lists" "$(pending_state)" "dhcp.$MAIN.server=+/aidev-lan.lab.hps/10.125.202.13 dhcp.$MAIN.rebind_domain=+aidev-lan.lab.hps"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-forward-list list
+expect_eq "forward-list: private answers kept" "0|forward aidev-lan.lab.hps server=10.125.202.13 rebind_domain=yes ours=yes|ok: 1 forwarders, rebind protection on" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --allow-private
+expect_eq "the same again: NO CHANGE" "0|NO CHANGE - forwarder /aidev-lan.lab.hps/10.125.202.13 is there already" "$RC|$(head -n 1 <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change remove --domain aidev-lan.lab.hps
+expect_has "remove takes the rebind_domain entry too" "$OUT" "rebind: aidev-lan.lab.hps taken out of rebind_domain (this plugin added it)"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+same_cfg base "add --allow-private then remove: the configs are as they were (exactly)"
+# --- a forwarder first, --allow-private later (the rebind entry only)
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --allow-private --preview
+expect_eq "a forwarder of ours, now with --allow-private: only rebind_domain is added" "10|uci add_list dhcp.$MAIN.rebind_domain='aidev-lan.lab.hps'|uci add_list dhcp.$MAIN.ce_dns_rebind='aidev-lan.lab.hps'" "$RC|$(sed -n '2,3p' <<< "$OUT" | paste -sd '|')"
+# --- IPv6 and upper case
+dns_router
+run "$SH" openwrt-dns-forward-change add --domain lab6.example --server 2001:DB8::53 --preview
+expect_has "an IPv6 server, lower case" "$OUT" "server='/lab6.example/2001:db8::53'"
+# --- rebind protection off
+dns_router "option rebind_protection '0'"
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --preview
+expect_has "rebind protection off: said, no warning" "$OUT" "rebind: rebind protection is off: private answers from 10.125.202.13 are kept"
+expect_eq "  no WARNING line" 0 "$(grep -c WARNING <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --allow-private --preview
+expect_has "rebind protection off with --allow-private: the entry still goes in" "$OUT" "rebind: aidev-lan.lab.hps added to rebind_domain; rebind protection is off, so private answers from 10.125.202.13 are kept anyway"
+# --- ours only
+dns_router "list server '/hand.lab/192.0.2.7'" "list rebind_domain 'hand.lab'"
+chg_refused "remove a forwarder by hand" "the forwarder /hand.lab/192.0.2.7 (dhcp.@dnsmasq[0]) was not made by openwrt-dns-forward-change: not removed" openwrt-dns-forward-change remove --domain hand.lab
+chg_refused "add over a forwarder by hand, another server" "a forwarder for hand.lab exists already: /hand.lab/192.0.2.7 (dhcp.@dnsmasq[0], not made by openwrt-dns-forward-change); remove it first" openwrt-dns-forward-change add --domain hand.lab --server 192.0.2.8
+chg_refused "add over a forwarder by hand, the same server" "the forwarder /hand.lab/192.0.2.7 exists already (dhcp.@dnsmasq[0], not made by openwrt-dns-forward-change)" openwrt-dns-forward-change add --domain hand.lab --server 192.0.2.7
+# a rebind_domain entry that was there before stays after remove
+dns_router "list rebind_domain 'aidev-lan.lab.hps'" "list server '8.8.8.8'"
+snap_cfg pre
+run "$SH" openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --allow-private
+expect_has "a rebind_domain entry there already: not recorded as ours" "$OUT" "rebind: aidev-lan.lab.hps is in rebind_domain already (not added by this plugin): private answers from 10.125.202.13 are kept"
+expect_eq "  ce_dns_rebind not written" 0 "$(grep -c ce_dns_rebind <<< "$OUT")"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-forward-change remove --domain aidev-lan.lab.hps
+expect_has "  remove leaves it in" "$OUT" "rebind: aidev-lan.lab.hps stays in rebind_domain (not added by this plugin)"
+sim_apply "$OUT"
+same_cfg pre "  and the configs (the plain server 8.8.8.8 too) are as they were (exactly)"
+dns_router "list server '/a b/192.0.2.1'"
+chg_refused "a list item with a space is never rewritten" "has an item with a space: not rewritten" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.9
+dns_router
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "add while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.9
+run "$SH" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.9 --preview
+expect_eq "  a preview is not blocked" 10 "$RC"
+rm -f "$D/rpcd.pending"
+dns_router
+touch "$D/fail.apply"
+run "$SH" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.9
+expect_eq "an apply failure: exit 1" 1 "$RC"
+done
+
+add_routes() {
+    cat >> "$D/uci.export.network" <<'EOF'
+
+config route 'hand'
+	option interface 'mgmt'
+	option target '203.0.113.0/24'
+	option gateway '198.51.100.1'
+	option metric '10'
+
+config route
+	option name 'legacy'
+	option interface 'old'
+	option target '172.16.0.0'
+	option netmask '255.255.0.0'
+	option gateway '10.200.0.254'
+
+config route6
+	option interface 'mgmt'
+	option target '2001:db8:1::/48'
+	option gateway '2001:db8::1'
+EOF
+}
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-route-list and -change ($SH)"
+net_router; add_routes
+: > "$STUB_LOG"
+for bad in "" "show" "list extra" "list --bogus" "list --preview"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-route-list $bad
+    expect_eq "route-list '$bad' refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-route-list list
+expect_eq "route-list: by hand, a netmask form, an IPv6 route" "0|route hand target=203.0.113.0/24 gateway=198.51.100.1 interface=mgmt metric=10 section=hand ours=no|route legacy target=172.16.0.0/16 gateway=10.200.0.254 interface=old section=@route[1] ours=no|route @route6[0] target=2001:db8:1::/48 gateway=2001:db8::1 interface=mgmt section=@route6[0] ours=no|ok: 3 routes" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-route-list list --json
+expect_has "route-list --json" "$OUT" '{"name":"hand","section":"hand","family":"ipv4","target":"203.0.113.0/24","gateway":"198.51.100.1","interface":"mgmt","metric":10,"ours":false}'
+for bad in "" "add --name tenant" "add --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan" "add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9" \
+    "add --name Tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan" "add --name tenant --target 192.168.62.0 --gateway 192.0.2.9 --interface lan" \
+    "add --name tenant --target 192.168.62.0/33 --gateway 192.0.2.9 --interface lan" "add --name tenant --target 192.168.62.5/24 --gateway 192.0.2.9 --interface lan" \
+    "add --name tenant --target 192.168.62.0/24 --gateway lan --interface lan" "add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface LAN" \
+    "remove" "remove --name tenant --target 192.168.62.0/24" "add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --window 9" \
+    "add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --bogus" "add --name a__b --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan" "set"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-route-change $bad
+    expect_eq "route-change '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+snap_cfg base
+run "$SH" openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --preview
+expect_eq "add --preview exits 10" 10 "$RC"
+expect_eq "add preview: the section" "PREVIEW - nothing changed|uci set network.ceroute_tenant=route|uci set network.ceroute_tenant.interface='lan'|uci set network.ceroute_tenant.target='192.168.62.0/24'|uci set network.ceroute_tenant.gateway='192.0.2.9'|uci set network.ceroute_tenant.ce_managed='openwrt-route'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
+PREV="$OUT"
+: > "$STUB_LOG"
+run "$SH" openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan --window 90
+expect_eq "add exits 0" 0 "$RC"
+expect_eq "add heading" "APPLIED - rollback in 90 s unless confirmed: openwrt-network-confirm confirm tenant" "$(head -n 1 <<< "$OUT")"
+expect_eq "the applied changes are the preview's" "$(tail -n +2 <<< "$PREV")" "$(grep '^uci ' <<< "$OUT")"
+expect_has "applied with rollback and the window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":90'
+expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
+expect_has "the state file: the check" "$(pending_state)" "check=network.ceroute_tenant=present"
+sim_apply "$OUT"
+run "$SH" openwrt-network-confirm confirm tenant
+expect_eq "confirm tenant" "CONFIRMED route-add tenant: kept" "$(head -n 1 <<< "$OUT")"
+run "$SH" openwrt-route-list list
+expect_has "route-list: ours" "$OUT" "route tenant target=192.168.62.0/24 gateway=192.0.2.9 interface=lan section=ceroute_tenant ours=yes"
+run "$SH" openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.9 --interface lan
+expect_eq "the same again: NO CHANGE, exit 0" "0|NO CHANGE - route tenant is there already" "$RC|$OUT"
+chg_refused "the same name, another gateway" "network.ceroute_tenant exists (a route named tenant, made otherwise or with other values)" openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 192.0.2.10 --interface lan
+chg_refused "another name for a target ours routes" "the target 192.168.62.0/24 is routed by the static route network.ceroute_tenant already (via 192.0.2.9, interface lan)" openwrt-route-change add --name other --target 192.168.62.0/24 --gateway 192.0.2.10 --interface lan
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-route-change remove --name tenant --preview
+expect_eq "remove preview" "10|PREVIEW - nothing changed|uci delete network.ceroute_tenant" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-route-change remove --name tenant
+expect_eq "remove exits 0" 0 "$RC"
+expect_has "  the removed route" "$OUT" "removed: route tenant target=192.168.62.0/24 gateway=192.0.2.9 interface=lan section=ceroute_tenant ours=yes"
+expect_has "  the check" "$(pending_state)" "check=network.ceroute_tenant=absent"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+same_cfg base "add then remove: the configs are as they were (exactly)"
+run "$SH" openwrt-route-change remove --name tenant
+expect_eq "remove of a name with no route: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no route named tenant; nothing changed"
+# not ours: never removed
+chg_refused "remove a route by hand (section name)" "the route hand (network.hand) was not made by openwrt-route-change: not removed" openwrt-route-change remove --name hand
+chg_refused "remove a route by hand (option name)" "the route legacy (network.@route[1]) was not made by openwrt-route-change: not removed" openwrt-route-change remove --name legacy
+# refusals of add
+chg_refused "a target a hand route has" "the target 203.0.113.0/24 is routed by the static route network.hand already (via 198.51.100.1, interface mgmt)" openwrt-route-change add --name t2 --target 203.0.113.0/24 --gateway 198.51.100.2 --interface mgmt
+chg_refused "a target a netmask-form route has" "the target 172.16.0.0/16 is routed by the static route" openwrt-route-change add --name t2 --target 172.16.0.0/16 --gateway 10.200.0.5 --interface old
+chg_refused "an interface that does not exist" "interface nosuch does not exist" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.2.9 --interface nosuch
+chg_refused "an interface with no static address" "interface wan has no static IPv4 address in the configuration" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.2.9 --interface wan
+chg_refused "a gateway outside the interface's network" "the gateway 192.0.3.9 is outside the network of interface lan (192.0.2.0/24)" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.3.9 --interface lan
+chg_refused "the router's own address as the gateway" "the gateway 192.0.2.1 is the own address of the router on interface lan" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.2.1 --interface lan
+chg_refused "the broadcast address as the gateway" "the gateway 192.0.2.255 is the network or broadcast address of 192.0.2.0/24" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.2.255 --interface lan
+chg_refused "a default route" "is a default route: this plugin does not set one" openwrt-route-change add --name t2 --target 0.0.0.0/0 --gateway 192.0.2.9 --interface lan
+net_router; add_routes
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "add while an apply with rollback is pending" "another apply with rollback is pending" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.2.9 --interface lan
+run "$SH" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.2.9 --interface lan --preview
+expect_eq "  a preview is not blocked" 10 "$RC"
+rm -f "$D/rpcd.pending"
+touch "$D/fail.apply"
+run "$SH" openwrt-route-change add --name t2 --target 192.168.70.0/24 --gateway 192.0.2.9 --interface lan
+expect_eq "an apply failure: exit 1" 1 "$RC"
+# a route the kernel table shows is not the configuration: openwrt-routes is untouched
+net_router
+run "$SH" openwrt-route-list list
+expect_eq "no static routes: ok 0 routes" "0|ok: 0 routes" "$RC|$OUT"
+done
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns show: domain, forwarders, rebind, serve ($SH)"
+dns_router
+run "$SH" openwrt-dns show
+expect_eq "no domain, no forwarder, no serve: none of those lines" "0|0" "$(grep -c '^forwarder \|^serve ' <<< "$OUT")|$(grep -c 'domain=aidev' <<< "$OUT")"
+expect_has "  rebind protection on by default" "$OUT" "rebind protection=on domains=-"
+dns_router "option domain 'aidev.lab.hps'" "option local '/aidev.lab.hps/'" "option ce_dns_domain 'aidev.lab.hps'" "list address '/lab.aidev.lab.hps/192.0.2.50'" "list ce_dns_address 'lab.aidev.lab.hps'" "list server '/aidev-lan.lab.hps/10.125.202.13'" "list ce_dns_forward '/aidev-lan.lab.hps/10.125.202.13'" "list rebind_domain 'aidev-lan.lab.hps'" "list server '8.8.8.8'"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+sim_apply "$OUT"
+run "$SH" openwrt-dns show
+expect_has "show: domain and local" "$OUT" "dnsmasq domain=aidev.lab.hps local=/aidev.lab.hps/"
+expect_has "show: the address entry" "$OUT" "record address /lab.aidev.lab.hps/192.0.2.50 from=uci"
+expect_has "show: the forwarder, its rebind_domain, ours" "$OUT" "forwarder aidev-lan.lab.hps server=10.125.202.13 rebind_domain=yes ours=yes"
+expect_has "show: the rebind domains" "$OUT" "rebind protection=on domains=aidev-lan.lab.hps"
+expect_has "show: the serve instance" "$OUT" "serve zone=wan src=10.125.202.0/24 instance=dhcp.ceserve_wan interfaces=wan forward=/aidev.lab.hps/127.0.0.1 ours=yes"
+expect_eq "show: the serve instance is not taken for the main one (the domain is the main's)" 1 "$(grep -c '^dnsmasq domain=aidev.lab.hps' <<< "$OUT")"
+run "$SH" openwrt-dns show --json
+expect_has "show --json: forwarders" "$OUT" '"forwarders":[{"domain":"aidev-lan.lab.hps","server":"10.125.202.13","rebind_domain":true,"ours":true}]'
+expect_has "show --json: rebind" "$OUT" '"rebind":{"protection":true,"domains":["aidev-lan.lab.hps"]}'
+expect_has "show --json: serve" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.125.202.0/24","instance":"dhcp.ceserve_wan","interfaces":["wan"],"forward":"/aidev.lab.hps/127.0.0.1","ours":true}]'
+done
 
 echo
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
