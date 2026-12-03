@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-03T19:36:55Z
+Generated: 2026-12-03T20:49:53Z
 
 ## Static checks
 
@@ -2127,7 +2127,7 @@ Generated: 2026-12-03T19:36:55Z
   PASS  an apply with rollback pending: refused (exit 3)
   PASS    saying why
   PASS  reboot: exit 0, the answer first
-  PASS    the run returned before the reboot (1 s)
+  PASS    the run returned before the reboot (0 s)
   PASS    no reboot yet
   PASS    logged
   PASS    the detached job rebooted once, after the delay
@@ -3730,13 +3730,36 @@ Generated: 2026-12-03T19:36:55Z
   PASS  status after clear, rpcd's window not over: pending
   PASS  window over, the configs show the clear: in place
   PASS  window over, the configs show the set again (a rollback put it back): rolled back
-  PASS  set over a stock domain: refused (exit 3)
-  PASS  set over a stock domain: reason given
-  PASS  clear of a stock domain: refused (exit 3)
-  PASS  clear of a stock domain: reason given
+  PASS  stock pair: set preview exits 10
+  PASS    the changes, the record of the pair, what is replaced
+  PASS    nothing staged, no ubus call
+  PASS    the preview changed nothing (exactly)
+  PASS  stock pair: set applied, exit 0
+  PASS    says what it replaced
+  PASS    five changes staged
+  PASS    confirmed
+  PASS  set another domain while ours: exit 0
+  PASS    no replaced line (the record stays)
+  PASS    the record is not touched
+  PASS    the original record is kept
+  PASS  clear preview: the stock pair comes back
+  PASS  clear exits 0
+  PASS    restored line
+  PASS    the check: the stock domain is back
+  PASS  set, set again, clear: the stock config is back (exactly)
+  PASS  set over another domain: refused (exit 3)
+  PASS  set over another domain: reason given
+  PASS  clear of another domain: refused (exit 3)
+  PASS  clear of another domain: reason given
+  PASS  set when only domain lan is set: refused (exit 3)
+  PASS  set when only domain lan is set: reason given
+  PASS  set when only local /lan/ is set: refused (exit 3)
+  PASS  set when only local /lan/ is set: reason given
+  PASS  set over domain lan with another local: refused (exit 3)
+  PASS  set over domain lan with another local: reason given
+  PASS  set over local /lan/ with another domain: refused (exit 3)
+  PASS  set over local /lan/ with another domain: reason given
   PASS  set of the very values the router has: NO CHANGE
-  PASS  set when only domain is set (not ours): refused (exit 3)
-  PASS  set when only domain is set (not ours): reason given
   PASS  clear with no domain: not found, exit 4
   PASS    said
   PASS  set after the domain was changed by hand: refused (exit 3)
@@ -3790,13 +3813,36 @@ Generated: 2026-12-03T19:36:55Z
   PASS  status after clear, rpcd's window not over: pending
   PASS  window over, the configs show the clear: in place
   PASS  window over, the configs show the set again (a rollback put it back): rolled back
-  PASS  set over a stock domain: refused (exit 3)
-  PASS  set over a stock domain: reason given
-  PASS  clear of a stock domain: refused (exit 3)
-  PASS  clear of a stock domain: reason given
+  PASS  stock pair: set preview exits 10
+  PASS    the changes, the record of the pair, what is replaced
+  PASS    nothing staged, no ubus call
+  PASS    the preview changed nothing (exactly)
+  PASS  stock pair: set applied, exit 0
+  PASS    says what it replaced
+  PASS    five changes staged
+  PASS    confirmed
+  PASS  set another domain while ours: exit 0
+  PASS    no replaced line (the record stays)
+  PASS    the record is not touched
+  PASS    the original record is kept
+  PASS  clear preview: the stock pair comes back
+  PASS  clear exits 0
+  PASS    restored line
+  PASS    the check: the stock domain is back
+  PASS  set, set again, clear: the stock config is back (exactly)
+  PASS  set over another domain: refused (exit 3)
+  PASS  set over another domain: reason given
+  PASS  clear of another domain: refused (exit 3)
+  PASS  clear of another domain: reason given
+  PASS  set when only domain lan is set: refused (exit 3)
+  PASS  set when only domain lan is set: reason given
+  PASS  set when only local /lan/ is set: refused (exit 3)
+  PASS  set when only local /lan/ is set: reason given
+  PASS  set over domain lan with another local: refused (exit 3)
+  PASS  set over domain lan with another local: reason given
+  PASS  set over local /lan/ with another domain: refused (exit 3)
+  PASS  set over local /lan/ with another domain: reason given
   PASS  set of the very values the router has: NO CHANGE
-  PASS  set when only domain is set (not ours): refused (exit 3)
-  PASS  set when only domain is set (not ours): reason given
   PASS  clear with no domain: not found, exit 4
   PASS    said
   PASS  set after the domain was changed by hand: refused (exit 3)
@@ -4500,5 +4546,5 @@ Generated: 2026-12-03T19:36:55Z
   PASS  show --json: rebind
   PASS  show --json: serve
 
-Results: 4091 passed, 0 failed, 0 skipped
+Results: 4137 passed, 0 failed, 0 skipped
 VERDICT: PASS

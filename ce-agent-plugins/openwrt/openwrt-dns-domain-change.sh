@@ -14,15 +14,24 @@
 #         rest stay as they are). A domain this plugin set before is changed
 #         to DOMAIN, and the serve instances (openwrt-dns-serve-change) follow
 #         it.
-# clear   removes domain, local and the marker, and only when they are the
-#         ones set: a domain set by LuCI or by hand is never cleared.
+#         The one exception to "not set by this plugin": OpenWrt's stock pair,
+#         domain exactly lan AND local exactly /lan/ (both present), is taken
+#         over. What it replaced is recorded in ce_dns_prev_domain lan and
+#         ce_dns_prev_local /lan/ on the same section, and the output says so
+#         ("replaced: domain lan, local /lan/ ..."). A later set to another
+#         domain, while ours, keeps that record.
+# clear   removes the marker and, only when they are the ones set, restores
+#         the recorded pair (domain lan, local /lan/ again) and removes the
+#         record; with no record it removes domain and local as well. A domain
+#         set by LuCI or by hand is never cleared.
 #
 # DOMAIN: a DNS name in lower case, labels of a-z 0-9 "-" (not first or last)
 # joined by ".", at most 253 (aidev.lab.hps).
 #
 # Refused (exit 3, nothing changed): set when the router has a domain or a
-# local setting that this plugin did not make (a stock OpenWrt has domain
-# lan: clear it in LuCI first; the same values again are "NO CHANGE"); set or
+# local setting that this plugin did not make and that is not the stock pair
+# (another domain, only one of the two, lan with another local, ...; the same
+# values again are "NO CHANGE"); set or
 # clear when the domain was changed by hand after this plugin set it; clear
 # while a serve instance exists (deny it first); an apply with rollback
 # pending; no dnsmasq section. Not found (exit 4): clear with no domain set.
@@ -37,6 +46,10 @@
 #   APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_domain
 #   PREVIEW - nothing changed
 #   NO CHANGE - domain aidev.lab.hps and local /aidev.lab.hps/ are set already
+# and, when set took over the stock pair (also in the preview):
+#   replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them back)
+# and, after a clear that put the stock pair back:
+#   restored: domain lan, local /lan/ from dhcp.@dnsmasq[0] (what was there before ...)
 # Refusals and failures go to stderr.
 #
 # Needs root (rpcd sessions and uci writes over ubus).
@@ -105,7 +118,7 @@ dnsm_rows "$T/rows"
 : > "$T/noop"
 : > "$T/warn"
 : > "$T/info"
-awk -F "$TAB" -v sub_="$sub" -v dom="$domain" -v whyf="$T/why" -v nof="$T/noop" -v infof="$T/info" -v mainf="$T/main" "$DNSM_AWK"'
+awk -F "$TAB" -v sub_="$sub" -v dom="$domain" -v whyf="$T/why" -v nof="$T/noop" -v infof="$T/info" -v mainf="$T/main" -v warnf="$T/warn" -v chkf="$T/chk" "$DNSM_AWK"'
 function no(m) { print m > whyf; bad = 1 }
 $1 == "X" { dm_row("X", $2, $3, ""); next }
 $1 == "S" { dm_row("S", $2, $3, ""); next }
@@ -125,16 +138,31 @@ END {
         if (cd != mk || cl != "/" mk "/") { no("domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " were changed after openwrt-dns-domain-change set " mk ": not cleared"); exit }
         for (i = 1; i <= DM_NSERVE; i++) no("the serve instance dhcp." DM_SERVE[i] " (zone " dm_o(DM_SERVE[i], "ce_zone") ") answers the domain " mk ": deny it first (openwrt-dns-serve-change)")
         if (bad) exit
-        printf "delopt\tdhcp\t%s\tdomain\n", DM_MAINR
-        printf "delopt\tdhcp\t%s\tlocal\n", DM_MAINR
+        pd = dm_o(DM_MAIN, "ce_dns_prev_domain"); pl = dm_o(DM_MAIN, "ce_dns_prev_local")
+        if (pd != "" && pl != "") {
+            printf "set\tdhcp\t%s\tdomain\t%s\n", DM_MAINR, pd
+            printf "set\tdhcp\t%s\tlocal\t%s\n", DM_MAINR, pl
+            printf "dhcp.%s.domain==%s\n", DM_MAINR, pd > chkf
+        } else {
+            printf "delopt\tdhcp\t%s\tdomain\n", DM_MAINR
+            printf "delopt\tdhcp\t%s\tlocal\n", DM_MAINR
+            printf "dhcp.%s.domain==\n", DM_MAINR > chkf
+        }
         printf "delopt\tdhcp\t%s\tce_dns_domain\n", DM_MAINR
-        printf "removed: domain %s local /%s/ from dhcp.%s\n", mk, mk, DM_MAIN > infof
+        if (pd != "") printf "delopt\tdhcp\t%s\tce_dns_prev_domain\n", DM_MAINR
+        if (pl != "") printf "delopt\tdhcp\t%s\tce_dns_prev_local\n", DM_MAINR
+        if (pd != "" && pl != "") printf "restored: domain %s, local %s from dhcp.%s (what was there before openwrt-dns-domain-change set %s)\n", pd, pl, DM_MAIN, mk > infof
+        else printf "removed: domain %s local /%s/ from dhcp.%s\n", mk, mk, DM_MAIN > infof
         exit
     }
     want = "/" dom "/"
     if (mk == "") {
         if (cd == dom && cl == want) { print "NO CHANGE - domain " dom " and local " want " are set already (not by this plugin: clear will refuse them)" > nof; exit }
-        if (cd != "" || cl != "") { no("the router has domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " already, not set by openwrt-dns-domain-change: not changed (clear them in LuCI or by hand first)"); exit }
+        if (cd == "lan" && cl == "/lan/" && dm_o(DM_MAIN, "ce_dns_prev_domain") == "" && dm_o(DM_MAIN, "ce_dns_prev_local") == "") {
+            # OpenWrt'"'"'s stock pair: taken over, and recorded for clear
+            takeover = 1
+            print "replaced: domain lan, local /lan/ (OpenWrt'"'"'s default; clear puts them back)" > warnf
+        } else if (cd != "" || cl != "") { no("the router has domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " already, not set by openwrt-dns-domain-change: not changed (clear them in LuCI or by hand first)"); exit }
     } else {
         if (cd != mk || cl != "/" mk "/") { no("domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " were changed after openwrt-dns-domain-change set " mk ": not changed"); exit }
         if (mk == dom) { print "NO CHANGE - domain " dom " and local " want " are set already" > nof; exit }
@@ -142,6 +170,10 @@ END {
     printf "set\tdhcp\t%s\tdomain\t%s\n", DM_MAINR, dom
     printf "set\tdhcp\t%s\tlocal\t%s\n", DM_MAINR, want
     printf "set\tdhcp\t%s\tce_dns_domain\t%s\n", DM_MAINR, dom
+    if (takeover) {
+        printf "set\tdhcp\t%s\tce_dns_prev_domain\tlan\n", DM_MAINR
+        printf "set\tdhcp\t%s\tce_dns_prev_local\t/lan/\n", DM_MAINR
+    }
     # the serve instances forward the domain to this resolver: they follow it
     for (i = 1; i <= DM_NSERVE; i++) {
         s = DM_SERVE[i]
@@ -158,5 +190,5 @@ fi
 [ "$rc" = 0 ] || chg_awk_failed "$rc"
 
 mainr="$(cat "$T/main" 2> /dev/null)"
-if [ "$sub" = set ]; then chk="dhcp.$mainr.domain==$domain"; else chk="dhcp.$mainr.domain=="; fi
+if [ "$sub" = set ]; then chk="dhcp.$mainr.domain==$domain"; else chk="$(cat "$T/chk" 2> /dev/null)"; fi
 chg_finish "$preview" "dns-domain-$sub" dns_domain "$window" "$chk"

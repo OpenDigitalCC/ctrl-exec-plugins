@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-03T19:52:52Z
+Generated: 2026-12-03T21:02:12Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -556,9 +556,8 @@ Generated: 2026-12-03T19:52:52Z
   PASS    names the package
   PASS  domain set --preview exits 10
   PASS    the changes
+  PASS    the stock pair it would replace
   PASS    nothing changed
-  PASS  serve allow without a domain: refused (3)
-  PASS    said
   PASS  route add, a gateway outside the interface's network: refused (3)
   PASS    said
   PASS  route add, a target a route by hand has: refused (3)
@@ -568,7 +567,7 @@ Generated: 2026-12-03T19:52:52Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  domain, committed
+  PASS  domain, committed (the stock pair taken over and recorded)
   PASS  domain set again: NO CHANGE
   PASS  dns show: the domain
   PASS  openwrt-dns-address-change add: exits 0
@@ -617,7 +616,7 @@ Generated: 2026-12-03T19:52:52Z
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  domain cleared
+  PASS  domain cleared: the stock pair is back, the record gone
   PASS  domain, address, forward and serve, each done and undone: the configs are byte for byte as they were
   PASS  openwrt-route-change add: exits 0
   PASS    applied with rollback
@@ -1200,7 +1199,7 @@ Generated: 2026-12-03T19:52:52Z
   PASS  dhcp-leases --json: remaining seconds
   PASS  dns show exits 0
   PASS  dns show --json: the image's dnsmasq domain
-  PASS  dns resolve: an answer or a failure, no hang (exit 1, 1 s)
+  PASS  dns resolve: an answer or a failure, no hang (exit 1, 2 s)
   PASS  dns resolve: within its 15 s limit
   PASS  dns resolve: a bad name refused
   PASS  ping 127.0.0.1 exits 0
@@ -1316,9 +1315,8 @@ Generated: 2026-12-03T19:52:52Z
   PASS    names the package
   PASS  domain set --preview exits 10
   PASS    the changes
+  PASS    the stock pair it would replace
   PASS    nothing changed
-  PASS  serve allow without a domain: refused (3)
-  PASS    said
   PASS  route add, a gateway outside the interface's network: refused (3)
   PASS    said
   PASS  route add, a target a route by hand has: refused (3)
@@ -1328,7 +1326,7 @@ Generated: 2026-12-03T19:52:52Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  domain, committed
+  PASS  domain, committed (the stock pair taken over and recorded)
   PASS  domain set again: NO CHANGE
   PASS  dns show: the domain
   PASS  openwrt-dns-address-change add: exits 0
@@ -1377,7 +1375,7 @@ Generated: 2026-12-03T19:52:52Z
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  domain cleared
+  PASS  domain cleared: the stock pair is back, the record gone
   PASS  domain, address, forward and serve, each done and undone: the configs are byte for byte as they were
   PASS  openwrt-route-change add: exits 0
   PASS    applied with rollback
@@ -1508,5 +1506,5 @@ Generated: 2026-12-03T19:52:52Z
   PASS    confirmed
   PASS  the domain, the address entry, the host record, the forwarders and the serve, all undone: dhcp, firewall and network byte for byte as they were
 
-Results: 1423 passed, 0 failed, 0 skipped
+Results: 1421 passed, 0 failed, 0 skipped
 VERDICT: PASS

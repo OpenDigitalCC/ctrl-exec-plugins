@@ -67,6 +67,8 @@ config route 'byhand'
 EOF
 cat > /etc/config/dhcp <<'EOF'
 config dnsmasq
+	option domain 'lan'
+	option local '/lan/'
 	option domainneeded '1'
 	option boguspriv '1'
 	option filterwin2k '0'
@@ -122,10 +124,8 @@ snap base
 r openwrt-dns-domain-change set --domain lab.hps --preview
 check "domain set --preview exits 10" 10 "$RC"
 has "  the changes" "$OUT" ".domain='lab.hps'"
+has "  the stock pair it would replace" "$OUT" "replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them back)"
 same base "  nothing changed"
-r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
-check "serve allow without a domain: refused (3)" 3 "$RC"
-has "  said" "$ERR" "the router has no domain"
 r openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.125.202.13 --interface hpsext --preview
 check "route add, a gateway outside the interface's network: refused (3)" 3 "$RC"
 has "  said" "$ERR" "is outside the network of interface hpsext (10.99.1.0/24)"
@@ -138,7 +138,7 @@ same base "  nothing changed by any refusal"
 
 # --- domain ----------------------------------------------------------------------------
 go dns_domain openwrt-dns-domain-change set --domain lab.hps
-check "domain, committed" "lab.hps /lab.hps/ lab.hps" "$(uci -q get dhcp.@dnsmasq[0].domain) $(uci -q get dhcp.@dnsmasq[0].local) $(uci -q get dhcp.@dnsmasq[0].ce_dns_domain)"
+check "domain, committed (the stock pair taken over and recorded)" "lab.hps /lab.hps/ lab.hps lan /lan/" "$(uci -q get dhcp.@dnsmasq[0].domain) $(uci -q get dhcp.@dnsmasq[0].local) $(uci -q get dhcp.@dnsmasq[0].ce_dns_domain) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_domain) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_local)"
 r openwrt-dns-domain-change set --domain lab.hps
 has "domain set again: NO CHANGE" "$OUT" "NO CHANGE"
 r openwrt-dns show
@@ -196,7 +196,7 @@ has "  said" "$ERR" "deny it first"
 go dns_serve openwrt-dns-serve-change deny --zone wan
 check "serve denied: instance, rule and notinterface gone" "1 1 1" "$(uci -q get dhcp.ceserve_wan > /dev/null; echo $?) $(uci -q get firewall.ceserve_wan > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].notinterface > /dev/null; echo $?)"
 go dns_domain openwrt-dns-domain-change clear
-check "domain cleared" "1 1 1" "$(uci -q get dhcp.@dnsmasq[0].domain > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].local > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_dns_domain > /dev/null; echo $?)"
+check "domain cleared: the stock pair is back, the record gone" "lan /lan/ 1 1 1" "$(uci -q get dhcp.@dnsmasq[0].domain) $(uci -q get dhcp.@dnsmasq[0].local) $(uci -q get dhcp.@dnsmasq[0].ce_dns_domain > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_domain > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_local > /dev/null; echo $?)"
 same base "domain, address, forward and serve, each done and undone: the configs are byte for byte as they were"
 
 # --- routes ---------------------------------------------------------------------------------

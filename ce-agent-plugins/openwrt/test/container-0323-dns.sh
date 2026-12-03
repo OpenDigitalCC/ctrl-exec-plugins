@@ -68,10 +68,8 @@ uci commit network
 uci -q delete firewall.@zone[1].network
 uci add_list firewall.@zone[1].network=wan
 uci commit firewall
-# a stock router has domain lan and local /lan/: the operator clears them (the
-# plugin never clears what it did not set); and two names for the main instance to answer
-uci delete dhcp.@dnsmasq[0].domain
-uci delete dhcp.@dnsmasq[0].local
+# a stock router has domain lan and local /lan/: the domain change takes them over and
+# puts them back on clear, so they stay; the main instance's localservice goes
 uci delete dhcp.@dnsmasq[0].localservice
 uci commit dhcp
 printf '%s\n' "$(( $(date +%s) + 86400 )) aa:bb:cc:00:00:50 10.77.1.50 leasehost *" > /tmp/dhcp.leases

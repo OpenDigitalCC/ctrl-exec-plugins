@@ -2873,15 +2873,55 @@ has_status "window over, the configs show the clear: in place" "NONE pending; th
 sim_apply "$PREV"
 run "$SH" openwrt-network-confirm status
 has_status "window over, the configs show the set again (a rollback put it back): rolled back" "NONE pending; the last change (dns-domain-clear dns_domain) was rolled back"
-# refusals
+# the stock pair (OpenWrt's own domain lan, local /lan/): set takes it over, clear puts it back
 dns_router "option domain 'lan'" "option local '/lan/'"
+snap_cfg stock
 : > "$STUB_LOG"
-chg_refused "set over a stock domain" "the router has domain lan and local /lan/ already, not set by openwrt-dns-domain-change" openwrt-dns-domain-change set --domain aidev.lab.hps
-chg_refused "clear of a stock domain" "domain lan and local /lan/ were not set by openwrt-dns-domain-change: not cleared" openwrt-dns-domain-change clear
+run "$SH" openwrt-dns-domain-change set --domain aidev.lab.hps --preview
+expect_eq "stock pair: set preview exits 10" 10 "$RC"
+expect_eq "  the changes, the record of the pair, what is replaced" "PREVIEW - nothing changed|uci set dhcp.$MAIN.domain='aidev.lab.hps'|uci set dhcp.$MAIN.local='/aidev.lab.hps/'|uci set dhcp.$MAIN.ce_dns_domain='aidev.lab.hps'|uci set dhcp.$MAIN.ce_dns_prev_domain='lan'|uci set dhcp.$MAIN.ce_dns_prev_local='/lan/'|replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them back)" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  nothing staged, no ubus call" "0 0" "$(calls ubus) $(staged)"
+same_cfg stock "  the preview changed nothing (exactly)"
+run "$SH" openwrt-dns-domain-change set --domain aidev.lab.hps
+expect_eq "stock pair: set applied, exit 0" 0 "$RC"
+expect_has "  says what it replaced" "$OUT" "replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them back)"
+expect_eq "  five changes staged" 5 "$(staged)"
+sim_apply "$OUT"
+run "$SH" openwrt-network-confirm confirm dns_domain
+expect_eq "  confirmed" "CONFIRMED dns-domain-set dns_domain: kept" "$(head -n 1 <<< "$OUT")"
+snap_cfg takeover
+run "$SH" openwrt-dns-domain-change set --domain other.lab.hps
+expect_eq "set another domain while ours: exit 0" 0 "$RC"
+expect_eq "  no replaced line (the record stays)" 0 "$(grep -c '^replaced:' <<< "$OUT")"
+expect_eq "  the record is not touched" 3 "$(grep -c '^uci set' <<< "$OUT")"
+sim_apply "$OUT"
+run "$SH" openwrt-network-confirm confirm dns_domain
+snap_cfg second
+if grep -q "ce_dns_prev_domain 'lan'" "$T/snap.second" && grep -q "ce_dns_prev_local '/lan/'" "$T/snap.second"; then pass "  the original record is kept"; else fail "  the original record is kept" "$(grep -n ce_dns "$T/snap.second" | tr '\n' '|')"; fi
+run "$SH" openwrt-dns-domain-change clear --preview
+expect_eq "clear preview: the stock pair comes back" "10|PREVIEW - nothing changed|uci set dhcp.$MAIN.domain='lan'|uci set dhcp.$MAIN.local='/lan/'|uci delete dhcp.$MAIN.ce_dns_domain|uci delete dhcp.$MAIN.ce_dns_prev_domain|uci delete dhcp.$MAIN.ce_dns_prev_local" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-domain-change clear
+expect_eq "clear exits 0" 0 "$RC"
+expect_eq "  restored line" "restored: domain lan, local /lan/ from dhcp.@dnsmasq[0] (what was there before openwrt-dns-domain-change set other.lab.hps)" "$(tail -n 1 <<< "$OUT")"
+expect_has "  the check: the stock domain is back" "$(pending_state)" "check=dhcp.$MAIN.domain==lan"
+sim_apply "$OUT"
+same_cfg stock "set, set again, clear: the stock config is back (exactly)"
+# refusals
+dns_router "option domain 'example.com'" "option local '/example.com/'"
+: > "$STUB_LOG"
+chg_refused "set over another domain" "the router has domain example.com and local /example.com/ already, not set by openwrt-dns-domain-change" openwrt-dns-domain-change set --domain aidev.lab.hps
+chg_refused "clear of another domain" "domain example.com and local /example.com/ were not set by openwrt-dns-domain-change: not cleared" openwrt-dns-domain-change clear
+dns_router "option domain 'lan'"
+chg_refused "set when only domain lan is set" "the router has domain lan and local - already" openwrt-dns-domain-change set --domain aidev.lab.hps
+dns_router "option local '/lan/'"
+chg_refused "set when only local /lan/ is set" "the router has domain - and local /lan/ already" openwrt-dns-domain-change set --domain aidev.lab.hps
+dns_router "option domain 'lan'" "option local '/other/'"
+chg_refused "set over domain lan with another local" "the router has domain lan and local /other/ already" openwrt-dns-domain-change set --domain aidev.lab.hps
+dns_router "option domain 'other'" "option local '/lan/'"
+chg_refused "set over local /lan/ with another domain" "the router has domain other and local /lan/ already" openwrt-dns-domain-change set --domain aidev.lab.hps
+dns_router "option domain 'lan'" "option local '/lan/'"
 run "$SH" openwrt-dns-domain-change set --domain lan
 expect_eq "set of the very values the router has: NO CHANGE" "0|NO CHANGE - domain lan and local /lan/ are set already (not by this plugin: clear will refuse them)" "$RC|$OUT"
-dns_router "option domain 'lan'"
-chg_refused "set when only domain is set (not ours)" "the router has domain lan and local - already" openwrt-dns-domain-change set --domain aidev.lab.hps
 dns_router
 run "$SH" openwrt-dns-domain-change clear
 expect_eq "clear with no domain: not found, exit 4" 4 "$RC"

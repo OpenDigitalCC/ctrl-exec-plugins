@@ -1168,10 +1168,16 @@ adds `forwarders`, `rebind` and `serve`.
 `openwrt-dns-domain-change.sh set --domain DOMAIN | clear [--window S] [--preview]`
 : Sets `domain` and `local '/DOMAIN/'` on the router's dnsmasq (a lease is
   answered as `<host>.DOMAIN`, the domain is answered locally and never
-  forwarded) and our marker `ce_dns_domain`. `clear` removes the three, and
-  only when they are the ones set. Refused: `set` over a domain or local
-  setting that this plugin did not make (a stock OpenWrt has `domain lan`:
-  clear it in LuCI first; the same values again are `NO CHANGE`), either
+  forwarded) and our marker `ce_dns_domain`. OpenWrt's stock pair (`domain
+  'lan'` and `local '/lan/'`, both present) is taken over: `set` replaces it,
+  records it in `ce_dns_prev_domain` and `ce_dns_prev_local`, and prints
+  `replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them
+  back)`; a later `set` to another domain keeps the record. `clear` removes
+  the marker and restores the recorded pair (or, with no record, removes
+  `domain` and `local`), only when they are the ones set. Refused: `set` over
+  any other domain or local setting that this plugin did not make (another
+  domain, only one of the two, `lan` with another local; the same values
+  again are `NO CHANGE`), either
   when the values were changed by hand after the set, `clear` while a serve
   instance exists (deny it first). A domain change moves the serve instances
   with it. `clear` with no domain: exit 4.
