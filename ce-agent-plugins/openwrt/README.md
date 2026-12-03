@@ -866,11 +866,20 @@ NAME` within WINDOW seconds (default 60, 10-600).
   `openwrt-firewall-show` shows the rules as fw4 loaded them, with
   counters. Exit 0, 2 usage.
 
-`openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P]] [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6] [--window SECONDS] [--preview]`
+`openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P][,P[-P]..]] [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6] [--window SECONDS] [--preview]`
 : Makes `firewall.cerule_<NAME>`: `name`, `src`, `dest` (none with
   `router`), `src_ip` and `dest_ip` lists, `proto` (default `all`; `tcp
   udp` for tcpudp), `dest_port` (needs tcp, udp or tcpudp), `family`,
-  `target`. ADDR is an IPv4 or IPv6 address or prefix, at most 16 per
+  `target`. NAME: `a-z` first, then `a-z 0-9 _`, at most 20 characters,
+  no `__`, no `_` at the end. `--port` is one port or range, or a list of
+  them separated by commas (`80,443,2222,7443`, `22,8000-8010`): each a
+  port 1-65535 or a range `P1-P2` with P1 <= P2, none named twice or
+  inside another, at most 16. The list is one rule with one
+  space-separated `dest_port` (`'80 443 2222 7443'`): one preview naming
+  every port, one rollback window, one confirm, one remove. A bad entry is
+  a usage error (exit 2) that names it. `openwrt-firewall-rule-list`
+  prints the list back as given (`dest_port=80,443,2222,7443`; in
+  `--json` the uci value, `"80 443 2222 7443"`). ADDR is an IPv4 or IPv6 address or prefix, at most 16 per
   list: an inbound IPv6 rule names the outside hosts allowed in with
   `--src-ip` and the inner host with `--dest-ip`. The family is that of
   the addresses (all IPv4: `ipv4`, all IPv6: `ipv6`, mixed: none, and fw4

@@ -3,7 +3,7 @@
 # firewall rule section), IPv4 and IPv6, applied with rollback.
 #
 #   openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router
-#       --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P]]
+#       --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P][,P[-P]..]]
 #       [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6]
 #       [--window SECONDS] [--preview]
 #   openwrt-firewall-rule-change.sh remove --name NAME [--window SECONDS] [--preview]
@@ -14,8 +14,13 @@
 #         ADDR is an IPv4 or IPv6 address or prefix (192.0.2.10,
 #         198.51.100.0/24, 2001:db8::20, 2001:db8:5::/48), at most 16 per
 #         list: an inbound IPv6 rule names the outside hosts allowed in with
-#         --src-ip. --proto defaults to any; --port (the destination port)
-#         needs tcp, udp or tcpudp. The family is the addresses' (both lists
+#         --src-ip. --proto defaults to any; --port (the destination ports)
+#         needs tcp, udp or tcpudp. --port is one port or range, or a list
+#         of them separated by commas (80,443,2222,7443 or 22,8000-8010):
+#         each a port 1-65535 or a range P1-P2 with P1 <= P2, none named
+#         twice or inside another, at most 16; the rule gets them all as
+#         one dest_port, space-separated (dest_port '80 443 2222 7443'). A
+#         bad entry is a usage error naming that entry. The family is the addresses' (both lists
 #         IPv4: ipv4; both IPv6: ipv6; mixed: none, fw4 then makes the rule
 #         for each family it can), or --family; an address of another
 #         family than --family, or a source list of one family and a
@@ -25,7 +30,8 @@
 #         rule made by LuCI or by hand (it may be the one that lets the
 #         dispatcher in) is never removed.
 #
-# NAME: a-z first, then a-z 0-9 _, at most 20, no "__", no "_" at the end. A
+# NAME: a-z first, then a-z 0-9 _, at most 20 characters, no "__", no "_" at
+# the end (the section is cerule_<NAME>: uci's limits on a name). A
 # rule that is there already, identical, is not made twice: "NO CHANGE",
 # exit 0.
 #
@@ -64,9 +70,11 @@ HERE="${0%/*}"
 
 usage() {
     echo "usage: openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router" >&2
-    echo "         --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P]]" >&2
+    echo "         --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P][,P[-P]..]]" >&2
     echo "         [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6] [--window SECONDS] [--preview]" >&2
     echo "       openwrt-firewall-rule-change.sh remove --name NAME [--window SECONDS] [--preview]" >&2
+    echo "  NAME: a-z first, then a-z 0-9 _, at most 20 characters (no __, no _ at the end)" >&2
+    echo "  --port: up to 16 ports or ranges P1-P2 (P1 <= P2), separated by commas, such as 80,443,8000-8010" >&2
     exit 2
 }
 bad() { echo "openwrt-firewall-rule-change: $1" >&2; usage; }
@@ -75,11 +83,37 @@ zone_ok() {
     case "$1" in ''|[!A-Za-z]*|*[!A-Za-z0-9_]*) return 1 ;; esac
     [ "${#1}" -le 11 ]
 }
-port_ok() {
-    case "$1" in
-        *-*) num_ok "${1%-*}" 1 65535 && num_ok "${1#*-}" 1 65535 && [ "${1%-*}" -lt "${1#*-}" ] ;;
-        *) num_ok "$1" 1 65535 ;;
-    esac
+# port_list VALUE: the ports and ranges of VALUE (commas) space-separated in
+# PORTS, in the order given; a bad entry is a usage error naming it
+port_list() {
+    PORTS='' pl_spans='' pl_rest="$1,"
+    pl_k=0
+    while [ -n "$pl_rest" ]; do
+        pl_x="${pl_rest%%,*}"
+        pl_rest="${pl_rest#*,}"
+        case "$pl_x" in
+            '') bad "--port: an empty entry (a comma at an end, or two together)" ;;
+            *-*-*) bad "--port: $pl_x is not a port or a range P1-P2" ;;
+            *-*)
+                pl_lo="${pl_x%-*}" pl_hi="${pl_x#*-}"
+                num_ok "$pl_lo" 1 65535 && num_ok "$pl_hi" 1 65535 || bad "--port: $pl_x is not a range P1-P2 of ports 1-65535"
+                [ "$pl_lo" -le "$pl_hi" ] || bad "--port: $pl_x runs backwards (P1 must not be above P2)" ;;
+            *)
+                num_ok "$pl_x" 1 65535 || bad "--port: $pl_x is not a port 1-65535"
+                pl_lo="$pl_x" pl_hi="$pl_x" ;;
+        esac
+        # each entry before: LO:HI:ENTRY
+        for pl_s in $pl_spans; do
+            pl_a="${pl_s%%:*}" pl_s="${pl_s#*:}"
+            pl_b="${pl_s%%:*}" pl_s="${pl_s#*:}"
+            [ "$pl_x" != "$pl_s" ] || bad "--port names $pl_x twice"
+            [ "$pl_hi" -lt "$pl_a" ] || [ "$pl_lo" -gt "$pl_b" ] || bad "--port: $pl_x overlaps $pl_s"
+        done
+        pl_spans="$pl_spans $pl_lo:$pl_hi:$pl_x"
+        PORTS="${PORTS:+$PORTS }$pl_x"
+        pl_k=$((pl_k + 1))
+    done
+    [ "$pl_k" -le 16 ] || bad "--port: at most 16 ports or ranges"
 }
 # addr_fam VALUE: prints 4 or 6 for an IPv4 or IPv6 address or prefix; 1 if
 # it is neither
@@ -131,7 +165,7 @@ while [ $# -gt 0 ]; do
     esac
     v="$2"
     case "$1" in
-        --name) cename_ok "$v" || bad "--name: a-z first, then a-z 0-9 _, at most 20, no __ and no _ at the end"; name="$v" ;;
+        --name) cename_ok "$v" || bad "--name: a-z first, then a-z 0-9 _, at most 20 characters, no __ and no _ at the end"; name="$v" ;;
         --src) zone_ok "$v" || bad "--src: a firewall zone name"; src="$v" ;;
         --dest) [ "$v" = router ] || zone_ok "$v" || bad "--dest: a firewall zone name, or router"; dest="$v" ;;
         --target)
@@ -146,7 +180,7 @@ while [ $# -gt 0 ]; do
                 any) proto=all ;;
                 *) bad "--proto: tcp, udp, tcpudp, icmp or any" ;;
             esac ;;
-        --port) port_ok "$v" || bad "--port: a port 1-65535 or a range P-P"; port="$v" ;;
+        --port) port_list "$v"; port="$PORTS" ;;
         --src-ip) addr_list --src-ip "$v"; sips="$LIST"; sfam="$FAMS" ;;
         --dest-ip) addr_list --dest-ip "$v"; dips="$LIST"; dfam="$FAMS" ;;
         --family)

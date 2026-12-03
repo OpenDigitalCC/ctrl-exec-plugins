@@ -280,6 +280,28 @@ r openwrt-network-confirm status
 has "status: rolled back" "$OUT" "the last change (rule-add no_agent) was rolled back"
 r openwrt-firewall-rule-change remove --name Allow-agent
 check "the hand-made rule's name is no name of ours (usage)" 2 "$RC"
+# a list of ports: one rule
+r openwrt-firewall-rule-change add --name web_list --src wan --dest lan --dest-ip 192.0.2.30 --proto tcp --port 80,443,2222,7443,8000-8010 --target accept --preview
+has "rule with a port list: the preview names every port" "$OUT" "uci set firewall.cerule_web_list.dest_port='80 443 2222 7443 8000-8010'"
+r openwrt-firewall-rule-change add --name web_list --src wan --dest lan --dest-ip 192.0.2.30 --proto tcp --port 80,443,2222,7443,8000-8010 --target accept --window 10
+check "rule with a port list exits 0" 0 "$RC"
+check "  committed as one dest_port" "80 443 2222 7443 8000-8010" "$(uci -q get firewall.cerule_web_list.dest_port)"
+fwp="$(fw4 print 2>/dev/null | grep 'fw4: web_list')"
+info "fw4 print, the list rule: $(printf '%s\n' "$fwp" | tr '\t' ' ')"
+has "  fw4 makes one rule for every port" "$fwp" 'tcp dport { 80, 443, 2222, 7443, 8000-8010 }'
+check "  fw4 makes it once" 1 "$(printf '%s\n' "$fwp" | grep -c .)"
+r openwrt-network-confirm confirm web_list
+check "  confirmed" "CONFIRMED rule-add web_list: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
+r openwrt-firewall-rule-list list
+has "  listed back as given" "$OUT" "rule web_list src=wan dest=lan dest_ip=192.0.2.30 proto=tcp dest_port=80,443,2222,7443,8000-8010 family=ipv4 target=ACCEPT section=cerule_web_list ours=yes"
+r openwrt-firewall-rule-change add --name web_list --src wan --dest lan --dest-ip 192.0.2.30 --proto tcp --port 80,443,2222,7443,8000-8010 --target accept
+check "  the same list again: NO CHANGE" "0 NO CHANGE - firewall rule web_list is there already" "$RC $(printf '%s\n' "$OUT" | head -n 1)"
+r openwrt-firewall-rule-change add --name web_bad --src wan --dest lan --proto tcp --port 80,443,70000 --target accept
+check "  a bad entry: usage, named" "2 yes" "$RC $(printf '%s\n' "$ERR" | grep -q '70000 is not a port' && echo yes || echo no)"
+r openwrt-firewall-rule-change remove --name web_list --window 10
+r openwrt-network-confirm confirm web_list
+check "  removed as one" "CONFIRMED rule-remove web_list: kept|" "$(printf '%s\n' "$OUT" | head -n 1)|$(uci -q get firewall.cerule_web_list)"
+same base "rule with a port list: add then remove, both confirmed: configs as at the start"
 
 # --- block (no rollback) ---------------------------------------------------------------
 r openwrt-block-change block --mac aa:bb:cc:00:00:05 --preview

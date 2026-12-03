@@ -1490,7 +1490,7 @@ fi
 heading "openwrt-firewall-rule-change: arguments ($SH)"
 fw_router
 : > "$STUB_LOG"
-for bad in "--name Ssh6" "--name ssh__6" "--src a-b" "--dest a-b" "--target allow" "--proto sctp" "--port 0" "--port 22-22" \
+for bad in "--name Ssh6" "--name ssh__6" "--src a-b" "--dest a-b" "--target allow" "--proto sctp" "--port 0" "--port 23-22" \
     "--src-ip 2001:db8::/129" "--src-ip 192.0.2.0/33" "--src-ip host.example" "--src-ip 2001:db8:5::/48,2001:db8:5::/48" \
     "--src-ip 192.0.2.1/24/1" "--dest-ip 192.0.2.20" "--family 5" "--family 4" "--window 601" "--bogus x"; do
     # shellcheck disable=SC2086  # SSH6 then the bad pair, split into words
@@ -1507,6 +1507,36 @@ for bad in "add --name r1 --src wan --dest lan" "add --name r1 --src wan --targe
     run "$SH" openwrt-firewall-rule-change $bad
     expect_eq "rule '$bad' refused (exit 2)" 2 "$RC"
 done
+# a port list: each bad entry is refused, named
+while IFS='|' read -r plist named; do
+    run "$SH" openwrt-firewall-rule-change add --name r1 --src wan --dest lan --target accept --proto tcp --port "$plist"
+    expect_eq "port list '$plist' refused (exit 2)" 2 "$RC"
+    expect_has "  names '$named'" "$ERR" "$named"
+done <<'PLISTS'
+80,443,0,7443|--port: 0 is not a port 1-65535
+80,65536|--port: 65536 is not a port 1-65535
+80,http|--port: http is not a port 1-65535
+80,080|--port: 080 is not a port 1-65535
+80,8010-8000|--port: 8010-8000 runs backwards
+80,1-2-3|--port: 1-2-3 is not a port or a range P1-P2
+80,8000-x|--port: 8000-x is not a range P1-P2
+80,443,80|--port names 80 twice
+8000-8010,8000-8010|--port names 8000-8010 twice
+8000-8010,8005|--port: 8005 overlaps 8000-8010
+8005,8000-8010|--port: 8000-8010 overlaps 8005
+8000-8010,8010-8020|--port: 8010-8020 overlaps 8000-8010
+80,,443|--port: an empty entry
+80,443,|--port: an empty entry
+,80|--port: an empty entry
+1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17|--port: at most 16 ports or ranges
+PLISTS
+run "$SH" openwrt-firewall-rule-change add --name r1 --src wan --dest lan --target accept --proto icmp --port 80,443
+expect_eq "a port list needs tcp, udp or tcpudp (exit 2)" 2 "$RC"
+run "$SH" openwrt-firewall-rule-change add --name r1 --src wan --dest lan --target accept --port 80,443
+expect_has "the usage names the name rule" "$ERR" "NAME: a-z first, then a-z 0-9 _, at most 20 characters"
+run "$SH" openwrt-firewall-rule-change add --name abcdefghij_klmnopqrst1 --src wan --dest lan --target accept
+expect_eq "a name of 22 characters refused (exit 2)" 2 "$RC"
+expect_has "  the reason names the limit" "$ERR" "at most 20 characters"
 expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
 
 heading "openwrt-firewall-rule-change: preview and refusals ($SH)"
@@ -1525,6 +1555,12 @@ expect_has "--family 6 without addresses" "$OUT" "uci set firewall.cerule_icmp6.
 run "$SH" openwrt-firewall-rule-change add --name v4 --src wan --dest lan --dest-ip 192.0.2.20 --proto tcpudp --port 8000-8010 --target accept --preview
 expect_has "IPv4 addresses: family ipv4, tcpudp, a range" "$OUT$(grep -c . <<< "$OUT")" "uci set firewall.cerule_v4.family='ipv4'"
 expect_has "  tcp udp" "$OUT" "uci set firewall.cerule_v4.proto='tcp udp'"
+expect_has "  the range as given" "$OUT" "uci set firewall.cerule_v4.dest_port='8000-8010'"
+run "$SH" openwrt-firewall-rule-change add --name web_hps --src wan --dest lan --src-ip 203.0.113.7 --dest-ip 192.0.2.30 --proto tcp --port 80,443,2222,7443 --target accept --preview
+expect_eq "a port list: one rule, one dest_port naming every port" "PREVIEW - nothing changed|uci set firewall.cerule_web_hps=rule|uci set firewall.cerule_web_hps.name='web_hps'|uci set firewall.cerule_web_hps.src='wan'|uci set firewall.cerule_web_hps.dest='lan'|uci add_list firewall.cerule_web_hps.src_ip='203.0.113.7'|uci add_list firewall.cerule_web_hps.dest_ip='192.0.2.30'|uci set firewall.cerule_web_hps.proto='tcp'|uci set firewall.cerule_web_hps.dest_port='80 443 2222 7443'|uci set firewall.cerule_web_hps.family='ipv4'|uci set firewall.cerule_web_hps.target='ACCEPT'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  exit 10" 10 "$RC"
+run "$SH" openwrt-firewall-rule-change add --name mix --src wan --dest router --proto tcpudp --port 22,8000-8010,53,53000-53010,5353-5353 --target accept --preview
+expect_has "ports and ranges mixed, in the order given" "$OUT" "uci set firewall.cerule_mix.dest_port='22 8000-8010 53 53000-53010 5353-5353'"
 chg_refused "a source zone that does not exist" "zone dmz does not exist (--src)" openwrt-firewall-rule-change add --name r1 --src dmz --dest lan --target accept
 chg_refused "a destination zone that does not exist" "zone dmz does not exist (--dest)" openwrt-firewall-rule-change add --name r1 --src wan --dest dmz --target accept
 chg_refused "a rule of that name, made otherwise" "firewall.cerule_ssh6 exists (a rule named ssh6, made otherwise)" openwrt-firewall-rule-change add --name ssh6 --src wan --dest lan --proto tcp --port 23 --target accept
@@ -1534,6 +1570,17 @@ expect_eq "no change staged for any refusal" 0 "$(staged)"
 run "$SH" openwrt-firewall-rule-change $SSH6
 expect_eq "the same rule again: NO CHANGE, exit 0" "0|NO CHANGE - firewall rule ssh6 is there already" "$RC|$(head -n 1 <<< "$OUT")"
 expect_eq "  nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
+printf '\nconfig rule %s\n\toption name %s\n\toption src %s\n\toption dest %s\n\toption proto %s\n\toption dest_port %s\n\toption target %s\n' \
+    "'cerule_web4'" "'web4'" "'wan'" "'lan'" "'tcp'" "'80 443 2222 7443'" "'ACCEPT'" >> "$D/uci.export.firewall"
+: > "$STUB_LOG"
+run "$SH" openwrt-firewall-rule-change add --name web4 --src wan --dest lan --proto tcp --port 80,443,2222,7443 --target accept
+expect_eq "a port list rule again: NO CHANGE, exit 0" "0|NO CHANGE - firewall rule web4 is there already" "$RC|$(head -n 1 <<< "$OUT")"
+expect_eq "  nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
+chg_refused "the same name, the ports in another order" "firewall.cerule_web4 exists (a rule named web4, made otherwise)" openwrt-firewall-rule-change add --name web4 --src wan --dest lan --proto tcp --port 443,80,2222,7443 --target accept
+run "$SH" openwrt-firewall-rule-list list
+expect_has "rule list prints the port list back as given" "$OUT" "rule web4 src=wan dest=lan proto=tcp dest_port=80,443,2222,7443 target=ACCEPT section=cerule_web4 ours=yes"
+run "$SH" openwrt-firewall-rule-list list --json
+expect_has "  --json: the uci value" "$OUT" '"dest_port":"80 443 2222 7443"'
 
 heading "openwrt-firewall-rule-change: apply, confirm, remove ($SH)"
 fw_router
@@ -1555,6 +1602,11 @@ printf '\nconfig rule\n\toption name %s\n\toption src %s\n\toption target %s\n' 
 chg_refused "remove of a hand-made rule" "the rule named web_in (firewall.@rule[3]) was not made by openwrt-firewall-rule-change: not removed" openwrt-firewall-rule-change remove --name web_in
 run "$SH" openwrt-firewall-rule-change remove --name nosuch
 expect_eq "remove of no such rule: exit 4" 4 "$RC"
+: > "$STUB_LOG"
+run "$SH" openwrt-firewall-rule-change add --name web_hps --src wan --dest lan --dest-ip 192.0.2.30 --proto tcp --port 80,443,2222,7443 --target accept --window 30
+expect_eq "a port list applies as one rule, one window" "0|APPLIED - rollback in 30 s unless confirmed: openwrt-network-confirm confirm web_hps" "$RC|$(head -n 1 <<< "$OUT")"
+expect_has "  one dest_port staged" "$(cat "$D/staged")" '"dest_port":"80 443 2222 7443"'
+expect_eq "  one apply with rollback" 1 "$(grep -c 'call uci apply' "$STUB_LOG")"
 done
 
 for SH in "${SHELLS[@]}"; do
