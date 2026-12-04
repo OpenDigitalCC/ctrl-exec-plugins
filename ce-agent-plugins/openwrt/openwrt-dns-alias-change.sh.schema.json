@@ -1,0 +1,83 @@
+{
+  "version": "1",
+  "description": "Add, remove or list DNS aliases: a name dnsmasq answers as a CNAME of another name it knows, so the alias follows the target's address, a DHCP lease's too (uci dhcp section type cname). add: alias name and target name; dnsmasq is reloaded as soon as the change is applied. The target must be a name dnsmasq knows itself (a lease, a host record, another alias); with none by that name the alias answers a CNAME and no address. Refused (exit 3, nothing changed): a wildcard (*) name (dnsmasq 2.90 and 2.93 never answer for it), an alias that is its target or would loop, an alias that has a cname already (ours with another target: remove it first; not ours: refused) or is a host record, address entry or static host already, or an apply with rollback pending; an identical alias of ours is 'NO CHANGE', exit 0. remove: by alias name, only a cname this plugin made. list: every cname, with whether this plugin made it (ours); text by default, with json one JSON object; changes nothing. add and remove are applied with OpenWrt's rollback (rpcd): they return at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm dns_alias within the window, or the router restores its dhcp config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm, no change or list, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (remove), 10 preview. add and remove need root.",
+  "read_only": false,
+  "destructive": true,
+  "idempotent": true,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "add, remove or list.",
+        "enum": [
+          "add",
+          "remove",
+          "list"
+        ]
+      },
+      "name": {
+        "type": "string",
+        "description": "The alias, a DNS name in lower case, such as registry.aidev.internal (add, remove).",
+        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+        "maxLength": 253
+      },
+      "target": {
+        "type": "string",
+        "description": "The name the alias follows, such as node1.lab.hps: a name dnsmasq knows (a DHCP lease, a host record, another alias) (add).",
+        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+        "maxLength": 253
+      },
+      "json": {
+        "type": "boolean",
+        "description": "list: one JSON object instead of text lines."
+      },
+      "text": {
+        "type": "boolean",
+        "description": "list: accepted and changes nothing: text is the default."
+      },
+      "window": {
+        "type": "integer",
+        "description": "Seconds until rpcd rolls the change back unless it is confirmed. Default 60.",
+        "minimum": 10,
+        "maximum": 600
+      },
+      "preview": {
+        "type": "boolean",
+        "description": "Print the uci changes and change nothing (exit 10)."
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "argv": [
+    {
+      "arg": "action"
+    },
+    {
+      "arg": "name",
+      "flag": "--name"
+    },
+    {
+      "arg": "target",
+      "flag": "--target"
+    },
+    {
+      "arg": "json",
+      "flag": "--json"
+    },
+    {
+      "arg": "text",
+      "flag": "--text"
+    },
+    {
+      "arg": "window",
+      "flag": "--window"
+    },
+    {
+      "arg": "preview",
+      "flag": "--preview"
+    }
+  ]
+}

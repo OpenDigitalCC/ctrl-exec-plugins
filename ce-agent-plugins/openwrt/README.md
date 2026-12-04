@@ -54,6 +54,7 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-dns-serve-change` | let one outside source ask the router's own dnsmasq (the main instance answers on the zone; one firewall rule), with rollback | yes |
 | `openwrt-dns-forward-list` | the domains forwarded to another DNS server, and their `rebind_domain` entries | no |
 | `openwrt-dns-forward-change` | add or remove a DNS forwarder for a domain, with rollback | yes |
+| `openwrt-dns-alias-change` | add, remove or list a DNS alias (dnsmasq `cname`) that follows its target's address, a DHCP lease's too, with rollback | yes |
 | `openwrt-route-list` | the static routes of the configuration (not the kernel table: `openwrt-routes`) | no |
 | `openwrt-route-change` | add or remove a static IPv4 route, with rollback | yes |
 
@@ -357,6 +358,7 @@ openwrt-route-list = /opt/ctrl-exec-scripts/openwrt-route-list.sh profile=openwr
 openwrt-route-change = /opt/ctrl-exec-scripts/openwrt-route-change.sh profile=openwrt
 openwrt-dns-forward-list = /opt/ctrl-exec-scripts/openwrt-dns-forward-list.sh profile=openwrt
 openwrt-dns-forward-change = /opt/ctrl-exec-scripts/openwrt-dns-forward-change.sh profile=openwrt
+openwrt-dns-alias-change = /opt/ctrl-exec-scripts/openwrt-dns-alias-change.sh profile=openwrt
 ```
 
 `input=raw` (the pre-shared key, the backup to restore) and
@@ -1137,7 +1139,7 @@ an address change); otherwise the change rolls back.
 
 ## The scripts of 0.3.23
 
-Seven scripts for DNS and static routes. Every change script is applied with
+Seven scripts for DNS and static routes (0.3.24 adds an eighth, `openwrt-dns-alias-change`, below). Every change script is applied with
 rollback like the others (`--window`, default 60 s, 10-600; confirm with
 `openwrt-network-confirm confirm TOKEN`; `--preview` prints the uci changes
 under `PREVIEW - nothing changed` and exits 10), refuses with exit 3 and
@@ -1154,6 +1156,7 @@ instance of `openwrt-dns-serve-change` (0.3.24 makes none); the scripts read its
 | `dns_address` | `openwrt-dns-address-change` |
 | `dns_serve` | `openwrt-dns-serve-change` |
 | `dns_forward` | `openwrt-dns-forward-change` |
+| `dns_alias` | `openwrt-dns-alias-change` |
 | the route's `NAME` | `openwrt-route-change` |
 
 `openwrt-dns.sh show` reports all of it: `dnsmasq domain=... local=...`, the
@@ -1161,7 +1164,7 @@ address entries (`record address /name/ip`), the forwarders
 (`forwarder DOMAIN server=ADDR rebind_domain=yes|no ours=yes|no`), the
 rebind state (`rebind protection=on|off domains=...`) and each serve
 (`serve zone=... src=... main=dhcp.@dnsmasq[0] ours=yes`; a 0.3.23 serve instance as `instance=dhcp.ceserve_ZONE ...`); `--json`
-adds `forwarders`, `rebind` and `serve`.
+adds `forwarders`, `rebind`, `serve` and `aliases` (the `cname` sections: `alias NAME target=NAME ours=yes|no`).
 
 ### DNS domain and address entries (tenant routers)
 
@@ -1282,6 +1285,84 @@ make, or half a pair (a record without its rule, a rule without its record:
 deny the zone first); an allow for a zone served already from another source
 (deny first; the same values are `NO CHANGE`). `deny` of a zone with no
 serve: exit 4.
+
+### DNS aliases that follow a lease (0.3.24)
+
+`openwrt-dns-alias-change.sh add --name ALIAS --target NAME | remove --name ALIAS | list [--json] [--window S] [--preview]`
+: An alias is a name dnsmasq answers as a CNAME of another name it knows, so
+  the alias has the address the target has now: a target that is known only
+  from a DHCP lease follows the lease, and a lease that changes address moves
+  the alias with it, with no change to the alias. The alias may be outside the
+  router's domain (`registry.aidev.internal` for `node1.lab.hps`). `add` makes
+  `dhcp.cealias_<ALIAS>` (each `.` and `-` as `_`; `_2`, `_3` when that name is
+  taken): a `config cname` section with `option cname ALIAS`, `option target
+  NAME` and `option ce_managed 'openwrt-dns-alias'`. `remove` deletes the
+  section of an alias this plugin made and gives `/etc/config/dhcp` back byte
+  for byte. The change is applied with rollback (confirm token `dns_alias`) and
+  dnsmasq is reloaded as soon as it is applied, so the alias answers when the
+  script returns. `list` shows every `cname` section, ours or not;
+  `openwrt-dns show` shows them as `alias NAME target=NAME ours=yes|no` and in
+  `--json` as `aliases`.
+
+Refused (exit 3): a wildcard (`*`); an alias that is its target, or whose
+target already leads back to it (dnsmasq stops with `CNAME loop`, so the
+router would lose its resolver); an alias that has a `cname` already (ours with
+another target: remove it first; not ours: refused; the same alias and target
+of ours is `NO CHANGE`; dnsmasq stops on a duplicate `cname`, too); an alias
+that is a host record, an address entry or a static host of the configuration
+(a cname would hide it); `remove` of a `cname` this plugin did not make. An
+alias or target that is an address, in upper case or not a name is a usage
+error (exit 2). `remove` of an alias with no section: exit 4.
+
+The mechanism is OpenWrt's own: the dnsmasq init script of both releases turns
+each `cname` section (options `cname` and `target`, no `instance` or the
+instance's) into `--cname=<cname>,<target>`: `dhcp_cname_add` at lines 765-776
+of `/etc/init.d/dnsmasq` on 24.10.4 (called at line 1227: `config_foreach
+filter_dnsmasq cname dhcp_cname_add "$cfg"`) and at lines 777-788 on 25.12.6
+(line 1242); both end in `xappend "--cname=${cname},${target}"`. No raw
+`dnsmasq.conf` line is written.
+
+Wildcards are refused, with the reason in the message. `dnsmasq --help` of
+2.90 (24.10.4) and 2.93 (25.12.6) shows `--cname=<alias>,<target>[,<ttl>]`, no
+wildcard form. Both versions start with `cname=*.wild.aidev.internal,T`
+without a complaint, and then answer nothing for `a.wild.aidev.internal` or
+`wild.aidev.internal` (REFUSED; tested with both images' dnsmasq, a lease
+name as the target): the `*` is a literal character of
+the alias, which only the query for the name `*.wild.aidev.internal` itself
+matches. A wildcard that follows a lease does not exist in dnsmasq; name each
+alias. (`openwrt-dns-address-change` answers a wildcard, but with a fixed IPv4
+address, so it cannot follow a lease.)
+
+What dnsmasq does with the target is its own rule: the target must be a name
+dnsmasq knows itself, from a host record, a DHCP lease (the host name, and
+`host.DOMAIN` when a domain is set) or another `cname`. When it knows none by
+that name (a lease that has not been issued yet, a client that has gone, the
+wrong spelling) the alias still answers, with the CNAME record to the target
+and no address record: a lookup gives `registry.aidev.internal canonical name =
+node1.lab.hps` and nothing more, and a client cannot connect. The alias
+answers with an address from the moment the target has a lease, with no change
+to the alias (shown in the container test). The script does not look for the
+target: a lease that is not there yet cannot be seen, so a target dnsmasq does
+not know yet is not refused. An alias that is the name of a lease is not
+refused either (the script cannot see leases): dnsmasq answers the CNAME for
+that name and the lease name is hidden, so give an alias a name no machine
+has.
+
+What was shown, and where: `test/container-0324-alias.sh` boots the image's
+own init (24.10.4 and 25.12.6), makes the router's lan one end of a veth pair
+and runs a DHCP client (busybox `udhcpc`, hostname `leasebox`) on the other
+end: a real DHCP exchange with the image's own dnsmasq, whose lease file shows
+the lease. After `add` the alias resolves to the lease's address in the first
+query; the lease is then lost (dnsmasq stopped and its lease file emptied, as
+on a reboot that clears `/tmp`) and the client asks for another address and
+gets it: the alias follows, `/etc/config/dhcp` untouched; an alias for a
+target whose lease comes later answers the CNAME alone until the client gets
+its lease, then the address; `remove` leaves `dhcp`, `firewall` and `network`
+byte for byte (sha256) as before. A wildcard `cname` written by hand into uci
+is shown to start dnsmasq and answer nothing. Left for a real router: a lease
+from a client across a switch, a DHCPRELEASE (this container cannot send one:
+the client address is not configured on a second host), a client that changes
+its host name, and dnsmasq running under `ujail` (set aside in the container).
 
 ### DNS forwarders and static routes (the house router)
 
@@ -1469,8 +1550,8 @@ those checks SKIP. A known container-only failure is still a FAIL, marked
 procd, so nothing reacts to `config.change`. For the DNS scripts
 `test/container.sh` therefore boots a second container per variant from the
 image's own `/sbin/init` (procd, netifd, rpcd, dnsmasq; `--cap-add NET_ADMIN`,
-still `--network none`) and runs `test/container-0323-dns.sh` and
-`test/container-0324-dns.sh`, one fresh container each: dummy `wan` and
+still `--network none`) and runs `test/container-0323-dns.sh`,
+`test/container-0324-dns.sh` and `test/container-0324-alias.sh`, one fresh container each: dummy `wan` and
 `lan` interfaces, the plugin's changes, the image's own dnsmasq init script
 starting the real instance (with `ujail` set aside: a container cannot run
 jails), and `nslookup` against it. The first covers the domain, address,
@@ -1481,7 +1562,9 @@ before. The second covers `openwrt-dns-serve-change` (serve section above):
 the zone's address answering at once after `allow`, one process and one
 generated config, `deny` leaving `dhcp`, `firewall` and `network` identical
 (sha256), on a stock router, with wan in `notinterface`, with an interface
-list, and from a 0.3.23 serve. What a container cannot show (the firewall
+list, and from a 0.3.23 serve. A third, `test/container-0324-alias.sh`, covers
+`openwrt-dns-alias-change` (alias section above; a veth pair and a DHCP client
+for a real lease). What a container cannot show (the firewall
 rule admitting the named source and no other, `--local-service` against a
 source across a router, a route installed by
 netifd on a real link) is left to a real router. The image must already

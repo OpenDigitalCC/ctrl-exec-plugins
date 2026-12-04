@@ -337,6 +337,12 @@
     },
     {
       "type": "application",
+      "name": "openwrt-dns-alias-change",
+      "version": "0.1.0",
+      "description": "Agent script (POSIX sh): add, remove or list DNS aliases (dnsmasq cname) that follow the target's address, a DHCP lease's too, applied with rollback"
+    },
+    {
+      "type": "application",
       "name": "install.sh",
       "version": "0.1.0",
       "description": "Installer (POSIX sh): puts the scripts and their scripts.conf entries in place without overwriting host config; --dry-run reports only"

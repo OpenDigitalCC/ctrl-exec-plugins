@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T08:17:02Z
+Generated: 2026-12-04T09:50:40Z
 
 ## Static checks
 
@@ -263,6 +263,11 @@ Generated: 2026-12-04T08:17:02Z
   PASS  openwrt-dns-forward-change.sh parses (sh -n)
   PASS  openwrt-dns-forward-change.sh has no bashisms
   PASS  openwrt-dns-forward-change.sh shellcheck -s sh clean
+  PASS  openwrt-dns-alias-change.sh is executable
+  PASS  openwrt-dns-alias-change.sh shebang is #!/bin/sh
+  PASS  openwrt-dns-alias-change.sh parses (sh -n)
+  PASS  openwrt-dns-alias-change.sh has no bashisms
+  PASS  openwrt-dns-alias-change.sh shellcheck -s sh clean
   PASS  openwrt-network.lib parses (sh -n)
   PASS  openwrt-network.lib shellcheck -s sh clean
   PASS  openwrt-read.lib parses (sh -n)
@@ -430,6 +435,9 @@ Generated: 2026-12-04T08:17:02Z
   PASS  openwrt-dns-forward-change: no args exits 2
   PASS  openwrt-dns-forward-change: no args prints usage on stderr
   PASS  openwrt-dns-forward-change: unknown subcommand refused
+  PASS  openwrt-dns-alias-change: no args exits 2
+  PASS  openwrt-dns-alias-change: no args prints usage on stderr
+  PASS  openwrt-dns-alias-change: unknown subcommand refused
 
 ## openwrt-firewall-reload (sh)
 
@@ -692,6 +700,9 @@ Generated: 2026-12-04T08:17:02Z
   PASS  openwrt-dns-forward-change: no args exits 2
   PASS  openwrt-dns-forward-change: no args prints usage on stderr
   PASS  openwrt-dns-forward-change: unknown subcommand refused
+  PASS  openwrt-dns-alias-change: no args exits 2
+  PASS  openwrt-dns-alias-change: no args prints usage on stderr
+  PASS  openwrt-dns-alias-change: unknown subcommand refused
 
 ## openwrt-firewall-reload (busybox ash)
 
@@ -3413,6 +3424,7 @@ Generated: 2026-12-04T08:17:02Z
   PASS  openwrt-route-change schema: argv covers exactly the properties
   PASS  openwrt-dns-forward-list schema: argv covers exactly the properties
   PASS  openwrt-dns-forward-change schema: argv covers exactly the properties
+  PASS  openwrt-dns-alias-change schema: argv covers exactly the properties
   PASS  openwrt-firewall-reload schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {} runs (exit 0)
   PASS  openwrt-clients schema argv for {"text": true} runs (exit 0)
@@ -3646,6 +3658,8 @@ Generated: 2026-12-04T08:17:02Z
   PASS  installed openwrt-dns-forward-list.sh
   PASS    its sidecar beside it, 644
   PASS  installed openwrt-dns-forward-change.sh
+  PASS    its sidecar beside it, 644
+  PASS  installed openwrt-dns-alias-change.sh
   PASS    its sidecar beside it, 644
   PASS  no scripts.conf entry for a sidecar
   PASS  a sidecar install reported
@@ -4638,5 +4652,193 @@ Generated: 2026-12-04T08:17:02Z
   PASS  show: a 0.3.23 serve instance
   PASS  show --json: a 0.3.23 serve instance
 
-Results: 4229 passed, 0 failed, 0 skipped
+## openwrt-dns-alias-change (sh)
+
+  PASS  alias-change '' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal' refused (exit 2)
+  PASS  alias-change 'add --target node1.aidev.lab.hps' refused (exit 2)
+  PASS  alias-change 'add --name Registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'add --name registry..internal --target node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target Node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target 192.0.2.5' refused (exit 2)
+  PASS  alias-change 'add --name 192.0.2.5 --target node1' refused (exit 2)
+  PASS  alias-change 'remove' refused (exit 2)
+  PASS  alias-change 'remove --name registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'list --name x' refused (exit 2)
+  PASS  alias-change 'list --preview' refused (exit 2)
+  PASS  alias-change 'add --name a.b --target c --json' refused (exit 2)
+  PASS  alias-change 'list --window 30' refused (exit 2)
+  PASS  alias-change 'set' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target node1 --window 9' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target node1 --bogus' refused (exit 2)
+  PASS  alias-change 'add --name -a.b --target node1' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  wildcard 'add --name *.registry.aidev.internal --target node1': refused (exit 3)
+  PASS    with the reason
+  PASS  wildcard 'add --name registry.aidev.internal --target *.node1': refused (exit 3)
+  PASS    with the reason
+  PASS  wildcard 'remove --name *.registry.aidev.internal': refused (exit 3)
+  PASS    with the reason
+  PASS  list: a cname by hand
+  PASS  list --json
+  PASS  add --preview exits 10
+  PASS  add preview: a new named section, marked
+  PASS    no ubus call, nothing staged
+  PASS    the configs are untouched (exactly)
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's
+  PASS    then the alias
+  PASS  applied with rollback
+  PASS  the state file names the check
+  PASS  dnsmasq reloaded right after the apply
+  PASS    it was dnsmasq
+  PASS  not confirmed, the config as it was: rolled back
+  PASS    the configs are as they were
+  PASS  the config with the alias: in place
+  PASS  list: ours now
+  PASS  the same alias again: NO CHANGE, exit 0
+  PASS  another target for an alias of ours: refused (exit 3)
+  PASS  another target for an alias of ours: reason given
+  PASS  a cname by hand, another target: refused (exit 3)
+  PASS  a cname by hand, another target: reason given
+  PASS  a cname by hand, the same target: refused (exit 3)
+  PASS  a cname by hand, the same target: reason given
+  PASS  an alias that is its target: refused (exit 3)
+  PASS  an alias that is its target: reason given
+  PASS  an alias that closes a loop (ours): refused (exit 3)
+  PASS  an alias that closes a loop (ours): reason given
+  PASS  an alias that closes a loop through a cname by hand: refused (exit 3)
+  PASS  an alias that closes a loop through a cname by hand: reason given
+  PASS  a name that is a host record: refused (exit 3)
+  PASS  a name that is a host record: reason given
+  PASS  a name that is a static host (bare): refused (exit 3)
+  PASS  a name that is a static host (bare): reason given
+  PASS  a name that is a static host (with the domain): refused (exit 3)
+  PASS  a name that is a static host (with the domain): reason given
+  PASS  a name that is an address entry: refused (exit 3)
+  PASS  a name that is an address entry: reason given
+  PASS  an alias of an alias is allowed (dnsmasq follows the chain)
+  PASS  a target no lease holds yet is not refused (a single label, as dnsmasq knows lease names)
+  PASS  remove a cname by hand: refused (exit 3)
+  PASS  remove a cname by hand: reason given
+  PASS  remove of an alias with no section: exit 4
+  PASS    said
+  PASS  remove preview: the section goes
+  PASS  remove exits 0
+  PASS    heading
+  PASS    the removed alias
+  PASS    the check
+  PASS  add then remove: the configs are as they were (exactly)
+  PASS    applied
+  PASS  the same section name: _2
+  PASS  remove takes the right one of two
+  PASS  openwrt-dns show: the aliases
+  PASS    one made by hand
+  PASS  openwrt-dns show --json: aliases
+  PASS  no domain set, a cname of someone else in place: add then remove, exactly as it was
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS  remove while an apply with rollback is pending: refused (exit 3)
+  PASS  remove while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS    list is not blocked
+  PASS  an apply failure: exit 1
+  PASS    nothing changed
+
+## openwrt-dns-alias-change (busybox ash)
+
+  PASS  alias-change '' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal' refused (exit 2)
+  PASS  alias-change 'add --target node1.aidev.lab.hps' refused (exit 2)
+  PASS  alias-change 'add --name Registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'add --name registry..internal --target node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target Node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target 192.0.2.5' refused (exit 2)
+  PASS  alias-change 'add --name 192.0.2.5 --target node1' refused (exit 2)
+  PASS  alias-change 'remove' refused (exit 2)
+  PASS  alias-change 'remove --name registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'list --name x' refused (exit 2)
+  PASS  alias-change 'list --preview' refused (exit 2)
+  PASS  alias-change 'add --name a.b --target c --json' refused (exit 2)
+  PASS  alias-change 'list --window 30' refused (exit 2)
+  PASS  alias-change 'set' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target node1 --window 9' refused (exit 2)
+  PASS  alias-change 'add --name registry.aidev.internal --target node1 --bogus' refused (exit 2)
+  PASS  alias-change 'add --name -a.b --target node1' refused (exit 2)
+  PASS  no ubus call for any usage error
+  PASS  wildcard 'add --name *.registry.aidev.internal --target node1': refused (exit 3)
+  PASS    with the reason
+  PASS  wildcard 'add --name registry.aidev.internal --target *.node1': refused (exit 3)
+  PASS    with the reason
+  PASS  wildcard 'remove --name *.registry.aidev.internal': refused (exit 3)
+  PASS    with the reason
+  PASS  list: a cname by hand
+  PASS  list --json
+  PASS  add --preview exits 10
+  PASS  add preview: a new named section, marked
+  PASS    no ubus call, nothing staged
+  PASS    the configs are untouched (exactly)
+  PASS  add exits 0
+  PASS  add heading
+  PASS  the applied changes are the preview's
+  PASS    then the alias
+  PASS  applied with rollback
+  PASS  the state file names the check
+  PASS  dnsmasq reloaded right after the apply
+  PASS    it was dnsmasq
+  PASS  not confirmed, the config as it was: rolled back
+  PASS    the configs are as they were
+  PASS  the config with the alias: in place
+  PASS  list: ours now
+  PASS  the same alias again: NO CHANGE, exit 0
+  PASS  another target for an alias of ours: refused (exit 3)
+  PASS  another target for an alias of ours: reason given
+  PASS  a cname by hand, another target: refused (exit 3)
+  PASS  a cname by hand, another target: reason given
+  PASS  a cname by hand, the same target: refused (exit 3)
+  PASS  a cname by hand, the same target: reason given
+  PASS  an alias that is its target: refused (exit 3)
+  PASS  an alias that is its target: reason given
+  PASS  an alias that closes a loop (ours): refused (exit 3)
+  PASS  an alias that closes a loop (ours): reason given
+  PASS  an alias that closes a loop through a cname by hand: refused (exit 3)
+  PASS  an alias that closes a loop through a cname by hand: reason given
+  PASS  a name that is a host record: refused (exit 3)
+  PASS  a name that is a host record: reason given
+  PASS  a name that is a static host (bare): refused (exit 3)
+  PASS  a name that is a static host (bare): reason given
+  PASS  a name that is a static host (with the domain): refused (exit 3)
+  PASS  a name that is a static host (with the domain): reason given
+  PASS  a name that is an address entry: refused (exit 3)
+  PASS  a name that is an address entry: reason given
+  PASS  an alias of an alias is allowed (dnsmasq follows the chain)
+  PASS  a target no lease holds yet is not refused (a single label, as dnsmasq knows lease names)
+  PASS  remove a cname by hand: refused (exit 3)
+  PASS  remove a cname by hand: reason given
+  PASS  remove of an alias with no section: exit 4
+  PASS    said
+  PASS  remove preview: the section goes
+  PASS  remove exits 0
+  PASS    heading
+  PASS    the removed alias
+  PASS    the check
+  PASS  add then remove: the configs are as they were (exactly)
+  PASS    applied
+  PASS  the same section name: _2
+  PASS  remove takes the right one of two
+  PASS  openwrt-dns show: the aliases
+  PASS    one made by hand
+  PASS  openwrt-dns show --json: aliases
+  PASS  no domain set, a cname of someone else in place: add then remove, exactly as it was
+  PASS  add while an apply with rollback is pending: refused (exit 3)
+  PASS  add while an apply with rollback is pending: reason given
+  PASS  remove while an apply with rollback is pending: refused (exit 3)
+  PASS  remove while an apply with rollback is pending: reason given
+  PASS    a preview is not blocked
+  PASS    list is not blocked
+  PASS  an apply failure: exit 1
+  PASS    nothing changed
+
+Results: 4425 passed, 0 failed, 0 skipped
 VERDICT: PASS

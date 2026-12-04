@@ -19,7 +19,7 @@
 # shellcheck disable=SC2015,SC2016,SC2001  # A && pass || fail is intended; literal $(id) on purpose
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot openwrt-vpn-change openwrt-vpn-psk openwrt-interface-config openwrt-interface-change openwrt-config-backup openwrt-config-restore openwrt-package-install openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush openwrt-dns-domain-change openwrt-dns-address-change openwrt-dns-serve-change openwrt-route-list openwrt-route-change openwrt-dns-forward-list openwrt-dns-forward-change"
+SCRIPTS="openwrt-firewall-reload openwrt-clients openwrt-service-restart openwrt-log openwrt-network-show openwrt-network-add openwrt-network-remove openwrt-network-confirm openwrt-status openwrt-interfaces openwrt-routes openwrt-ipv6 openwrt-firewall-show openwrt-dhcp-leases openwrt-dns openwrt-reach openwrt-capture openwrt-conntrack openwrt-kernel-log openwrt-vpn openwrt-wifi openwrt-packages openwrt-dhcp-static-list openwrt-dhcp-static-change openwrt-dns-host-list openwrt-dns-host-change openwrt-port-forward-list openwrt-port-forward-change openwrt-firewall-rule-list openwrt-firewall-rule-change openwrt-block-list openwrt-block-change openwrt-reboot openwrt-vpn-change openwrt-vpn-psk openwrt-interface-config openwrt-interface-change openwrt-config-backup openwrt-config-restore openwrt-package-install openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush openwrt-dns-domain-change openwrt-dns-address-change openwrt-dns-serve-change openwrt-route-list openwrt-route-change openwrt-dns-forward-list openwrt-dns-forward-change openwrt-dns-alias-change"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/openwrt-test.XXXXXX")" || exit 2
@@ -3555,6 +3555,129 @@ run "$SH" openwrt-dns show
 expect_has "show: a 0.3.23 serve instance" "$OUT" "serve zone=wan src=10.125.202.0/24 instance=dhcp.ceserve_wan interfaces=wan forward=/aidev.lab.hps/127.0.0.1 ours=yes"
 run "$SH" openwrt-dns show --json
 expect_has "show --json: a 0.3.23 serve instance" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.125.202.0/24","instance":"dhcp.ceserve_wan","interfaces":["wan"],"forward":"/aidev.lab.hps/127.0.0.1","ours":true}]'
+done
+
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns-alias-change ($SH)"
+dns_router "$DOM" "$LOC" "$CED" "list address '/hand.aidev.lab.hps/192.0.2.99'"
+printf '\nconfig cname\n\toption cname '"'"'byhand.aidev.internal'"'"'\n\toption target '"'"'nas-01.aidev.lab.hps'"'"'\n' >> "$D/uci.export.dhcp"
+: > "$STUB_LOG"
+for bad in "" "add --name registry.aidev.internal" "add --target node1.aidev.lab.hps" "add --name Registry.aidev.internal --target node1" "add --name registry..internal --target node1" \
+    "add --name registry.aidev.internal --target Node1" "add --name registry.aidev.internal --target 192.0.2.5" "add --name 192.0.2.5 --target node1" "remove" \
+    "remove --name registry.aidev.internal --target node1" "list --name x" "list --preview" "add --name a.b --target c --json" "list --window 30" "set" \
+    "add --name registry.aidev.internal --target node1 --window 9" "add --name registry.aidev.internal --target node1 --bogus" "add --name -a.b --target node1"; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-alias-change $bad
+    expect_eq "alias-change '$bad' refused (exit 2)" 2 "$RC"
+done
+expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
+# the wildcard decision: refused, with the reason (dnsmasq 2.90 and 2.93 never answer for cname=*.x,T)
+for w in "add --name *.registry.aidev.internal --target node1" "add --name registry.aidev.internal --target *.node1" "remove --name *.registry.aidev.internal"; do
+    # shellcheck disable=SC2086,SC2162  # glob off below
+    set -f; run "$SH" openwrt-dns-alias-change $w; set +f
+    expect_eq "wildcard '$w': refused (exit 3)" 3 "$RC"
+    expect_has "  with the reason" "$ERR" "a wildcard alias (*) is not supported: dnsmasq 2.90 (OpenWrt 24.10) and 2.93 (25.12) take cname=*.NAME,TARGET without a complaint and never answer for it"
+done
+run "$SH" openwrt-dns-alias-change list
+expect_eq "list: a cname by hand" "0|alias byhand.aidev.internal target=nas-01.aidev.lab.hps ours=no|ok: 1 aliases" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-alias-change list --json
+expect_eq "list --json" '{"aliases":[{"name":"byhand.aidev.internal","target":"nas-01.aidev.lab.hps","ours":false,"section":"dhcp.@cname[0]"}]}' "$OUT"
+snap_cfg base
+run "$SH" openwrt-dns-alias-change add --name registry.aidev.internal --target node1.aidev.lab.hps --preview
+expect_eq "add --preview exits 10" 10 "$RC"
+expect_eq "add preview: a new named section, marked" "PREVIEW - nothing changed|uci set dhcp.cealias_registry_aidev_internal=cname|uci set dhcp.cealias_registry_aidev_internal.cname='registry.aidev.internal'|uci set dhcp.cealias_registry_aidev_internal.target='node1.aidev.lab.hps'|uci set dhcp.cealias_registry_aidev_internal.ce_managed='openwrt-dns-alias'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
+same_cfg base "  the configs are untouched (exactly)"
+PREV="$OUT"
+: > "$STUB_LOG"
+run "$SH" openwrt-dns-alias-change add --name registry.aidev.internal --target node1.aidev.lab.hps
+expect_eq "add exits 0" 0 "$RC"
+expect_eq "add heading" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_alias" "$(head -n 1 <<< "$OUT")"
+expect_eq "the applied changes are the preview's" "$(tail -n +2 <<< "$PREV")" "$(sed -n '2,5p' <<< "$OUT")"
+expect_eq "  then the alias" "alias registry.aidev.internal -> node1.aidev.lab.hps in dhcp.cealias_registry_aidev_internal ours=yes (answers with the address dnsmasq has for node1.aidev.lab.hps)" "$(tail -n 1 <<< "$OUT")"
+expect_has "applied with rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":60'
+expect_has "the state file names the check" "$(pending_state)" "check=dhcp.cealias_registry_aidev_internal=present dhcp.cealias_registry_aidev_internal.target==node1.aidev.lab.hps"
+expect_eq "dnsmasq reloaded right after the apply" 1 "$(calls init)"
+expect_has "  it was dnsmasq" "$(grep '^init' "$STUB_LOG")" "init dnsmasq reload"
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm status
+expect_has "not confirmed, the config as it was: rolled back" "$OUT" "NONE pending; the last change (dns-alias-add dns_alias) was rolled back"
+same_cfg base "  the configs are as they were"
+sim_apply "$PREV"
+run "$SH" openwrt-network-confirm status
+expect_has "the config with the alias: in place" "$OUT" "was not confirmed but is in place"
+snap_cfg added
+run "$SH" openwrt-dns-alias-change list
+expect_eq "list: ours now" "alias byhand.aidev.internal target=nas-01.aidev.lab.hps ours=no|alias registry.aidev.internal target=node1.aidev.lab.hps ours=yes|ok: 2 aliases" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-alias-change add --name registry.aidev.internal --target node1.aidev.lab.hps
+expect_eq "the same alias again: NO CHANGE, exit 0" "0|NO CHANGE - alias registry.aidev.internal -> node1.aidev.lab.hps is there already (dhcp.cealias_registry_aidev_internal)" "$RC|$OUT"
+chg_refused "another target for an alias of ours" "an alias registry.aidev.internal exists already: registry.aidev.internal -> node1.aidev.lab.hps (dhcp.cealias_registry_aidev_internal, made by this plugin); remove it first" openwrt-dns-alias-change add --name registry.aidev.internal --target node2.aidev.lab.hps
+chg_refused "a cname by hand, another target" "a cname for byhand.aidev.internal exists already: byhand.aidev.internal -> nas-01.aidev.lab.hps (dhcp.@cname[0], not made by openwrt-dns-alias-change)" openwrt-dns-alias-change add --name byhand.aidev.internal --target node2.aidev.lab.hps
+chg_refused "a cname by hand, the same target" "not made by openwrt-dns-alias-change" openwrt-dns-alias-change add --name byhand.aidev.internal --target nas-01.aidev.lab.hps
+chg_refused "an alias that is its target" "is its own target: dnsmasq would stop with a CNAME loop" openwrt-dns-alias-change add --name node1.aidev.lab.hps --target node1.aidev.lab.hps
+chg_refused "an alias that closes a loop (ours)" "node1.aidev.lab.hps -> registry.aidev.internal would be a CNAME loop" openwrt-dns-alias-change add --name node1.aidev.lab.hps --target registry.aidev.internal
+chg_refused "an alias that closes a loop through a cname by hand" "nas-01.aidev.lab.hps -> byhand.aidev.internal would be a CNAME loop" openwrt-dns-alias-change add --name nas-01.aidev.lab.hps --target byhand.aidev.internal
+chg_refused "a name that is a host record" "nas.aidev.lab.hps is a host record already (dhcp.cedns_nas, 192.0.2.20): an alias would hide it" openwrt-dns-alias-change add --name nas.aidev.lab.hps --target node1.aidev.lab.hps
+chg_refused "a name that is a static host (bare)" "nas-01 is the name of a static host already" openwrt-dns-alias-change add --name nas-01 --target node1.aidev.lab.hps
+chg_refused "a name that is a static host (with the domain)" "nas-01.aidev.lab.hps is the name of a static host already" openwrt-dns-alias-change add --name nas-01.aidev.lab.hps --target node1.aidev.lab.hps
+chg_refused "a name that is an address entry" "hand.aidev.lab.hps has an address entry already (dhcp.@dnsmasq[0], /hand.aidev.lab.hps/192.0.2.99): an alias would hide it" openwrt-dns-alias-change add --name hand.aidev.lab.hps --target node1.aidev.lab.hps
+run "$SH" openwrt-dns-alias-change add --name chain.aidev.internal --target registry.aidev.internal --preview
+expect_eq "an alias of an alias is allowed (dnsmasq follows the chain)" "10|uci set dhcp.cealias_chain_aidev_internal.target='registry.aidev.internal'" "$RC|$(sed -n 4p <<< "$OUT")"
+run "$SH" openwrt-dns-alias-change add --name other.example --target nolease-yet --preview
+expect_eq "a target no lease holds yet is not refused (a single label, as dnsmasq knows lease names)" 10 "$RC"
+chg_refused "remove a cname by hand" "the alias byhand.aidev.internal -> nas-01.aidev.lab.hps (dhcp.@cname[0]) was not made by openwrt-dns-alias-change: not removed" openwrt-dns-alias-change remove --name byhand.aidev.internal
+run "$SH" openwrt-dns-alias-change remove --name nosuch.aidev.internal
+expect_eq "remove of an alias with no section: exit 4" 4 "$RC"
+expect_has "  said" "$ERR" "not found: no alias nosuch.aidev.internal; nothing changed"
+run "$SH" openwrt-dns-alias-change remove --name registry.aidev.internal --preview
+expect_eq "remove preview: the section goes" "10|PREVIEW - nothing changed|uci delete dhcp.cealias_registry_aidev_internal" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-alias-change remove --name registry.aidev.internal
+expect_eq "remove exits 0" 0 "$RC"
+expect_eq "  heading" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_alias" "$(head -n 1 <<< "$OUT")"
+expect_eq "  the removed alias" "removed: alias registry.aidev.internal -> node1.aidev.lab.hps (dhcp.cealias_registry_aidev_internal) ours=yes" "$(tail -n 1 <<< "$OUT")"
+expect_has "  the check" "$(pending_state)" "check=dhcp.cealias_registry_aidev_internal=absent"
+sim_apply "$OUT"
+same_cfg base "add then remove: the configs are as they were (exactly)"
+rm -f "$D/rpcd.pending"
+# two names that make the same section name
+run "$SH" openwrt-dns-alias-change add --name a-b.example --target node1
+expect_eq "  applied" 0 "$RC"
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-alias-change add --name a.b-example --target node1 --preview
+expect_has "the same section name: _2" "$OUT" "uci set dhcp.cealias_a_b_example_2=cname"
+run "$SH" openwrt-dns-alias-change add --name a.b-example --target node1
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-alias-change remove --name a-b.example
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-alias-change list
+expect_eq "remove takes the right one of two" "alias byhand.aidev.internal target=nas-01.aidev.lab.hps ours=no|alias a.b-example target=node1 ours=yes|ok: 2 aliases" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns show
+expect_has "openwrt-dns show: the aliases" "$OUT" "alias a.b-example target=node1 ours=yes"
+expect_has "  one made by hand" "$OUT" "alias byhand.aidev.internal target=nas-01.aidev.lab.hps ours=no"
+run "$SH" openwrt-dns show --json
+expect_has "openwrt-dns show --json: aliases" "$OUT" '"aliases":[{"name":"byhand.aidev.internal","target":"nas-01.aidev.lab.hps","ours":false},{"name":"a.b-example","target":"node1","ours":true}]'
+run "$SH" openwrt-dns-alias-change remove --name a.b-example
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+dns_router
+printf '\nconfig cname\n\toption cname '"'"'byhand.aidev.internal'"'"'\n\toption target '"'"'nas-01.aidev.lab.hps'"'"'\n' >> "$D/uci.export.dhcp"
+snap_cfg byhand
+run "$SH" openwrt-dns-alias-change add --name registry.aidev.internal --target node1
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-alias-change remove --name registry.aidev.internal
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+same_cfg byhand "no domain set, a cname of someone else in place: add then remove, exactly as it was"
+echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
+chg_refused "add while an apply with rollback is pending" "is still waiting for its confirm" openwrt-dns-alias-change add --name registry.aidev.internal --target node1
+chg_refused "remove while an apply with rollback is pending" "is still waiting for its confirm" openwrt-dns-alias-change remove --name registry.aidev.internal
+run "$SH" openwrt-dns-alias-change add --name registry.aidev.internal --target node1 --preview
+expect_eq "  a preview is not blocked" 10 "$RC"
+run "$SH" openwrt-dns-alias-change list
+expect_eq "  list is not blocked" 0 "$RC"
+rm -f "$D/rpcd.pending"
+touch "$D/fail.apply"
+run "$SH" openwrt-dns-alias-change add --name registry.aidev.internal --target node1
+expect_eq "an apply failure: exit 1" 1 "$RC"
+expect_has "  nothing changed" "$ERR" "failed, nothing changed: ubus call uci apply failed"
 done
 
 echo

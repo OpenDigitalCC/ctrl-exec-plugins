@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T09:06:50Z
+Generated: 2026-12-04T10:00:43Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -115,6 +115,8 @@ Generated: 2026-12-04T09:06:50Z
   PASS  package has openwrt-dns-forward-list.sh.schema.json
   PASS  package has openwrt-dns-forward-change.sh, executable
   PASS  package has openwrt-dns-forward-change.sh.schema.json
+  PASS  package has openwrt-dns-alias-change.sh, executable
+  PASS  package has openwrt-dns-alias-change.sh.schema.json
   PASS  package has openwrt-network.lib, not executable
   PASS  package has openwrt-read.lib, not executable
   PASS  package has no test/
@@ -185,6 +187,7 @@ Generated: 2026-12-04T09:06:50Z
   PASS  openwrt-route-change: no args exits 2
   PASS  openwrt-dns-forward-list: no args exits 2
   PASS  openwrt-dns-forward-change: no args exits 2
+  PASS  openwrt-dns-alias-change: no args exits 2
   PASS  service name '-x' refused
   PASS  service name '..' refused
   PASS  service name '../network' refused
@@ -806,6 +809,69 @@ Generated: 2026-12-04T09:06:50Z
   PASS    confirmed
   PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
 
+## 24.10.4-x86-64: DNS alias script, an alias that follows a lease against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+
+  PASS  netifd brought the lan veth up with 10.77.1.1
+  INFO  ujail set aside (the container cannot run jails)
+  INFO  dnsmasq: Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley
+  INFO  init script: 775: xappend "--cname=${cname},${target}"
+  PASS  openwrt-dns-domain-change set: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.114 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796421970 fa:3c:8f:d6:c9:2e 10.77.1.114 leasebox 01:fa:3c:8f:d6:c9:2e|
+  PASS  the lease name answers its address (the first query)
+  PASS  openwrt-dns-alias-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS    the section
+  PASS    uci holds the cname section, marked
+  PASS  the alias resolves to the lease's address straight after add
+  PASS    as a CNAME of the lease name
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.114|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  PASS  the generated dnsmasq config has the cname (from the image's own init script)
+  PASS  run it again: NO CHANGE
+  PASS  list: the alias, ours
+  PASS  show: the alias
+  PASS  another target for the alias: refused (exit 3)
+  PASS  a wildcard: refused (exit 3)
+  INFO  after the lease was lost, dnsmasq's lease file: 
+  PASS  the client asked for another address and got it
+  INFO  dnsmasq's lease file: 1796421983 fa:3c:8f:d6:c9:2e 10.77.1.180 leasebox 01:fa:3c:8f:d6:c9:2e|
+  PASS  the lease address changed (10.77.1.114 -> 10.77.1.180)
+  PASS  the lease name answers the new address (the first query)
+  PASS  the alias follows: the new address, nothing re-added
+  PASS    and not the old one
+  PASS  dhcp, firewall and network untouched by the lease change (sha256)
+  PASS  openwrt-dns-alias-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  INFO  query later.aidev.internal before latebox has a lease: Server:		10.77.1.1|Address:	10.77.1.1:53|later.aidev.internal	canonical name = latebox.lab.hps|later.aidev.internal	canonical name = latebox.lab.hps|
+  PASS  no address before the target has a lease
+  PASS    the answer is the CNAME to the target
+  PASS  latebox gets a lease: 10.77.1.164
+  PASS  the alias answers with the lease's address as soon as it exists (the first query)
+  PASS  openwrt-dns-alias-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  openwrt-dns-alias-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  the removed alias no longer answers
+  PASS  remove: /etc/config/dhcp, firewall and network byte for byte as before the first add (sha256)
+  PASS  list: none
+  PASS  remove again: not found (exit 4)
+  PASS  the generated config holds the wildcard cname (dnsmasq started with it)
+  PASS    dnsmasq runs
+  INFO  query a.wild.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|** server can't find a.wild.aidev.internal: REFUSED|** server can't find a.wild.aidev.internal: REFUSED|
+  PASS  a name under the wildcard: no CNAME, no address
+  INFO  query *.wild.aidev.internal (the literal name): Server:		10.77.1.1|Address:	10.77.1.1:53|*.wild.aidev.internal	canonical name = leasebox.lab.hps|*.wild.aidev.internal	canonical name = leasebox.lab.hps|
+  PASS  the wildcard cname taken out again: dhcp byte for byte as before (sha256)
+  PASS  openwrt-dns-domain-change clear: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
+
 ## 25.12.6-x86-64 (openwrt/rootfs:x86-64-25.12.6, .apk)
 
   INFO  OpenWrt 25.12.6 r33311-981c978eff (x86/64)
@@ -922,6 +988,8 @@ Generated: 2026-12-04T09:06:50Z
   PASS  package has openwrt-dns-forward-list.sh.schema.json
   PASS  package has openwrt-dns-forward-change.sh, executable
   PASS  package has openwrt-dns-forward-change.sh.schema.json
+  PASS  package has openwrt-dns-alias-change.sh, executable
+  PASS  package has openwrt-dns-alias-change.sh.schema.json
   PASS  package has openwrt-network.lib, not executable
   PASS  package has openwrt-read.lib, not executable
   PASS  package has no test/
@@ -992,6 +1060,7 @@ Generated: 2026-12-04T09:06:50Z
   PASS  openwrt-route-change: no args exits 2
   PASS  openwrt-dns-forward-list: no args exits 2
   PASS  openwrt-dns-forward-change: no args exits 2
+  PASS  openwrt-dns-alias-change: no args exits 2
   PASS  service name '-x' refused
   PASS  service name '..' refused
   PASS  service name '../network' refused
@@ -1560,7 +1629,7 @@ Generated: 2026-12-04T09:06:50Z
   PASS    confirmed
   PASS  allow: wan out of notinterface
   PASS    the uci list is gone
-  PASS  the lease name answered on the wan address once the change is confirmed (no second instance to start) (after 1 s: procd was still restarting the instance)
+  PASS  the lease name answered on the wan address once the change is confirmed (no second instance to start) (the first query)
   PASS    the generated config no longer has --except-interface for it
   PASS    one dnsmasq process, one generated config
   PASS    recursion answered for the source (the first query)
@@ -1624,5 +1693,68 @@ Generated: 2026-12-04T09:06:50Z
   PASS    confirmed
   PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
 
-Results: 1583 passed, 0 failed, 0 skipped
+## 25.12.6-x86-64: DNS alias script, an alias that follows a lease against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+
+  PASS  netifd brought the lan veth up with 10.77.1.1
+  INFO  ujail set aside (the container cannot run jails)
+  INFO  dnsmasq: Dnsmasq version 2.93  Copyright (c) 2000-2026 Simon Kelley
+  INFO  init script: 787: xappend "--cname=${cname},${target}"
+  PASS  openwrt-dns-domain-change set: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.170 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796422370 76:17:13:d3:ac:15 10.77.1.170 leasebox 01:76:17:13:d3:ac:15|
+  PASS  the lease name answers its address (the first query)
+  PASS  openwrt-dns-alias-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS    the section
+  PASS    uci holds the cname section, marked
+  PASS  the alias resolves to the lease's address straight after add
+  PASS    as a CNAME of the lease name
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.170|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  PASS  the generated dnsmasq config has the cname (from the image's own init script)
+  PASS  run it again: NO CHANGE
+  PASS  list: the alias, ours
+  PASS  show: the alias
+  PASS  another target for the alias: refused (exit 3)
+  PASS  a wildcard: refused (exit 3)
+  INFO  after the lease was lost, dnsmasq's lease file: 
+  PASS  the client asked for another address and got it
+  INFO  dnsmasq's lease file: 1796422383 76:17:13:d3:ac:15 10.77.1.180 leasebox 01:76:17:13:d3:ac:15|
+  PASS  the lease address changed (10.77.1.170 -> 10.77.1.180)
+  PASS  the lease name answers the new address (the first query)
+  PASS  the alias follows: the new address, nothing re-added
+  PASS    and not the old one
+  PASS  dhcp, firewall and network untouched by the lease change (sha256)
+  PASS  openwrt-dns-alias-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  INFO  query later.aidev.internal before latebox has a lease: Server:		10.77.1.1|Address:	10.77.1.1:53|later.aidev.internal	canonical name = latebox.lab.hps|later.aidev.internal	canonical name = latebox.lab.hps|
+  PASS  no address before the target has a lease
+  PASS    the answer is the CNAME to the target
+  PASS  latebox gets a lease: 10.77.1.164
+  PASS  the alias answers with the lease's address as soon as it exists (the first query)
+  PASS  openwrt-dns-alias-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  openwrt-dns-alias-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  the removed alias no longer answers
+  PASS  remove: /etc/config/dhcp, firewall and network byte for byte as before the first add (sha256)
+  PASS  list: none
+  PASS  remove again: not found (exit 4)
+  PASS  the generated config holds the wildcard cname (dnsmasq started with it)
+  PASS    dnsmasq runs
+  INFO  query a.wild.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|** server can't find a.wild.aidev.internal: REFUSED|** server can't find a.wild.aidev.internal: REFUSED|
+  PASS  a name under the wildcard: no CNAME, no address
+  INFO  query *.wild.aidev.internal (the literal name): Server:		10.77.1.1|Address:	10.77.1.1:53|*.wild.aidev.internal	canonical name = leasebox.lab.hps|*.wild.aidev.internal	canonical name = leasebox.lab.hps|
+  PASS  the wildcard cname taken out again: dhcp byte for byte as before (sha256)
+  PASS  openwrt-dns-domain-change clear: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
+
+Results: 1689 passed, 0 failed, 0 skipped
 VERDICT: PASS

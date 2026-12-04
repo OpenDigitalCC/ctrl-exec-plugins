@@ -89,7 +89,7 @@ check_payload() {
         openwrt-config-backup openwrt-config-restore openwrt-package-install \
         openwrt-egress-list openwrt-egress-change openwrt-traffic openwrt-vrrp openwrt-conntrack-flush \
         openwrt-dns-domain-change openwrt-dns-address-change openwrt-dns-serve-change openwrt-route-list \
-        openwrt-route-change openwrt-dns-forward-list openwrt-dns-forward-change; do
+        openwrt-route-change openwrt-dns-forward-list openwrt-dns-forward-change openwrt-dns-alias-change; do
         if [ -x "$share/$s.sh" ] && cmp -s "$share/$s.sh" "$REPO/ce-agent-plugins/openwrt/$s.sh"; then
             ok "$fmt carries the tree's $s.sh, executable"
         else
