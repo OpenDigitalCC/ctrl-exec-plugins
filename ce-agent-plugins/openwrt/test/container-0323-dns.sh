@@ -3,17 +3,14 @@
 # Runs INSIDE a booted OpenWrt rootfs container (procd as PID 1, netifd,
 # rpcd, dnsmasq: the image's own /sbin/init, with CAP_NET_ADMIN and no
 # network), started by test/container.sh:  container-0323-dns.sh <script-dir>
-# The serve, domain, address and forward scripts end to end: the plugin makes
-# the configuration, the image's own dnsmasq init script turns it into two
-# running dnsmasq instances on two dummy interfaces, and nslookup queries
-# them. Shown: which sockets each instance holds, the domain's names answered
-# by the second instance (a lease, a host record, an address entry and its
-# wildcard, private addresses among them), every other name REFUSED, the
-# main instance off the zone's interface, a forwarder whose private answers
-# are dropped or kept by --allow-private, and every undo leaving the configs
-# byte for byte as they were. Not shown (one network namespace, no outside
-# traffic): that the firewall rule lets the named source in and nothing
-# else, and DHCP on the LAN beside the second instance.
+# The domain, address, host and forward scripts end to end: the plugin makes
+# the configuration, the image's own dnsmasq init script turns it into the
+# running dnsmasq instance on two dummy interfaces, and nslookup queries it.
+# Shown: the domain's names answered (a lease, a host record, an address
+# entry and its wildcard, private addresses among them), a forwarder whose
+# private answers are dropped or kept by --allow-private, and every undo
+# leaving the configs byte for byte as they were. The serve script (0.3.24:
+# one instance) is in container-0324-dns.sh.
 # POSIX sh: this is the router's own shell.
 SD="$1"
 
@@ -106,41 +103,19 @@ go dns_address openwrt-dns-address-change add --name web.lab.hps --address 192.0
 r openwrt-dns-host-change add --name nas.lab.hps --address 10.20.30.40
 check "host record added" 0 "$RC"
 snap hostrec
-go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.77.2.0/24
-waitfor 20 sh -c '[ "$(ps | grep -c "[/]usr/sbin/dnsmasq")" = 2 ]' && pass "a second dnsmasq instance runs" || fail "a second dnsmasq instance runs" "$(ps | grep '[d]nsmasq')"
-cf="$(ls /var/etc/dnsmasq.conf.ceserve_wan* 2> /dev/null | head -n 1)"
-info "the serve instance's generated config: $cf"
-[ -n "$cf" ] && sed 's/^/  INFO    /' "$cf"
-has "  bound to the wan device" "$(cat "$cf" 2> /dev/null)" "interface=dmwan"
-has "  forwarding the domain to the main instance" "$(cat "$cf" 2> /dev/null)" "server=/lab.hps/127.0.0.1"
-has "  with no resolv file" "$(cat "$cf" 2> /dev/null)" "no-resolv"
-mc="$(ls /var/etc/dnsmasq.conf.* 2> /dev/null | grep -v ceserve | head -n 1)"
-has "the main instance's config leaves the wan device alone" "$(cat "$mc" 2> /dev/null)" "except-interface=dmwan"
-
-# the sockets: the instance on the wan address is the second one, the main
-# instance keeps loopback and the LAN (netstat cannot name the owner here)
-check "port 53 (udp): loopback, the LAN, the wan address and the two stand-in upstreams, once each" "10.77.1.1:53 10.77.2.1:53 127.0.0.1:53 127.0.0.2:53 127.0.0.3:53" "$(udp53 | tr ' ' '\n' | grep -v ':::\|^\[\|fe80\|^::' | grep . | sort | tr '\n' ' ' | sed 's/ $//')"
-check "port 53 (tcp): the same" "10.77.1.1:53 10.77.2.1:53 127.0.0.1:53 127.0.0.2:53 127.0.0.3:53" "$(tcp53 | tr ' ' '\n' | grep -v ':::\|^\[\|fe80\|^::' | grep . | sort | tr '\n' ' ' | sed 's/ $//')"
-
-# --- the second instance answers the domain, and nothing else ---------------------------------
-r="$(q leasehost.lab.hps 10.77.2.1)"
-has "a lease name, asked on the wan address (forwarded to the main instance)" "$r" "10.77.1.50"
-r="$(q web.lab.hps 10.77.2.1)"
+# the names, asked on the LAN address of the one instance (the serve script's own checks are in
+# container-0324-dns.sh)
+r="$(q leasehost.lab.hps 10.77.1.1)"
+has "a lease name" "$r" "10.77.1.50"
+r="$(q web.lab.hps 10.77.1.1)"
 has "an address entry" "$r" "192.0.2.50"
-r="$(q deep.sub.web.lab.hps 10.77.2.1)"
+r="$(q deep.sub.web.lab.hps 10.77.1.1)"
 has "  and its wildcard" "$r" "192.0.2.50"
-r="$(q nas.lab.hps 10.77.2.1)"
+r="$(q nas.lab.hps 10.77.1.1)"
 has "a host record, a private address" "$r" "10.20.30.40"
-r="$(q example.com 10.77.2.1)"
-has "a name outside the domain: REFUSED (the main instance answers it on its own addresses)" "$r" "REFUSED"
-lacks "  and no address" "$r" "93.184.216.34"
-r="$(q lab.hps.example.net 10.77.2.1)"
-has "  also one that merely holds the domain's letters" "$r" "REFUSED"
-r="$(q nosuch.lab.hps 10.77.2.1)"
-has "a name in the domain nothing defines: not answered with an address" "$r" "can't find"
-lacks "  no address" "$r" "Address: 1"
 r="$(q example.com 10.77.1.1)"
-has "the main instance, on the LAN address, still recurses" "$r" "93.184.216.34"
+has "a name outside the domain recurses to the upstream" "$r" "93.184.216.34"
+check "one dnsmasq process" 1 "$(dnsmasqs)"
 
 # --- a forwarder, rebind protection ------------------------------------------------------------
 check "the stand-in upstream answers a private address" 10.1.2.3 "$(nslookup priv.fwd.test 127.0.0.3 2>&1 | awk '/^Address/ && !/#53/ { print $NF }' | tail -n 1)"
@@ -163,14 +138,8 @@ r="$(q priv.fwd.test 10.77.1.1)"
 lacks "forwarder removed: no answer again" "$r" "10.1.2.3"
 kill "$(cat /tmp/upstream1.pid)" "$(cat /tmp/upstream2.pid)" 2> /dev/null
 
-# --- deny: the second instance goes, the configs come back ------------------------------------------
-go dns_serve openwrt-dns-serve-change deny --zone wan
-waitfor 20 sh -c '[ "$(ps | grep -c "[/]usr/sbin/dnsmasq")" = 1 ]' && pass "one dnsmasq instance runs again" || fail "one dnsmasq instance runs again" "$(ps | grep '[d]nsmasq')"
-waitfor 10 sh -c 'netstat -lnu | grep -q "10.77.2.1:53"' && pass "  the main instance holds the wan address again" || fail "  the main instance holds the wan address again" "$(udp53)"
-r="$(q leasehost.lab.hps 10.77.2.1)"
-has "  and answers the lease name there" "$r" "10.77.1.50"
 r openwrt-dns-host-change remove --name nas.lab.hps
 go dns_address openwrt-dns-address-change remove --name web.lab.hps
 go dns_domain openwrt-dns-domain-change clear
-same base "the domain, the address entry, the host record, the forwarders and the serve, all undone: dhcp, firewall and network byte for byte as they were"
+same base "the domain, the address entry, the host record and the forwarders, all undone: dhcp, firewall and network byte for byte as they were"
 mv /sbin/ujail.off /sbin/ujail 2> /dev/null

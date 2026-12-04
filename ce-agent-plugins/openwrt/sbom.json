@@ -309,7 +309,7 @@
       "type": "application",
       "name": "openwrt-dns-serve-change",
       "version": "0.1.0",
-      "description": "Agent script (POSIX sh): let one outside zone ask for the router's domain only: a second dnsmasq instance, bound to that zone, forwarding the domain to the main instance, with its firewall rule; applied with rollback"
+      "description": "Agent script (POSIX sh): let one outside source ask the router's own dnsmasq: the main instance made to answer on the zone, with the firewall rule that lets the source in; applied with rollback"
     },
     {
       "type": "application",

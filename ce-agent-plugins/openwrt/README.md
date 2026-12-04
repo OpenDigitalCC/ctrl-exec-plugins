@@ -51,7 +51,7 @@ separate scripts, so a grant by script name can allow reading alone:
 | `openwrt-reboot` | restart the router, the answer sent before the connection drops | yes |
 | `openwrt-dns-domain-change` | set or clear the dnsmasq domain and local settings, with rollback | yes |
 | `openwrt-dns-address-change` | add, remove or list `address=/name/ip` entries, with rollback | yes |
-| `openwrt-dns-serve-change` | let one outside zone ask for the router's domain only (a second dnsmasq instance and its firewall rule), with rollback | yes |
+| `openwrt-dns-serve-change` | let one outside source ask the router's own dnsmasq (the main instance answers on the zone; one firewall rule), with rollback | yes |
 | `openwrt-dns-forward-list` | the domains forwarded to another DNS server, and their `rebind_domain` entries | no |
 | `openwrt-dns-forward-change` | add or remove a DNS forwarder for a domain, with rollback | yes |
 | `openwrt-route-list` | the static routes of the configuration (not the kernel table: `openwrt-routes`) | no |
@@ -1144,8 +1144,8 @@ under `PREVIEW - nothing changed` and exits 10), refuses with exit 3 and
 changes nothing, and touches only what it made itself: a section it names
 `ce...`, or an item it records in a `ce_dns_...` list of the dnsmasq
 section. Anything made by LuCI or by hand is refused, never removed.
-The router's own resolver is the first `dnsmasq` section that is not a serve
-instance of `openwrt-dns-serve-change`; the scripts read its real name with
+The router's own resolver is the first `dnsmasq` section that is not a 0.3.23 serve
+instance of `openwrt-dns-serve-change` (0.3.24 makes none); the scripts read its real name with
 `uci -X show dhcp` and write it by that name.
 
 | Confirm token | Script |
@@ -1160,7 +1160,7 @@ instance of `openwrt-dns-serve-change`; the scripts read its real name with
 address entries (`record address /name/ip`), the forwarders
 (`forwarder DOMAIN server=ADDR rebind_domain=yes|no ours=yes|no`), the
 rebind state (`rebind protection=on|off domains=...`) and each serve
-instance (`serve zone=... src=... instance=dhcp.ceserve_ZONE ...`); `--json`
+(`serve zone=... src=... main=dhcp.@dnsmasq[0] ours=yes`; a 0.3.23 serve instance as `instance=dhcp.ceserve_ZONE ...`); `--json`
 adds `forwarders`, `rebind` and `serve`.
 
 ### DNS domain and address entries (tenant routers)
@@ -1179,7 +1179,7 @@ adds `forwarders`, `rebind` and `serve`.
   domain, only one of the two, `lan` with another local; the same values
   again are `NO CHANGE`), either
   when the values were changed by hand after the set, `clear` while a serve
-  instance exists (deny it first). A domain change moves the serve instances
+  instance (0.3.23) exists (deny it first). A domain change moves the serve instances
   with it. `clear` with no domain: exit 4.
 
 `openwrt-dns-address-change.sh add --name NAME --address IPV4 | remove --name NAME | list [--json]`
@@ -1193,69 +1193,95 @@ adds `forwarders`, `rebind` and `serve`.
   The `address` and `ce_dns_address` lists are rewritten whole, so a remove
   gives back the lists as they were (an emptied list is deleted).
 
-### Letting an outside zone ask for the domain
+### Letting an outside zone ask the router's dnsmasq
 
 `openwrt-dns-serve-change.sh allow --zone ZONE --src-ip CIDR | deny --zone ZONE [--window S] [--preview]`
-: Lets one firewall zone (the outside one, `wan`) ask the router's dnsmasq
-  for the router's domain and nothing else, from one source (an address or
-  `A.B.C.D/N`, N 1-32). `deny` takes it all away again, exactly.
+: Lets one source (an address or `A.B.C.D/N`, N 1-32) ask the router's own
+  dnsmasq, through one firewall zone (the outside one, `wan`). The router
+  answers it as it answers its own clients: lease names, host, domain and
+  address records, and names it forwards upstream (recursion). `deny` takes
+  it all away again, exactly.
 
-The mechanism, and why it is built this way:
+One dnsmasq instance, the router's own (the first `dnsmasq` section). The
+control is the firewall rule's source: `firewall.ceserve_ZONE`, a rule from
+the zone, `src_ip` the CIDR, `tcp udp`, `dest_port 53`, no `dest` (so it is
+input to the router), IPv4, ACCEPT. Nothing restricts the names the source
+may ask: whoever the rule lets in gets what the LAN gets.
 
-- dnsmasq has no per-interface or per-source switch for recursion: an
-  interface the main instance listens on gets full recursion. So the main
-  instance is told to leave the zone's interface alone (`notinterface`,
-  added to the list only when the main instance has no `interface` list;
-  what was added is recorded in `ce_main_notif` on the new section, so
-  `deny` removes exactly that) and a **second dnsmasq instance**
-  (`dhcp.ceserve_ZONE`, multi-instance dnsmasq as OpenWrt 24.10 and 25.12
-  run it, `procd` starts it on the reload) listens there instead.
-- The second instance has no upstream: `noresolv 1`, and one
-  `server=/DOMAIN/127.0.0.1` (the main instance; `127.0.0.1#PORT` when the
-  main instance has a port). Names under the domain are forwarded to the
-  main instance, which answers them as it does for its own clients: DHCP
-  lease names, host and domain records and address entries alike (the
-  second instance cannot read the main one's leases, so forwarding is how
-  lease names are served). Every other name has no server to go to: dnsmasq
-  answers REFUSED. Nothing is resolved recursively for the outside.
-- `notinterface lo` on the second instance (otherwise it binds 127.0.0.1,
-  which the main instance holds), `rebind_protection 0` (its only upstream is
-  the main instance, and the domain answers with private addresses, which
-  `stop-dns-rebind` would drop), `localservice 0` (the source need not be on
-  the zone's subnet), `cachesize 0`, `localuse 0` (it leaves
-  `/tmp/resolv.conf` to the main instance), its own `leasefile`, and
-  `nonwildcard 1`.
-- `firewall.ceserve_ZONE`: a rule from the zone, `src_ip` the CIDR, `tcp
-  udp`, `dest_port 53`, no `dest` (so it is input to the router), IPv4,
-  ACCEPT. Allow and deny make and remove the instance, the rule and the
-  main instance's `notinterface` additions in one apply, and in one rollback
-  window.
+What `allow` changes on the main section, and why those options alone (from
+OpenWrt's `/etc/init.d/dnsmasq`, 24.10.4 and 25.12.6): the init script passes
+`list interface` as `--interface`, `list notinterface` as `--except-interface`,
+`list listen_address` as `--listen-address` and `option localservice 1` as
+`--local-service`, and nothing else decides where dnsmasq listens. With none
+of the three lists set (the stock config) dnsmasq listens on every interface,
+the zone's included, and the firewall is all that keeps outsiders out.
 
-What was shown, and where: the container tests (below) build this
-configuration with the plugin, start two real dnsmasq instances from it
-on a dummy interface, and query them: the domain's names answer
-(including a private address and an `address=` wildcard), another name is
-refused, and the listening sockets are the ones expected. That the
-firewall rule admits the named source and nothing else, and that the
-second instance's DHCP socket does not disturb DHCP on the LAN, is left
-for the bench router: the container has one network namespace and no
-traffic from outside.
+- `notinterface`: the zone's networks are taken out of the list.
+- `interface`: when the list is set, the zone's networks are added to it.
+- `localservice`: `--local-service` drops queries from a source that is not
+  on a subnet of the router. When CIDR lies inside a subnet of one of the
+  zone's networks (static `ipaddr` with `netmask` or `/N` in
+  `/etc/config/network`) it stays as it is. Otherwise (a source across a
+  router, or a zone network with no static address, such as a DHCP wan) it
+  is set to `0` if it is on. The script decides from the configuration and
+  only when it is needed; on a stock router an `allow` for a source on the
+  wan subnet changes nothing on the main instance but the records.
+- `listen_address` is never touched: a main instance that has one is refused.
+
+Every value changed is recorded on the main section, so `deny` puts it back
+exactly and then removes the records: `ce_serve_src_ZONE` (the CIDR),
+`ce_serve_cut_ZONE` and `ce_serve_nif_ZONE` (the items taken out of
+`notinterface`, and the list as it was), `ce_serve_add_ZONE` (the items added
+to `interface`), `ce_serve_ls0_ZONE` (this serve needs `localservice 0`) and
+`ce_serve_ls_ZONE` (its old value, or `absent`). Two zones served at once
+share `localservice`: it goes back when the last serve that needs it off is
+denied, the old value being handed on to the one that stays. Allow and deny
+make and remove the records and the rule in one apply, in one rollback
+window; procd reloads the same instance, so there is no second process to
+start and nothing to wait for.
+
+Output: after the uci commands, one line for the main instance and one for
+the rule:
+
+```
+main instance (dhcp.@dnsmasq[0]): notinterface -wan; localservice 1 -> 0
+firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.125.202.0/24 ACCEPT
+```
+
+From 0.3.23: that version made a second instance `dhcp.ceserve_ZONE` (it
+answered the router's domain only, with no recursion) and put the zone in
+the main instance's `notinterface` list (recorded in `ce_main_notif` on it).
+`deny` removes it and takes `ce_main_notif` back as 0.3.23 did; `allow` over
+it, from the same source, converts it in one change: the instance goes, the
+`notinterface` list comes back, the one-instance form is applied, and the
+rule is kept. The "domain only, no recursion" condition of 0.3.23 is gone,
+and with it the instance that started beside the main one on the same
+address, and the DHCP range it inherited. `openwrt-dns show` lists the
+serve as `serve zone=... src=... main=dhcp.@dnsmasq[0] ours=yes` (a 0.3.23
+instance still as `instance=dhcp.ceserve_ZONE ...`).
+
+What was shown, and where: `test/container-0324-dns.sh` runs the plugin
+against the image's own dnsmasq (24.10.4 and 25.12.6) on dummy interfaces: on
+a stock router, with wan in `notinterface`, with an interface list and from a
+0.3.23 serve. After `allow` a query to the zone's address answers a lease
+name, a host record, an address entry and a name that needs the upstream, the
+moment the change is confirmed; one dnsmasq process and one generated config
+exist; the LAN answers; the generated config loses `--except-interface` and
+`--local-service` as the options go and has them back after `deny`; and
+`/etc/config/dhcp`, `firewall` and `network` are byte for byte (sha256) as
+before `allow`. That the firewall rule admits the named source and nothing
+else, and what `--local-service` does to a source across a router, is left
+for a real router: the container has one network namespace and no traffic
+from outside.
 
 Refused (exit 3): a zone that does not exist, has no network or holds
-loopback; no domain set; a main instance that is disabled, has `port 0`,
-does not listen on loopback (a `notinterface` or an `interface` list
-without it), or names the zone's network in its `interface` list; a DHCP
-pool serving one of the zone's networks (the second instance would serve
-DHCP there too: `option ignore 1` first); a `ceserve_ZONE` section, in dhcp
-or firewall, that this plugin did not make, or half a pair; an allow for a
-zone served already with other values (deny first; the same values are `NO
-CHANGE`). `deny` of a zone with no serve: exit 4.
-
-OpenWrt gives every dnsmasq instance the `host`, `domain`, `cname` and
-`dhcp` sections that carry no `option instance`. The second instance
-therefore also reads the router's host and domain records and answers a
-record's name itself, in the domain or not. Keep host and domain records
-inside the domain, or give them `option instance`.
+loopback; a main instance that is disabled, has `port 0` or a
+`listen_address` list; a `notinterface` or `interface` list item with a space
+(the list would be rewritten); a `ceserve_ZONE` rule that this plugin did not
+make, or half a pair (a record without its rule, a rule without its record:
+deny the zone first); an allow for a zone served already from another source
+(deny first; the same values are `NO CHANGE`). `deny` of a zone with no
+serve: exit 4.
 
 ### DNS forwarders and static routes (the house router)
 
@@ -1443,16 +1469,21 @@ those checks SKIP. A known container-only failure is still a FAIL, marked
 procd, so nothing reacts to `config.change`. For the DNS scripts
 `test/container.sh` therefore boots a second container per variant from the
 image's own `/sbin/init` (procd, netifd, rpcd, dnsmasq; `--cap-add NET_ADMIN`,
-still `--network none`) and runs `test/container-0323-dns.sh`: dummy `wan` and
+still `--network none`) and runs `test/container-0323-dns.sh` and
+`test/container-0324-dns.sh`, one fresh container each: dummy `wan` and
 `lan` interfaces, the plugin's changes, the image's own dnsmasq init script
-starting two real instances (with `ujail` set aside: a container cannot run
-jails), and `nslookup` against them: the sockets each holds, lease, host
-record, address entry and wildcard answered on the wan address, every other
-name REFUSED there while the main instance still recurses on the LAN, a
-forwarder whose private answer is dropped and then kept by `--allow-private`,
-and `deny` and the removes leaving the configs byte for byte as before. What
-a container cannot show (the firewall rule admitting the named source and no
-other, DHCP on the LAN beside the second instance, a route installed by
+starting the real instance (with `ujail` set aside: a container cannot run
+jails), and `nslookup` against it. The first covers the domain, address,
+host and forward scripts: lease, host record, address entry and wildcard
+answered, a forwarder whose private answer is dropped and then kept by
+`--allow-private`, and the removes leaving the configs byte for byte as
+before. The second covers `openwrt-dns-serve-change` (serve section above):
+the zone's address answering at once after `allow`, one process and one
+generated config, `deny` leaving `dhcp`, `firewall` and `network` identical
+(sha256), on a stock router, with wan in `notinterface`, with an interface
+list, and from a 0.3.23 serve. What a container cannot show (the firewall
+rule admitting the named source and no other, `--local-service` against a
+source across a router, a route installed by
 netifd on a real link) is left to a real router. The image must already
 be present (the test never pulls); a missing
 image or docker is a SKIP. The tested variants are listed in one place, the
@@ -1533,13 +1564,14 @@ a new target needs no code change.
   in RAM, or the indexes apk holds; it does not fetch them.
 - `openwrt-vpn` shows WireGuard only, and its live state needs
   `wireguard-tools`; `openwrt-wifi`'s live state needs `iwinfo`.
-- DNS and routes (0.3.23): the scripts act on the first dnsmasq section that
-  is not a serve instance, and refuse a list item with a space rather than
-  rewrite it. A serve instance answers outside the domain for the host and
-  domain records it shares with the main instance (see the serve section).
-  The source restriction of `openwrt-dns-serve-change` is the firewall rule
-  alone: dnsmasq itself answers any source that reaches its port on the
-  zone's interface. The route scripts check the gateway against static
+- DNS and routes (0.3.23, serve changed in 0.3.24): the scripts act on the
+  first dnsmasq section that is not a 0.3.23 serve instance, and refuse a
+  list item with a space rather than rewrite it. The source restriction of
+  `openwrt-dns-serve-change` is the firewall rule alone: the router's one
+  dnsmasq answers the named source what it answers its clients, recursion
+  included, and nothing in dnsmasq limits the names. `allow` changes the
+  main instance's `notinterface`, `interface` and `localservice` as the
+  serve section says, and `deny` puts them back. The route scripts check the gateway against static
   addresses only (an interface with DHCP or PPPoE has none to check
   against, and is refused). IPv6 routes are listed, not changed.
 - The package depends on `rpcd` (a default package of the release images,

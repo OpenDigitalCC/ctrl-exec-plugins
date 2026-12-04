@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-03T21:02:12Z
+Generated: 2026-12-04T09:06:50Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -598,21 +598,17 @@ Generated: 2026-12-03T21:02:12Z
   PASS  openwrt-dns-serve-change allow: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  serve: the instance
-  PASS    the domain forwarded to the main instance, and nothing else
-  PASS    on the zone's network, not loopback
-  PASS    the main instance leaves the zone alone
+  PASS  serve: recorded on the main instance, no second instance
+  PASS    the source is inside the wan subnet (10.125.202.2/24): localservice is not touched, nothing is recorded for it
   PASS    the rule
   PASS    fw4 writes it for the source and the port
   PASS    as accept
-  PASS  dns show: the serve instance
+  PASS  dns show: the serve, on the main instance
   PASS  serve allow again: NO CHANGE
-  PASS  domain clear while served: refused (3)
-  PASS    said
   PASS  openwrt-dns-serve-change deny: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  serve denied: instance, rule and notinterface gone
+  PASS  serve denied: the rule and the records gone
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -641,7 +637,7 @@ Generated: 2026-12-03T21:02:12Z
   PASS    confirmed
   PASS  serve allow with a 10 s window exits 0
   PASS  serve allow, rolled back on request
-  PASS    neither instance nor rule left
+  PASS    neither the record nor the rule left
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -649,7 +645,7 @@ Generated: 2026-12-03T21:02:12Z
   PASS  opkg remove exits 0
   PASS  package files removed (the package manager may leave empty folders)
   PASS  installed scripts stay (operator's to remove)
-## 24.10.4-x86-64: DNS serve, domain, address and forward scripts against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+## 24.10.4-x86-64: DNS domain, address, host and forward scripts against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
 
   PASS  netifd brought the two interfaces up
   INFO  ujail set aside (the container cannot run jails)
@@ -666,54 +662,12 @@ Generated: 2026-12-03T21:02:12Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  host record added
-  PASS  openwrt-dns-serve-change allow: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  a second dnsmasq instance runs
-  INFO  the serve instance's generated config: /var/etc/dnsmasq.conf.ceserve_wan
-  INFO    # auto-generated config file from /etc/config/dhcp
-  INFO    conf-file=/etc/dnsmasq.conf
-  INFO    no-resolv
-  INFO    enable-ubus=dnsmasq.ceserve_wan
-  INFO    bind-dynamic
-  INFO    cache-size=0
-  INFO    server=/lab.hps/127.0.0.1
-  INFO    interface=dmwan
-  INFO    except-interface=lo
-  INFO    addn-hosts=/tmp/hosts
-  INFO    dhcp-leasefile=/tmp/dhcp.leases.ceserve_wan
-  INFO    dhcp-broadcast=tag:needs-broadcast
-  INFO    conf-dir=/tmp/dnsmasq.ceserve_wan.d
-  INFO    user=dnsmasq
-  INFO    group=dnsmasq
-  INFO    
-  INFO    
-  INFO    dhcp-ignore-names=tag:dhcp_bogus_hostname
-  INFO    conf-file=/usr/share/dnsmasq/dhcpbogushostname.conf
-  INFO    
-  INFO    
-  INFO    dhcp-range=set:lan,10.77.1.100,10.77.1.249,255.255.255.0,12h
-  INFO    no-dhcp-interface=dmwan
-  INFO    
-  INFO    
-  INFO    
-  INFO    
-  PASS    bound to the wan device
-  PASS    forwarding the domain to the main instance
-  PASS    with no resolv file
-  PASS  the main instance's config leaves the wan device alone
-  PASS  port 53 (udp): loopback, the LAN, the wan address and the two stand-in upstreams, once each
-  PASS  port 53 (tcp): the same
-  PASS  a lease name, asked on the wan address (forwarded to the main instance)
+  PASS  a lease name
   PASS  an address entry
   PASS    and its wildcard
   PASS  a host record, a private address
-  PASS  a name outside the domain: REFUSED (the main instance answers it on its own addresses)
-  PASS    and no address
-  PASS    also one that merely holds the domain's letters
-  PASS  a name in the domain nothing defines: not answered with an address
-  PASS    no address
-  PASS  the main instance, on the LAN address, still recurses
+  PASS  a name outside the domain recurses to the upstream
+  PASS  one dnsmasq process
   PASS  the stand-in upstream answers a private address
   PASS  before any forwarder the main instance does not have the answer
   PASS  openwrt-dns-forward-change add: exits 0
@@ -733,19 +687,124 @@ Generated: 2026-12-03T21:02:12Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  forwarder removed: no answer again
-  PASS  openwrt-dns-serve-change deny: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  one dnsmasq instance runs again
-  PASS    the main instance holds the wan address again
-  PASS    and answers the lease name there
   PASS  openwrt-dns-address-change remove: exits 0
   PASS    applied with rollback
   PASS    confirmed
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  the domain, the address entry, the host record, the forwarders and the serve, all undone: dhcp, firewall and network byte for byte as they were
+  PASS  the domain, the address entry, the host record and the forwarders, all undone: dhcp, firewall and network byte for byte as they were
+
+## 24.10.4-x86-64: DNS serve script, one instance against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+
+  PASS  netifd brought the two interfaces up
+  INFO  ujail set aside (the container cannot run jails)
+  INFO  dnsmasq: Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley
+  INFO  the image's dhcp config, main instance: dhcp.cfg01411c=dnsmasq dhcp.cfg01411c.domainneeded='1' dhcp.cfg01411c.boguspriv='1' dhcp.cfg01411c.filterwin2k='0' dhcp.cfg01411c.localise_queries='1' dhcp.cfg01411c.rebind_protection='1' dhcp.cfg01411c.rebind_localhost='1' dhcp.cfg01411c.local='/lan/' dhcp.cfg01411c.domain='lan' dhcp.cfg01411c.expandhosts='1' dhcp.cfg01411c.nonegcache='0' dhcp.cfg01411c.cachesize='1000' dhcp.cfg01411c.authoritative='1' dhcp.cfg01411c.readethers='1' dhcp.cfg01411c.leasefile='/tmp/dhcp.leases' dhcp.cfg01411c.resolvfile='/tmp/resolv.conf.d/resolv.conf.auto' dhcp.cfg01411c.nonwildcard='1' dhcp.cfg01411c.localservice='1' dhcp.cfg01411c.ednspacket_max='1232' dhcp.cfg01411c.filter_aaaa='0' dhcp.cfg01411c.filter_a='0' dhcp.cfg01411c.noresolv='1' dhcp.cfg01411c.server='127.0.0.2' 
+  PASS  openwrt-dns-domain-change set: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  openwrt-dns-address-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  host record added
+  PASS  one dnsmasq process, one generated config
+  PASS    its --local-service (stock localservice 1) is in the generated config
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow: the main instance line says nothing changed on it
+  PASS    localservice untouched, wan answered already
+  PASS    no second instance made
+  PASS    the rule
+  PASS  a lease name, asked on the wan address (the first query)
+  PASS  one dnsmasq process, one generated config
+  PASS  an address entry
+  PASS    and its wildcard
+  PASS  a host record, a private address
+  PASS  a name outside the domain is answered too (recursion for the source, the firewall rule is the control)
+  PASS  the LAN still answers: a lease name
+  PASS    and recurses
+  PASS  show: the serve, on the main instance
+  PASS  fw4 holds the rule: udp 53 from the source, accept
+  PASS  run it again: NO CHANGE
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: dhcp, firewall and network byte for byte as before allow (sha256)
+  PASS    one dnsmasq process, one generated config
+  PASS    the LAN answers
+  PASS  the main instance's config keeps dnsmasq off the wan device
+  PASS    it does not hold the wan address
+  PASS    and a query there is not answered
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow: wan out of notinterface
+  PASS    the uci list is gone
+  PASS  the lease name answered on the wan address once the change is confirmed (no second instance to start) (the first query)
+  PASS    the generated config no longer has --except-interface for it
+  PASS    one dnsmasq process, one generated config
+  PASS    recursion answered for the source (the first query)
+  PASS    the LAN answers
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow, wan in notinterface again (sha256)
+  PASS    and the main instance has left the wan address again
+  PASS  an interface list: the main instance does not hold the wan address
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow: wan added to the list
+  PASS  the lease name answered on the wan address after the change (the first query)
+  PASS    interface=dmwan in the generated config
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow (sha256)
+  PASS  stock: --local-service is in the generated config
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow from a source across a router: localservice 1 -> 0
+  PASS    --local-service is gone from the generated config
+  PASS    still answering (the first query)
+  PASS    one dnsmasq process, one generated config
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow (sha256)
+  PASS    --local-service is back in the generated config
+  PASS  a 0.3.23 serve in place: two dnsmasq processes
+  PASS    the second instance refuses what is not the domain's
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow over it converts it: the instance said removed
+  PASS    the main instance's notinterface
+  PASS    one dnsmasq process (the removed instance's generated config stays on disk, nothing runs from it)
+  PASS    no ceserve_wan dnsmasq section
+  PASS    the lease name answered on the wan address after the conversion (the first query)
+  PASS    and recursion is answered for the source (the first query)
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny of the converted serve: byte for byte as before 0.3.23's allow (sha256)
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny of a 0.3.23 serve: the instance removed
+  PASS    one dnsmasq process again
+  PASS    byte for byte as before 0.3.23's allow (sha256)
+  PASS    the main instance answers the wan address again
+  PASS  openwrt-dns-address-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  openwrt-dns-domain-change clear: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
 
 ## 25.12.6-x86-64 (openwrt/rootfs:x86-64-25.12.6, .apk)
 
@@ -1199,7 +1258,7 @@ Generated: 2026-12-03T21:02:12Z
   PASS  dhcp-leases --json: remaining seconds
   PASS  dns show exits 0
   PASS  dns show --json: the image's dnsmasq domain
-  PASS  dns resolve: an answer or a failure, no hang (exit 1, 2 s)
+  PASS  dns resolve: an answer or a failure, no hang (exit 1, 1 s)
   PASS  dns resolve: within its 15 s limit
   PASS  dns resolve: a bad name refused
   PASS  ping 127.0.0.1 exits 0
@@ -1357,21 +1416,17 @@ Generated: 2026-12-03T21:02:12Z
   PASS  openwrt-dns-serve-change allow: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  serve: the instance
-  PASS    the domain forwarded to the main instance, and nothing else
-  PASS    on the zone's network, not loopback
-  PASS    the main instance leaves the zone alone
+  PASS  serve: recorded on the main instance, no second instance
+  PASS    the source is inside the wan subnet (10.125.202.2/24): localservice is not touched, nothing is recorded for it
   PASS    the rule
   PASS    fw4 writes it for the source and the port
   PASS    as accept
-  PASS  dns show: the serve instance
+  PASS  dns show: the serve, on the main instance
   PASS  serve allow again: NO CHANGE
-  PASS  domain clear while served: refused (3)
-  PASS    said
   PASS  openwrt-dns-serve-change deny: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  serve denied: instance, rule and notinterface gone
+  PASS  serve denied: the rule and the records gone
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -1400,7 +1455,7 @@ Generated: 2026-12-03T21:02:12Z
   PASS    confirmed
   PASS  serve allow with a 10 s window exits 0
   PASS  serve allow, rolled back on request
-  PASS    neither instance nor rule left
+  PASS    neither the record nor the rule left
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -1408,7 +1463,7 @@ Generated: 2026-12-03T21:02:12Z
   PASS  apk del exits 0
   PASS  package files removed (the package manager may leave empty folders)
   PASS  installed scripts stay (operator's to remove)
-## 25.12.6-x86-64: DNS serve, domain, address and forward scripts against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+## 25.12.6-x86-64: DNS domain, address, host and forward scripts against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
 
   PASS  netifd brought the two interfaces up
   INFO  ujail set aside (the container cannot run jails)
@@ -1425,54 +1480,12 @@ Generated: 2026-12-03T21:02:12Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  host record added
-  PASS  openwrt-dns-serve-change allow: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  a second dnsmasq instance runs
-  INFO  the serve instance's generated config: /var/etc/dnsmasq.conf.ceserve_wan
-  INFO    # auto-generated config file from /etc/config/dhcp
-  INFO    conf-file=/etc/dnsmasq.conf
-  INFO    no-resolv
-  INFO    enable-ubus=dnsmasq.ceserve_wan
-  INFO    bind-dynamic
-  INFO    cache-size=0
-  INFO    server=/lab.hps/127.0.0.1
-  INFO    interface=dmwan
-  INFO    except-interface=lo
-  INFO    addn-hosts=/tmp/hosts
-  INFO    dhcp-leasefile=/tmp/dhcp.leases.ceserve_wan
-  INFO    dhcp-broadcast=tag:needs-broadcast
-  INFO    conf-dir=/tmp/dnsmasq.ceserve_wan.d
-  INFO    user=dnsmasq
-  INFO    group=dnsmasq
-  INFO    
-  INFO    
-  INFO    dhcp-ignore-names=tag:dhcp_bogus_hostname
-  INFO    conf-file=/usr/share/dnsmasq/dhcpbogushostname.conf
-  INFO    
-  INFO    
-  INFO    dhcp-range=set:lan,10.77.1.100,10.77.1.249,255.255.255.0,12h
-  INFO    no-dhcp-interface=dmwan
-  INFO    
-  INFO    
-  INFO    
-  INFO    
-  PASS    bound to the wan device
-  PASS    forwarding the domain to the main instance
-  PASS    with no resolv file
-  PASS  the main instance's config leaves the wan device alone
-  PASS  port 53 (udp): loopback, the LAN, the wan address and the two stand-in upstreams, once each
-  PASS  port 53 (tcp): the same
-  PASS  a lease name, asked on the wan address (forwarded to the main instance)
+  PASS  a lease name
   PASS  an address entry
   PASS    and its wildcard
   PASS  a host record, a private address
-  PASS  a name outside the domain: REFUSED (the main instance answers it on its own addresses)
-  PASS    and no address
-  PASS    also one that merely holds the domain's letters
-  PASS  a name in the domain nothing defines: not answered with an address
-  PASS    no address
-  PASS  the main instance, on the LAN address, still recurses
+  PASS  a name outside the domain recurses to the upstream
+  PASS  one dnsmasq process
   PASS  the stand-in upstream answers a private address
   PASS  before any forwarder the main instance does not have the answer
   PASS  openwrt-dns-forward-change add: exits 0
@@ -1492,19 +1505,124 @@ Generated: 2026-12-03T21:02:12Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  forwarder removed: no answer again
-  PASS  openwrt-dns-serve-change deny: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  one dnsmasq instance runs again
-  PASS    the main instance holds the wan address again
-  PASS    and answers the lease name there
   PASS  openwrt-dns-address-change remove: exits 0
   PASS    applied with rollback
   PASS    confirmed
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  the domain, the address entry, the host record, the forwarders and the serve, all undone: dhcp, firewall and network byte for byte as they were
+  PASS  the domain, the address entry, the host record and the forwarders, all undone: dhcp, firewall and network byte for byte as they were
 
-Results: 1421 passed, 0 failed, 0 skipped
+## 25.12.6-x86-64: DNS serve script, one instance against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+
+  PASS  netifd brought the two interfaces up
+  INFO  ujail set aside (the container cannot run jails)
+  INFO  dnsmasq: Dnsmasq version 2.93  Copyright (c) 2000-2026 Simon Kelley
+  INFO  the image's dhcp config, main instance: dhcp.cfg01411c=dnsmasq dhcp.cfg01411c.domainneeded='1' dhcp.cfg01411c.boguspriv='1' dhcp.cfg01411c.filterwin2k='0' dhcp.cfg01411c.localise_queries='1' dhcp.cfg01411c.rebind_protection='1' dhcp.cfg01411c.rebind_localhost='1' dhcp.cfg01411c.local='/lan/' dhcp.cfg01411c.domain='lan' dhcp.cfg01411c.expandhosts='1' dhcp.cfg01411c.nonegcache='0' dhcp.cfg01411c.cachesize='1000' dhcp.cfg01411c.authoritative='1' dhcp.cfg01411c.readethers='1' dhcp.cfg01411c.leasefile='/tmp/dhcp.leases' dhcp.cfg01411c.resolvfile='/tmp/resolv.conf.d/resolv.conf.auto' dhcp.cfg01411c.nonwildcard='1' dhcp.cfg01411c.localservice='1' dhcp.cfg01411c.ednspacket_max='1232' dhcp.cfg01411c.filter_aaaa='0' dhcp.cfg01411c.filter_a='0' dhcp.cfg01411c.noresolv='1' dhcp.cfg01411c.server='127.0.0.2' 
+  PASS  openwrt-dns-domain-change set: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  openwrt-dns-address-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  host record added
+  PASS  one dnsmasq process, one generated config
+  PASS    its --local-service (stock localservice 1) is in the generated config
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow: the main instance line says nothing changed on it
+  PASS    localservice untouched, wan answered already
+  PASS    no second instance made
+  PASS    the rule
+  PASS  a lease name, asked on the wan address (the first query)
+  PASS  one dnsmasq process, one generated config
+  PASS  an address entry
+  PASS    and its wildcard
+  PASS  a host record, a private address
+  PASS  a name outside the domain is answered too (recursion for the source, the firewall rule is the control)
+  PASS  the LAN still answers: a lease name
+  PASS    and recurses
+  PASS  show: the serve, on the main instance
+  PASS  fw4 holds the rule: udp 53 from the source, accept
+  PASS  run it again: NO CHANGE
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: dhcp, firewall and network byte for byte as before allow (sha256)
+  PASS    one dnsmasq process, one generated config
+  PASS    the LAN answers
+  PASS  the main instance's config keeps dnsmasq off the wan device
+  PASS    it does not hold the wan address
+  PASS    and a query there is not answered
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow: wan out of notinterface
+  PASS    the uci list is gone
+  PASS  the lease name answered on the wan address once the change is confirmed (no second instance to start) (after 1 s: procd was still restarting the instance)
+  PASS    the generated config no longer has --except-interface for it
+  PASS    one dnsmasq process, one generated config
+  PASS    recursion answered for the source (the first query)
+  PASS    the LAN answers
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow, wan in notinterface again (sha256)
+  PASS    and the main instance has left the wan address again
+  PASS  an interface list: the main instance does not hold the wan address
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow: wan added to the list
+  PASS  the lease name answered on the wan address after the change (the first query)
+  PASS    interface=dmwan in the generated config
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow (sha256)
+  PASS  stock: --local-service is in the generated config
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow from a source across a router: localservice 1 -> 0
+  PASS    --local-service is gone from the generated config
+  PASS    still answering (the first query)
+  PASS    one dnsmasq process, one generated config
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow (sha256)
+  PASS    --local-service is back in the generated config
+  PASS  a 0.3.23 serve in place: two dnsmasq processes
+  PASS    the second instance refuses what is not the domain's
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  allow over it converts it: the instance said removed
+  PASS    the main instance's notinterface
+  PASS    one dnsmasq process (the removed instance's generated config stays on disk, nothing runs from it)
+  PASS    no ceserve_wan dnsmasq section
+  PASS    the lease name answered on the wan address after the conversion (the first query)
+  PASS    and recursion is answered for the source (the first query)
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny of the converted serve: byte for byte as before 0.3.23's allow (sha256)
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  deny of a 0.3.23 serve: the instance removed
+  PASS    one dnsmasq process again
+  PASS    byte for byte as before 0.3.23's allow (sha256)
+  PASS    the main instance answers the wan address again
+  PASS  openwrt-dns-address-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  openwrt-dns-domain-change clear: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
+
+Results: 1583 passed, 0 failed, 0 skipped
 VERDICT: PASS

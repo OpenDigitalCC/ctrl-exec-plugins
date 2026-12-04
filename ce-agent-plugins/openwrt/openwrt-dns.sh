@@ -200,6 +200,9 @@ END {
     rb = tolower(o[dm SUBSEP "rebind_protection"])
     rbon = !(rb == "0" || rb == "no" || rb == "off" || rb == "false")
     nrd = split(o[dm SUBSEP "rebind_domain"], rd, SUBSEP)
+    nsz = 0
+    for (q in o) { split(q, qq, SUBSEP); if (qq[1] == dm && index(qq[2], "ce_serve_src_") == 1) { nsz++; sz[nsz] = substr(qq[2], 14) } }
+    for (i = 2; i <= nsz; i++) { v = sz[i]; for (j = i - 1; j >= 1 && sz[j] > v; j--) sz[j + 1] = sz[j]; sz[j + 1] = v }
     nsr = 0
     for (s = 1; s <= ns; s++) if (sty[sec[s]] == "dnsmasq" && o[sec[s] SUBSEP "ce_managed"] == "openwrt-dns-serve") { nsr++; sr[nsr] = sec[s] }
     na = split(o[dm SUBSEP "address"], adr, SUBSEP)
@@ -215,6 +218,7 @@ END {
         rl = ""
         for (i = 1; i <= nrd; i++) if (rd[i] != "") rl = rl (rl == "" ? "" : ",") rd[i]
         print "rebind protection=" (rbon ? "on" : "off") " domains=" dash(rl)
+        for (i = 1; i <= nsz; i++) print "serve zone=" sz[i] " src=" dash(o[dm SUBSEP "ce_serve_src_" sz[i]]) " main=dhcp." dm " ours=yes"
         for (i = 1; i <= nsr; i++) {
             k = sr[i]; il = gensub_(o[k SUBSEP "interface"], SUBSEP, ",")
             print "serve zone=" dash(o[k SUBSEP "ce_zone"]) " src=" dash(o[k SUBSEP "ce_src_ip"]) " instance=dhcp." k " interfaces=" dash(il) " forward=" dash(o[k SUBSEP "server"]) " ours=yes"
@@ -238,9 +242,10 @@ END {
     c = 0
     for (i = 1; i <= nrd; i++) if (rd[i] != "") printf "%s%s", (c++ > 0 ? "," : ""), js(rd[i])
     printf "]},\"serve\":["
+    for (i = 1; i <= nsz; i++) printf "%s{\"zone\":%s,\"src_ip\":%s,\"main\":%s,\"ours\":true}", (i > 1 ? "," : ""), js(sz[i]), js(o[dm SUBSEP "ce_serve_src_" sz[i]]), js("dhcp." dm)
     for (i = 1; i <= nsr; i++) {
         k = sr[i]
-        printf "%s{\"zone\":%s,\"src_ip\":%s,\"instance\":%s,\"interfaces\":[", (i > 1 ? "," : ""), js(o[k SUBSEP "ce_zone"]), js(o[k SUBSEP "ce_src_ip"]), js("dhcp." k)
+        printf "%s{\"zone\":%s,\"src_ip\":%s,\"instance\":%s,\"interfaces\":[", (i + nsz > 1 ? "," : ""), js(o[k SUBSEP "ce_zone"]), js(o[k SUBSEP "ce_src_ip"]), js("dhcp." k)
         ni = split(o[k SUBSEP "interface"], il2, SUBSEP)
         for (j = 1; j <= ni; j++) printf "%s%s", (j > 1 ? "," : ""), js(il2[j])
         printf "],\"forward\":%s,\"ours\":true}", js(o[k SUBSEP "server"])

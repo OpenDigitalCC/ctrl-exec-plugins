@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Let one outside firewall zone ask the router's dnsmasq for the router's domain and nothing else, from one named source. allow: makes a second dnsmasq instance (dhcp.ceserve_<zone>) bound to the zone's interfaces that forwards the configured domain to the router's own resolver (lease names, host records and address entries answer) and has no other server, so every other name is refused and nothing is resolved recursively; tells the main instance to leave the zone's interfaces alone; and makes the firewall rule (firewall.ceserve_<zone>) that lets src_ip reach tcp/udp 53 on the router. deny: removes the instance, the rule and what allow added to the main instance, exactly. Refused (exit 3, nothing changed) when the zone does not exist or has no network, no domain is set (openwrt-dns-domain-change), a DHCP pool serves one of the zone's networks, the main instance does not listen on loopback, the sections exist and were not made by this plugin, the zone is served already with other values (deny first; the same values are 'NO CHANGE', exit 0), or an apply with rollback is pending. Applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm dns_serve within the window after checking the router can still be reached, or the router restores its dhcp and firewall config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (deny of a zone with no serve), 10 preview. Needs root.",
+  "description": "Let one outside source ask the router's own dnsmasq, through one firewall zone. allow: the router's one (main) dnsmasq instance is made to answer on the zone's networks and the firewall rule (firewall.ceserve_<zone>) lets src_ip reach tcp/udp 53 on the router; there is no second instance, no restriction of names and none of recursion: the rule's source is the control. On the main instance's section it takes the zone's networks out of notinterface, adds them to interface when that list is set, and sets localservice 0 when it is on and src_ip is not inside a subnet of the zone's networks; each change is recorded (ce_serve_*) so deny restores it exactly, leaving dhcp, firewall and network as they were. deny: removes the rule and puts back what allow changed. A 0.3.23 serve (second instance dhcp.ceserve_<zone>) is removed by deny and converted by allow in one change. Refused (exit 3, nothing changed) when the zone does not exist or has no network or holds loopback, the main instance is disabled, has port 0 or a listen_address list, a notinterface or interface list has an item with a space, the rule exists and was not made by this plugin, the zone is served already from another source (deny first; the same values are 'NO CHANGE', exit 0), a record exists without its rule or the reverse (deny first), or an apply with rollback is pending. Applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm dns_serve within the window after checking the router can still be reached, or the router restores its dhcp and firewall config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (deny of a zone with no serve), 10 preview. Needs root.",
   "read_only": false,
   "destructive": true,
   "idempotent": true,
@@ -17,12 +17,12 @@
       },
       "zone": {
         "type": "string",
-        "description": "The outside firewall zone whose interfaces answer, such as wan.",
+        "description": "The outside firewall zone whose networks the router's dnsmasq answers on, such as wan.",
         "pattern": "^[A-Za-z][A-Za-z0-9_]{0,10}$"
       },
       "src_ip": {
         "type": "string",
-        "description": "The source allowed to ask: an IPv4 address or A.B.C.D/N (N 1-32), such as 10.125.202.0/24 (allow).",
+        "description": "The source allowed to ask (the firewall rule's src_ip): an IPv4 address or A.B.C.D/N (N 1-32), such as 10.125.202.0/24 (allow).",
         "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}(/[0-9]{1,2})?$"
       },
       "window": {

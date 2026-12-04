@@ -799,7 +799,9 @@ dnsm_rows() {
 # PREVIEW=1 prints "PREVIEW - nothing changed" and the changes, exit 10. Else
 # the plan is applied with rollback (apply_plan: rpcd restores the configs
 # after WINDOW seconds unless `openwrt-network-confirm.sh confirm TOKEN` runs;
-# CHECK tells that confirm how to see the change in place). Exit 1 when the
+# CHECK tells that confirm how to see the change in place). A script that sets
+# CHG_RELOAD=SERVICE has SERVICE reloaded right after the apply (service_reload; the
+# line is printed only when the reload failed). Exit 1 when the
 # apply fails with nothing changed. A refusal is checked before NO CHANGE.
 chg_finish() {
     cf_preview="$1" cf_op="$2" cf_token="$3" cf_window="$4" cf_check="$5"
@@ -823,10 +825,15 @@ chg_finish() {
         log "$cf_op $cf_token failed, nothing changed: $FAIL_WHY"
         exit 1
     fi
+    # a service the change is for (CHG_RELOAD, set by the script) is reloaded now, so it runs the
+    # new configuration when the script reports; procd's own reload follows on config.change
+    # and again when rpcd rolls the change back
+    if [ -n "${CHG_RELOAD:-}" ]; then service_reload "$CHG_RELOAD"; else RELOAD_NOTE=; fi
     echo "APPLIED - rollback in $cf_window s unless confirmed: openwrt-network-confirm confirm $cf_token"
     plan_print "$T/plan"
     [ ! -s "$T/warn" ] || cat "$T/warn"
     [ ! -s "$T/info" ] || cat "$T/info"
+    case "$RELOAD_NOTE" in *failed*) echo "$RELOAD_NOTE" ;; esac
     exit 0
 }
 

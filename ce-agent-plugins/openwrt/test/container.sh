@@ -16,7 +16,8 @@
 # 3's mkpkg and mkndx in the image make-release.sh builds the .apk with, and
 # a throwaway key from the host's openssl; without them those checks SKIP.
 # Then a second container per variant boots the image's own init (procd, netifd,
-# dnsmasq; CAP_NET_ADMIN, still no network) for test/container-0323-dns.sh.
+# dnsmasq; CAP_NET_ADMIN, still no network) for test/container-0323-dns.sh and
+# test/container-0324-dns.sh.
 set -u
 
 # The tested variants, one per line: <name> <image> <package format>.
@@ -144,33 +145,40 @@ while read -r name image fmt; do
         echo "  FAIL  container exited $rc"
         fail=$((fail + 1))
     fi
-    # The 0.3.23 DNS scripts against the image's own init: procd, netifd and two real
-    # dnsmasq instances, queried. Needs CAP_NET_ADMIN (dummy interfaces), still no network.
-    echo "## $name: DNS serve, domain, address and forward scripts against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)"
-    echo
+    # The DNS scripts against the image's own init: procd, netifd and the real dnsmasq,
+    # queried. Needs CAP_NET_ADMIN (dummy interfaces), still no network. One fresh
+    # container per script: 0.3.23's domain, address and forward scripts, then 0.3.24's
+    # one-instance serve script.
     mkdir -p "$T/in/scripts"
     cp "$DIR"/*.sh "$DIR"/*.lib "$T/in/scripts/"
-    cname="ce-openwrt-dns-$$"
-    docker rm -f "$cname" > /dev/null 2>&1
-    docker run -d --name "$cname" --cap-add NET_ADMIN --cpus 1 --memory 512m --network none "$image" /sbin/init > /dev/null
-    sleep 10
-    docker cp "$T/in/scripts" "$cname:/in-scripts" > /dev/null
-    docker cp "$T/in/container-0323-dns.sh" "$cname:/in-dns.sh" > /dev/null
-    docker exec "$cname" /bin/sh /in-dns.sh /in-scripts > "$T/out" 2>&1
-    rc=$?
-    docker rm -f "$cname" > /dev/null 2>&1
-    cat "$T/out"
-    p="$(grep -c '^  PASS' "$T/out")"
-    f="$(grep -c '^  FAIL' "$T/out")"
-    s="$(grep -c '^  SKIP' "$T/out")"
-    pass=$((pass + p))
-    fail=$((fail + f))
-    skip=$((skip + s))
-    if [ "$p" -eq 0 ]; then
-        echo "  FAIL  the DNS container ran no check (exit $rc)"
-        fail=$((fail + 1))
-    fi
-    echo
+    for dnst in container-0323-dns.sh:"domain, address, host and forward scripts" container-0324-dns.sh:"serve script, one instance"; do
+        dnsf="${dnst%%:*}"
+        dnsw="${dnst#*:}"
+        echo "## $name: DNS $dnsw against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)"
+        echo
+        cp "$DIR/test/$dnsf" "$T/in/$dnsf"
+        cname="ce-openwrt-dns-$$"
+        docker rm -f "$cname" > /dev/null 2>&1
+        docker run -d --name "$cname" --cap-add NET_ADMIN --cpus 1 --memory 512m --network none "$image" /sbin/init > /dev/null
+        sleep 10
+        docker cp "$T/in/scripts" "$cname:/in-scripts" > /dev/null
+        docker cp "$T/in/$dnsf" "$cname:/in-dns.sh" > /dev/null
+        docker exec "$cname" /bin/sh /in-dns.sh /in-scripts > "$T/out" 2>&1
+        rc=$?
+        docker rm -f "$cname" > /dev/null 2>&1
+        cat "$T/out"
+        p="$(grep -c '^  PASS' "$T/out")"
+        f="$(grep -c '^  FAIL' "$T/out")"
+        s="$(grep -c '^  SKIP' "$T/out")"
+        pass=$((pass + p))
+        fail=$((fail + f))
+        skip=$((skip + s))
+        if [ "$p" -eq 0 ]; then
+            echo "  FAIL  the DNS container ran no check (exit $rc)"
+            fail=$((fail + 1))
+        fi
+        echo
+    done
 done <<< "$VARIANTS"
 
 echo "Results: $pass passed, $fail failed, $skip skipped"

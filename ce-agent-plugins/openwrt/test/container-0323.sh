@@ -178,23 +178,18 @@ check "forward removed: lists gone" "1 1" "$(uci -q get dhcp.@dnsmasq[0].server 
 r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
 check "serve allow --preview exits 10" 10 "$RC"
 go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-check "serve: the instance" "dnsmasq openwrt-dns-serve wan 10.125.202.0/24" "$(uci -q get dhcp.ceserve_wan) $(uci -q get dhcp.ceserve_wan.ce_managed) $(uci -q get dhcp.ceserve_wan.ce_zone) $(uci -q get dhcp.ceserve_wan.ce_src_ip)"
-check "  the domain forwarded to the main instance, and nothing else" "/lab.hps/127.0.0.1" "$(uci -q get dhcp.ceserve_wan.server)"
-check "  on the zone's network, not loopback" "wan lo 1" "$(uci -q get dhcp.ceserve_wan.interface) $(uci -q get dhcp.ceserve_wan.notinterface) $(uci -q get dhcp.ceserve_wan.noresolv)"
-check "  the main instance leaves the zone alone" "wan" "$(uci -q get dhcp.@dnsmasq[0].notinterface)"
+check "serve: recorded on the main instance, no second instance" "10.125.202.0/24 1" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_src_wan) $(uci -q get dhcp.ceserve_wan > /dev/null; echo $?)"
+check "  the source is inside the wan subnet (10.125.202.2/24): localservice is not touched, nothing is recorded for it" "||" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_ls0_wan)|$(uci -q get dhcp.@dnsmasq[0].localservice)|$(uci -q get dhcp.@dnsmasq[0].ce_serve_ls_wan)"
 check "  the rule" "rule wan 10.125.202.0/24 tcp udp 53 ACCEPT" "$(uci -q get firewall.ceserve_wan) $(uci -q get firewall.ceserve_wan.src) $(uci -q get firewall.ceserve_wan.src_ip) $(uci -q get firewall.ceserve_wan.proto) $(uci -q get firewall.ceserve_wan.dest_port) $(uci -q get firewall.ceserve_wan.target)"
 fw="$(fw4 print 2> /dev/null | grep -E 'saddr 10.125.202.0/24.*dport 53|dport 53.*saddr 10.125.202.0/24')"
 has "  fw4 writes it for the source and the port" "$fw" "10.125.202.0/24"
 has "  as accept" "$fw" "accept"
 r openwrt-dns show
-has "dns show: the serve instance" "$OUT" "serve zone=wan src=10.125.202.0/24 instance=dhcp.ceserve_wan interfaces=wan forward=/lab.hps/127.0.0.1 ours=yes"
+has "dns show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.125.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
 r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
 has "serve allow again: NO CHANGE" "$OUT" "NO CHANGE"
-r openwrt-dns-domain-change clear
-check "domain clear while served: refused (3)" 3 "$RC"
-has "  said" "$ERR" "deny it first"
 go dns_serve openwrt-dns-serve-change deny --zone wan
-check "serve denied: instance, rule and notinterface gone" "1 1 1" "$(uci -q get dhcp.ceserve_wan > /dev/null; echo $?) $(uci -q get firewall.ceserve_wan > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].notinterface > /dev/null; echo $?)"
+check "serve denied: the rule and the records gone" "1 1 1 1" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_src_wan > /dev/null; echo $?) $(uci -q get firewall.ceserve_wan > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_serve_ls0_wan > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_serve_ls_wan > /dev/null; echo $?)"
 go dns_domain openwrt-dns-domain-change clear
 check "domain cleared: the stock pair is back, the record gone" "lan /lan/ 1 1 1" "$(uci -q get dhcp.@dnsmasq[0].domain) $(uci -q get dhcp.@dnsmasq[0].local) $(uci -q get dhcp.@dnsmasq[0].ce_dns_domain > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_domain > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_local > /dev/null; echo $?)"
 same base "domain, address, forward and serve, each done and undone: the configs are byte for byte as they were"
@@ -228,7 +223,7 @@ r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --window 10
 check "serve allow with a 10 s window exits 0" 0 "$RC"
 r openwrt-network-confirm rollback dns_serve
 has "serve allow, rolled back on request" "$OUT" "ROLLED BACK dns-serve-allow dns_serve"
-check "  neither instance nor rule left" "1 1" "$(uci -q get dhcp.ceserve_wan > /dev/null; echo $?) $(uci -q get firewall.ceserve_wan > /dev/null; echo $?)"
+check "  neither the record nor the rule left" "1 1" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_src_wan > /dev/null; echo $?) $(uci -q get firewall.ceserve_wan > /dev/null; echo $?)"
 go dns_domain openwrt-dns-domain-change clear
 same base "  and the domain cleared again: configs as before (dhcp and firewall both)"
 

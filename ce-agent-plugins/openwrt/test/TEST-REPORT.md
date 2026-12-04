@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-03T20:49:53Z
+Generated: 2026-12-04T08:17:02Z
 
 ## Static checks
 
@@ -4030,15 +4030,14 @@ Generated: 2026-12-03T20:49:53Z
   PASS  allow --preview exits 10
   PASS    no ubus call, nothing staged
   PASS  preview heading
-  PASS  preview: the instance section, ours
-  PASS    marked
-  PASS    bound to the zone's interface
-  PASS    not on loopback
-  PASS    no resolv file upstream
-  PASS    the domain, to the main instance, and nothing else
-  PASS    one server line only
-  PASS    private answers kept
-  PASS  the main instance leaves the zone alone
+  PASS  preview: the serve is recorded on the main instance
+  PASS    localservice, as it was
+  PASS    the serve needs it off
+  PASS    localservice off (the source is not on a subnet of the router)
+  PASS    no second instance
+  PASS    no instance section at all
+  PASS    no notinterface
+  PASS    no server line, no noresolv
   PASS  the firewall rule: tcp udp 53
   PASS    from the named source
   PASS    from the zone
@@ -4047,54 +4046,96 @@ Generated: 2026-12-03T20:49:53Z
   PASS  allow exits 0
   PASS  allow heading
   PASS  the applied changes are the preview's
-  PASS    then the serve
+  PASS  then what changed on the main instance, and the rule
   PASS  applied with rollback and the window
   PASS  call order
-  PASS  the state file: both sections checked
+  PASS  the state file: the rule and the record checked
   PASS  confirm dns_serve
+  PASS  show: the serve, on the main instance
+  PASS  show --json: the serve
   PASS  the same again: NO CHANGE
   PASS  another source for a served zone: refused (exit 3)
   PASS  another source for a served zone: reason given
-  PASS  a changed domain without the instance following: refused (exit 3)
-  PASS  a changed domain without the instance following: reason given
-  PASS  deny preview
+  PASS  another single address for a served zone: refused (exit 3)
+  PASS  another single address for a served zone: reason given
+  PASS  deny preview: the rule goes, localservice back, the records go
   PASS  deny exits 0
-  PASS    the check: both gone
-  PASS  allow then deny: dhcp and firewall are as they were (exactly)
+  PASS    the check: the rule and the record gone
+  PASS    said what was put back
+  PASS  allow then deny: dhcp, firewall and network are as they were (exactly)
   PASS  deny of a zone with no serve: exit 4
   PASS    said
-  PASS  wan already in the main instance's notinterface: not added again
-  PASS    and no record of an addition
-  PASS    deny leaves the main instance's own wan alone
-  PASS    and the configs are as they were (exactly)
-  PASS  a notinterface list of the router's own: wan added then taken back, lan kept (exactly)
-  PASS  two networks: both are interfaces of the instance
+  PASS  no domain set: allowed (no domain restriction)
+  PASS  a DHCP pool serving the zone: allowed (no second instance to inherit it)
+  PASS  notinterface: the whole list without wan
+  PASS    the items taken out, and the list as it was, recorded
+  PASS    localservice off already: not touched, no record of it
+  PASS    the main instance line
+  PASS    deny: wan back, between lan and vpn
+  PASS  notinterface lan wan vpn: allow then deny, the list as it was (exactly)
+  PASS  notinterface only wan: the option is deleted
+  PASS  notinterface wan alone: allow then deny (exactly)
+  PASS  interface list: wan added
+  PASS    recorded
+  PASS    the main instance line
+  PASS  interface list lan loopback: allow then deny (exactly)
+  PASS  wan in the interface list already: no change to it
+  PASS    nor a record of one
+  PASS  a source inside the zone's own subnet: localservice not touched
+  PASS    no ls0 record either
+  PASS  a single address inside it: the same
+  PASS    the line says nothing changed
+  PASS  allow then deny with localservice untouched (exactly)
+  PASS  a /23 wider than the zone's /24: not inside, localservice off
+  PASS  a source on another network: localservice off
+  PASS  localservice absent: not set
+  PASS    no previous value to record
+  PASS    but the serve needs it off
+  PASS  a second zone: localservice is off already, no change to it
+  PASS    but it needs it off too
+  PASS  deny the first while the second needs localservice off: its record is handed on
+  PASS    localservice is not set back
+  PASS    said so
+  PASS  the last deny puts localservice back
+  PASS  two zones, allow wan, allow dmz, deny wan, deny dmz (exactly)
+  PASS  two zones, the other order of deny (exactly)
+  PASS  two networks: both are taken out of notinterface
   PASS    the second too
-  PASS    both left alone by the main instance
   PASS  a single address as the source
   PASS  two networks: allow then deny, exact restoration
+  PASS  0.3.23 serve, deny preview: the instance, the rule, wan out of notinterface
+  PASS    said
+  PASS  0.3.23 serve, deny: the configs are as they were before it (exactly)
+  PASS  0.3.23 serve, allow converts: the instance and wan in notinterface go
+  PASS    the one-instance records
+  PASS    localservice off
+  PASS    the rule is kept, not made again
+  PASS    the line about the instance
+  PASS    the state file checks the instance gone
+  PASS    converted: no second instance, one serve record
+  PASS    the firewall config is as it was (the rule is kept)
+  PASS    the same again: NO CHANGE
+  PASS    and deny of the converted serve: the configs as before 0.3.23 (exactly)
+  PASS  0.3.23 serve, allow from another source: refused (exit 3)
+  PASS  0.3.23 serve, allow from another source: reason given
+  PASS  0.3.23 serve with another notinterface item: only wan goes
+  PASS    deny puts vpn alone back; the 0.3.23 additions are gone
   PASS  a zone that does not exist: refused (exit 3)
   PASS  a zone that does not exist: reason given
   PASS  a zone with no network: refused (exit 3)
   PASS  a zone with no network: reason given
   PASS  a zone holding loopback: refused (exit 3)
   PASS  a zone holding loopback: reason given
-  PASS  no domain set: refused (exit 3)
-  PASS  no domain set: reason given
-  PASS  a DHCP pool serves the zone's network: refused (exit 3)
-  PASS  a DHCP pool serves the zone's network: reason given
   PASS  the main instance disabled: refused (exit 3)
   PASS  the main instance disabled: reason given
   PASS  the main instance with port 0: refused (exit 3)
   PASS  the main instance with port 0: reason given
-  PASS  the main instance not on loopback: refused (exit 3)
-  PASS  the main instance not on loopback: reason given
-  PASS  the main instance's interface list lacks loopback: refused (exit 3)
-  PASS  the main instance's interface list lacks loopback: reason given
-  PASS  the main instance names the zone's network: refused (exit 3)
-  PASS  the main instance names the zone's network: reason given
+  PASS  the main instance with a listen_address list: refused (exit 3)
+  PASS  the main instance with a listen_address list: reason given
   PASS  a notinterface item with a space: refused (exit 3)
   PASS  a notinterface item with a space: reason given
+  PASS  an interface item with a space: refused (exit 3)
+  PASS  an interface item with a space: reason given
   PASS  a dhcp section of that name, not ours: allow: refused (exit 3)
   PASS  a dhcp section of that name, not ours: allow: reason given
   PASS  a dhcp section of that name, not ours: deny: refused (exit 3)
@@ -4103,9 +4144,12 @@ Generated: 2026-12-03T20:49:53Z
   PASS  a firewall rule of that name, not ours: allow: reason given
   PASS  a firewall rule of that name, not ours: deny: refused (exit 3)
   PASS  a firewall rule of that name, not ours: deny: reason given
-  PASS  our instance without its rule: refused (exit 3)
-  PASS  our instance without its rule: reason given
+  PASS  our rule without its serve record: refused (exit 3)
+  PASS  our rule without its serve record: reason given
   PASS    deny removes the half that is there
+  PASS  a serve record without its rule: refused (exit 3)
+  PASS  a serve record without its rule: reason given
+  PASS    deny removes the record
   PASS  allow while an apply with rollback is pending: refused (exit 3)
   PASS  allow while an apply with rollback is pending: reason given
   PASS  deny while an apply with rollback is pending: refused (exit 3)
@@ -4136,15 +4180,14 @@ Generated: 2026-12-03T20:49:53Z
   PASS  allow --preview exits 10
   PASS    no ubus call, nothing staged
   PASS  preview heading
-  PASS  preview: the instance section, ours
-  PASS    marked
-  PASS    bound to the zone's interface
-  PASS    not on loopback
-  PASS    no resolv file upstream
-  PASS    the domain, to the main instance, and nothing else
-  PASS    one server line only
-  PASS    private answers kept
-  PASS  the main instance leaves the zone alone
+  PASS  preview: the serve is recorded on the main instance
+  PASS    localservice, as it was
+  PASS    the serve needs it off
+  PASS    localservice off (the source is not on a subnet of the router)
+  PASS    no second instance
+  PASS    no instance section at all
+  PASS    no notinterface
+  PASS    no server line, no noresolv
   PASS  the firewall rule: tcp udp 53
   PASS    from the named source
   PASS    from the zone
@@ -4153,54 +4196,96 @@ Generated: 2026-12-03T20:49:53Z
   PASS  allow exits 0
   PASS  allow heading
   PASS  the applied changes are the preview's
-  PASS    then the serve
+  PASS  then what changed on the main instance, and the rule
   PASS  applied with rollback and the window
   PASS  call order
-  PASS  the state file: both sections checked
+  PASS  the state file: the rule and the record checked
   PASS  confirm dns_serve
+  PASS  show: the serve, on the main instance
+  PASS  show --json: the serve
   PASS  the same again: NO CHANGE
   PASS  another source for a served zone: refused (exit 3)
   PASS  another source for a served zone: reason given
-  PASS  a changed domain without the instance following: refused (exit 3)
-  PASS  a changed domain without the instance following: reason given
-  PASS  deny preview
+  PASS  another single address for a served zone: refused (exit 3)
+  PASS  another single address for a served zone: reason given
+  PASS  deny preview: the rule goes, localservice back, the records go
   PASS  deny exits 0
-  PASS    the check: both gone
-  PASS  allow then deny: dhcp and firewall are as they were (exactly)
+  PASS    the check: the rule and the record gone
+  PASS    said what was put back
+  PASS  allow then deny: dhcp, firewall and network are as they were (exactly)
   PASS  deny of a zone with no serve: exit 4
   PASS    said
-  PASS  wan already in the main instance's notinterface: not added again
-  PASS    and no record of an addition
-  PASS    deny leaves the main instance's own wan alone
-  PASS    and the configs are as they were (exactly)
-  PASS  a notinterface list of the router's own: wan added then taken back, lan kept (exactly)
-  PASS  two networks: both are interfaces of the instance
+  PASS  no domain set: allowed (no domain restriction)
+  PASS  a DHCP pool serving the zone: allowed (no second instance to inherit it)
+  PASS  notinterface: the whole list without wan
+  PASS    the items taken out, and the list as it was, recorded
+  PASS    localservice off already: not touched, no record of it
+  PASS    the main instance line
+  PASS    deny: wan back, between lan and vpn
+  PASS  notinterface lan wan vpn: allow then deny, the list as it was (exactly)
+  PASS  notinterface only wan: the option is deleted
+  PASS  notinterface wan alone: allow then deny (exactly)
+  PASS  interface list: wan added
+  PASS    recorded
+  PASS    the main instance line
+  PASS  interface list lan loopback: allow then deny (exactly)
+  PASS  wan in the interface list already: no change to it
+  PASS    nor a record of one
+  PASS  a source inside the zone's own subnet: localservice not touched
+  PASS    no ls0 record either
+  PASS  a single address inside it: the same
+  PASS    the line says nothing changed
+  PASS  allow then deny with localservice untouched (exactly)
+  PASS  a /23 wider than the zone's /24: not inside, localservice off
+  PASS  a source on another network: localservice off
+  PASS  localservice absent: not set
+  PASS    no previous value to record
+  PASS    but the serve needs it off
+  PASS  a second zone: localservice is off already, no change to it
+  PASS    but it needs it off too
+  PASS  deny the first while the second needs localservice off: its record is handed on
+  PASS    localservice is not set back
+  PASS    said so
+  PASS  the last deny puts localservice back
+  PASS  two zones, allow wan, allow dmz, deny wan, deny dmz (exactly)
+  PASS  two zones, the other order of deny (exactly)
+  PASS  two networks: both are taken out of notinterface
   PASS    the second too
-  PASS    both left alone by the main instance
   PASS  a single address as the source
   PASS  two networks: allow then deny, exact restoration
+  PASS  0.3.23 serve, deny preview: the instance, the rule, wan out of notinterface
+  PASS    said
+  PASS  0.3.23 serve, deny: the configs are as they were before it (exactly)
+  PASS  0.3.23 serve, allow converts: the instance and wan in notinterface go
+  PASS    the one-instance records
+  PASS    localservice off
+  PASS    the rule is kept, not made again
+  PASS    the line about the instance
+  PASS    the state file checks the instance gone
+  PASS    converted: no second instance, one serve record
+  PASS    the firewall config is as it was (the rule is kept)
+  PASS    the same again: NO CHANGE
+  PASS    and deny of the converted serve: the configs as before 0.3.23 (exactly)
+  PASS  0.3.23 serve, allow from another source: refused (exit 3)
+  PASS  0.3.23 serve, allow from another source: reason given
+  PASS  0.3.23 serve with another notinterface item: only wan goes
+  PASS    deny puts vpn alone back; the 0.3.23 additions are gone
   PASS  a zone that does not exist: refused (exit 3)
   PASS  a zone that does not exist: reason given
   PASS  a zone with no network: refused (exit 3)
   PASS  a zone with no network: reason given
   PASS  a zone holding loopback: refused (exit 3)
   PASS  a zone holding loopback: reason given
-  PASS  no domain set: refused (exit 3)
-  PASS  no domain set: reason given
-  PASS  a DHCP pool serves the zone's network: refused (exit 3)
-  PASS  a DHCP pool serves the zone's network: reason given
   PASS  the main instance disabled: refused (exit 3)
   PASS  the main instance disabled: reason given
   PASS  the main instance with port 0: refused (exit 3)
   PASS  the main instance with port 0: reason given
-  PASS  the main instance not on loopback: refused (exit 3)
-  PASS  the main instance not on loopback: reason given
-  PASS  the main instance's interface list lacks loopback: refused (exit 3)
-  PASS  the main instance's interface list lacks loopback: reason given
-  PASS  the main instance names the zone's network: refused (exit 3)
-  PASS  the main instance names the zone's network: reason given
+  PASS  the main instance with a listen_address list: refused (exit 3)
+  PASS  the main instance with a listen_address list: reason given
   PASS  a notinterface item with a space: refused (exit 3)
   PASS  a notinterface item with a space: reason given
+  PASS  an interface item with a space: refused (exit 3)
+  PASS  an interface item with a space: reason given
   PASS  a dhcp section of that name, not ours: allow: refused (exit 3)
   PASS  a dhcp section of that name, not ours: allow: reason given
   PASS  a dhcp section of that name, not ours: deny: refused (exit 3)
@@ -4209,9 +4294,12 @@ Generated: 2026-12-03T20:49:53Z
   PASS  a firewall rule of that name, not ours: allow: reason given
   PASS  a firewall rule of that name, not ours: deny: refused (exit 3)
   PASS  a firewall rule of that name, not ours: deny: reason given
-  PASS  our instance without its rule: refused (exit 3)
-  PASS  our instance without its rule: reason given
+  PASS  our rule without its serve record: refused (exit 3)
+  PASS  our rule without its serve record: reason given
   PASS    deny removes the half that is there
+  PASS  a serve record without its rule: refused (exit 3)
+  PASS  a serve record without its rule: reason given
+  PASS    deny removes the record
   PASS  allow while an apply with rollback is pending: refused (exit 3)
   PASS  allow while an apply with rollback is pending: reason given
   PASS  deny while an apply with rollback is pending: refused (exit 3)
@@ -4526,11 +4614,13 @@ Generated: 2026-12-03T20:49:53Z
   PASS  show: the address entry
   PASS  show: the forwarder, its rebind_domain, ours
   PASS  show: the rebind domains
-  PASS  show: the serve instance
-  PASS  show: the serve instance is not taken for the main one (the domain is the main's)
+  PASS  show: the serve, on the main instance
+  PASS  show: the domain line is the main instance's, once
   PASS  show --json: forwarders
   PASS  show --json: rebind
   PASS  show --json: serve
+  PASS  show: a 0.3.23 serve instance
+  PASS  show --json: a 0.3.23 serve instance
 
 ## openwrt-dns show: domain, forwarders, rebind, serve (busybox ash)
 
@@ -4540,11 +4630,13 @@ Generated: 2026-12-03T20:49:53Z
   PASS  show: the address entry
   PASS  show: the forwarder, its rebind_domain, ours
   PASS  show: the rebind domains
-  PASS  show: the serve instance
-  PASS  show: the serve instance is not taken for the main one (the domain is the main's)
+  PASS  show: the serve, on the main instance
+  PASS  show: the domain line is the main instance's, once
   PASS  show --json: forwarders
   PASS  show --json: rebind
   PASS  show --json: serve
+  PASS  show: a 0.3.23 serve instance
+  PASS  show --json: a 0.3.23 serve instance
 
-Results: 4137 passed, 0 failed, 0 skipped
+Results: 4229 passed, 0 failed, 0 skipped
 VERDICT: PASS
