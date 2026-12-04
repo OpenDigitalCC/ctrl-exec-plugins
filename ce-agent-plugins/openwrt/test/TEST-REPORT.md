@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T09:50:40Z
+Generated: 2026-12-04T16:51:22Z
 
 ## Static checks
 
@@ -4063,6 +4063,7 @@ Generated: 2026-12-04T09:50:40Z
   PASS  then what changed on the main instance, and the rule
   PASS  applied with rollback and the window
   PASS  call order
+  PASS  reloads right after the apply: dnsmasq, then the firewall (the door opens last)
   PASS  the state file: the rule and the record checked
   PASS  confirm dns_serve
   PASS  show: the serve, on the main instance
@@ -4074,11 +4075,14 @@ Generated: 2026-12-04T09:50:40Z
   PASS  another single address for a served zone: reason given
   PASS  deny preview: the rule goes, localservice back, the records go
   PASS  deny exits 0
+  PASS  deny reloads the firewall first (the door closes before the script returns), then dnsmasq
   PASS    the check: the rule and the record gone
   PASS    said what was put back
   PASS  allow then deny: dhcp, firewall and network are as they were (exactly)
   PASS  deny of a zone with no serve: exit 4
   PASS    said
+  PASS  fw4 reload fails: still APPLIED, exit 0
+  PASS    and the last line says so
   PASS  no domain set: allowed (no domain restriction)
   PASS  a DHCP pool serving the zone: allowed (no second instance to inherit it)
   PASS  notinterface: the whole list without wan
@@ -4213,6 +4217,7 @@ Generated: 2026-12-04T09:50:40Z
   PASS  then what changed on the main instance, and the rule
   PASS  applied with rollback and the window
   PASS  call order
+  PASS  reloads right after the apply: dnsmasq, then the firewall (the door opens last)
   PASS  the state file: the rule and the record checked
   PASS  confirm dns_serve
   PASS  show: the serve, on the main instance
@@ -4224,11 +4229,14 @@ Generated: 2026-12-04T09:50:40Z
   PASS  another single address for a served zone: reason given
   PASS  deny preview: the rule goes, localservice back, the records go
   PASS  deny exits 0
+  PASS  deny reloads the firewall first (the door closes before the script returns), then dnsmasq
   PASS    the check: the rule and the record gone
   PASS    said what was put back
   PASS  allow then deny: dhcp, firewall and network are as they were (exactly)
   PASS  deny of a zone with no serve: exit 4
   PASS    said
+  PASS  fw4 reload fails: still APPLIED, exit 0
+  PASS    and the last line says so
   PASS  no domain set: allowed (no domain restriction)
   PASS  a DHCP pool serving the zone: allowed (no second instance to inherit it)
   PASS  notinterface: the whole list without wan
@@ -4840,5 +4848,5 @@ Generated: 2026-12-04T09:50:40Z
   PASS  an apply failure: exit 1
   PASS    nothing changed
 
-Results: 4425 passed, 0 failed, 0 skipped
+Results: 4433 passed, 0 failed, 0 skipped
 VERDICT: PASS

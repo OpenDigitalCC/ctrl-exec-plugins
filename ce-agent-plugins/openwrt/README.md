@@ -1243,6 +1243,23 @@ make and remove the records and the rule in one apply, in one rollback
 window; procd reloads the same instance, so there is no second process to
 start and nothing to wait for.
 
+When the script returns, the zone answers the named source. From 0.3.25 the script
+itself reloads what the change needs before it returns, in the order that keeps the
+door shut until the rest is ready: `allow` reloads dnsmasq, then the firewall (the
+rule opens last); `deny` reloads the firewall first (the rule closes first), then
+dnsmasq. In 0.3.24 only dnsmasq was reloaded: procd loaded the firewall rule on
+`config.change` about a second after the apply, so a query from the named source in
+that second was dropped and its client retried (0.5 to 3 s on a real router, one
+lost query among them), and the rule outlived a `deny` by the same second. The
+container test shows the rule loaded when the script returns on OpenWrt 24.10.4 and
+25.12.6. dnsmasq took no part in the gap there: with the same configuration a reload
+is a SIGHUP, and when the generated configuration changes (`notinterface`,
+`interface`, `localservice`) one restart, by the script's own reload; procd's
+later reload then finds nothing to change. procd's own reloads still follow the
+apply (and the rollback or confirm), and change nothing that is already loaded. A
+reload that fails (a profile without `CAP_NET_ADMIN` cannot run `fw4 reload`) is said in
+one line after the changes; the change stands and procd loads it as before.
+
 Output: after the uci commands, one line for the main instance and one for
 the rule:
 
@@ -1559,7 +1576,11 @@ host and forward scripts: lease, host record, address entry and wildcard
 answered, a forwarder whose private answer is dropped and then kept by
 `--allow-private`, and the removes leaving the configs byte for byte as
 before. The second covers `openwrt-dns-serve-change` (serve section above):
-the zone's address answering at once after `allow`, one process and one
+the zone's address answering at once after `allow`, the firewall rule loaded
+(`nft`) when `allow` returns and gone when `deny` returns, the first query
+answered within 1000 ms of the script returning, the rollback path (`allow` not
+confirmed: the rule goes and the zone stops answering after the window, the configs
+back byte for byte), one process and one
 generated config, `deny` leaving `dhcp`, `firewall` and `network` identical
 (sha256), on a stock router, with wan in `notinterface`, with an interface
 list, and from a 0.3.23 serve. A third, `test/container-0324-alias.sh`, covers

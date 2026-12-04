@@ -3095,6 +3095,7 @@ expect_eq "the applied changes are the preview's" "$(sed -n '2,$p' <<< "$PREV")"
 expect_eq "then what changed on the main instance, and the rule" "main instance (dhcp.@dnsmasq[0]): localservice 1 -> 0|firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.125.202.0/24 ACCEPT" "$(grep -v '^uci \|^APPLIED' <<< "$OUT" | paste -sd '|')"
 expect_has "applied with rollback and the window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":45'
 expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
+expect_eq "reloads right after the apply: dnsmasq, then the firewall (the door opens last)" "init dnsmasq reload|fw4 -q reload" "$(grep -E '^(init|fw4)' "$STUB_LOG" | sed 's/ {.*//' | paste -sd '|')"
 expect_has "the state file: the rule and the record checked" "$(pending_state)" "check=firewall.ceserve_wan=present dhcp.$MAIN.ce_serve_src_wan==10.125.202.0/24"
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
@@ -3111,8 +3112,10 @@ chg_refused "another single address for a served zone" "deny it first" openwrt-d
 run "$SH" openwrt-dns-serve-change deny --zone wan --preview
 expect_eq "deny preview: the rule goes, localservice back, the records go" "10|PREVIEW - nothing changed|uci delete firewall.ceserve_wan|uci set dhcp.$MAIN.localservice='1'|uci delete dhcp.$MAIN.ce_serve_src_wan|uci delete dhcp.$MAIN.ce_serve_ls0_wan|uci delete dhcp.$MAIN.ce_serve_ls_wan" "$RC|$(paste -sd '|' <<< "$OUT")"
 rm -f "$D/rpcd.pending"
+: > "$STUB_LOG"
 run "$SH" openwrt-dns-serve-change deny --zone wan
 expect_eq "deny exits 0" 0 "$RC"
+expect_eq "deny reloads the firewall first (the door closes before the script returns), then dnsmasq" "fw4 -q reload|init dnsmasq reload" "$(grep -E '^(init|fw4)' "$STUB_LOG" | sed 's/ {.*//' | paste -sd '|')"
 expect_has "  the check: the rule and the record gone" "$(pending_state)" "check=firewall.ceserve_wan=absent dhcp.$MAIN.ce_serve_src_wan=="
 expect_has "  said what was put back" "$OUT" "main instance (dhcp.@dnsmasq[0]): localservice 0 -> 1"
 sim_apply "$OUT"
@@ -3121,6 +3124,12 @@ rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-serve-change deny --zone wan
 expect_eq "deny of a zone with no serve: exit 4" 4 "$RC"
 expect_has "  said" "$ERR" "not found: zone wan has no serve; nothing changed"
+# a firewall reload that fails: said, not fatal (the change is committed; procd loads the rule)
+touch "$D/fw4.fail"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+expect_eq "fw4 reload fails: still APPLIED, exit 0" "0|APPLIED" "$RC|$(head -n 1 <<< "$OUT" | cut -c1-7)"
+expect_eq "  and the last line says so" "firewall: fw4 reload failed (no CAP_NET_ADMIN?); procd reloads it from the committed config" "$(tail -n 1 <<< "$OUT")"
+rm -f "$D/fw4.fail" "$D/rpcd.pending"
 # no domain needed: the main instance answers whatever it answers
 dns_router "option localservice '1'"
 run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview

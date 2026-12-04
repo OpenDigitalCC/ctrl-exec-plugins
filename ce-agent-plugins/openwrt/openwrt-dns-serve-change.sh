@@ -409,6 +409,10 @@ fi
 [ "$rc" = 0 ] || chg_awk_failed "$rc"
 
 # shellcheck disable=SC2034  # read by chg_finish (openwrt-network.lib)
-CHG_RELOAD=dnsmasq
+# The firewall rule is the access control, and procd loads it a second or so after the apply
+# (measured, 0.3.25), so it is loaded here too. allow: dnsmasq first, the rule (the door) last,
+# so what opens answers from the new configuration; deny: the rule first, so the door closes
+# before the script returns.
+if [ "$sub" = allow ]; then CHG_RELOAD="dnsmasq firewall"; else CHG_RELOAD="firewall dnsmasq"; fi
 chk="$(cat "$T/chk" 2> /dev/null)"
 chg_finish "$preview" "dns-serve-$sub" dns_serve "$window" "${chk% }"

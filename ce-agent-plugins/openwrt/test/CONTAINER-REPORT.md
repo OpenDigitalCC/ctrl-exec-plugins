@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T10:00:43Z
+Generated: 2026-12-04T16:54:05Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -755,6 +755,13 @@ Generated: 2026-12-04T10:00:43Z
   PASS    confirmed
   PASS  deny: the three files byte for byte as before allow, wan in notinterface again (sha256)
   PASS    and the main instance has left the wan address again
+  PASS  rollback path: allow, not confirmed
+  PASS    the rule is loaded when the script returns
+  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
+  PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
+  PASS    and the firewall rule is gone
+  PASS    rpcd rolled it back
+  PASS    the three files byte for byte as before allow (sha256)
   PASS  an interface list: the main instance does not hold the wan address
   PASS  openwrt-dns-serve-change allow: exits 0
   PASS    applied with rollback
@@ -779,6 +786,14 @@ Generated: 2026-12-04T10:00:43Z
   PASS    confirmed
   PASS  deny: the three files byte for byte as before allow (sha256)
   PASS    --local-service is back in the generated config
+  PASS  allow (not confirmed yet): exits 0
+  PASS  allow: the firewall rule is loaded when the script returns (no wait)
+  PASS    the first query answers in 0 ms (limit 1000 ms)
+  PASS    confirmed
+  PASS  deny (not confirmed yet): exits 0
+  PASS  deny: the firewall rule is gone when the script returns (no wait)
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow (sha256)
   PASS  a 0.3.23 serve in place: two dnsmasq processes
   PASS    the second instance refuses what is not the domain's
   PASS  openwrt-dns-serve-change allow: exits 0
@@ -818,8 +833,8 @@ Generated: 2026-12-04T10:00:43Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.114 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796421970 fa:3c:8f:d6:c9:2e 10.77.1.114 leasebox 01:fa:3c:8f:d6:c9:2e|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.108 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796446700 66:15:b0:3d:33:d7 10.77.1.108 leasebox 01:66:15:b0:3d:33:d7|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -828,7 +843,7 @@ Generated: 2026-12-04T10:00:43Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.114|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.108|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -837,8 +852,8 @@ Generated: 2026-12-04T10:00:43Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796421983 fa:3c:8f:d6:c9:2e 10.77.1.180 leasebox 01:fa:3c:8f:d6:c9:2e|
-  PASS  the lease address changed (10.77.1.114 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796446712 66:15:b0:3d:33:d7 10.77.1.180 leasebox 01:66:15:b0:3d:33:d7|
+  PASS  the lease address changed (10.77.1.108 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -1639,6 +1654,13 @@ Generated: 2026-12-04T10:00:43Z
   PASS    confirmed
   PASS  deny: the three files byte for byte as before allow, wan in notinterface again (sha256)
   PASS    and the main instance has left the wan address again
+  PASS  rollback path: allow, not confirmed
+  PASS    the rule is loaded when the script returns
+  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
+  PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
+  PASS    and the firewall rule is gone
+  PASS    rpcd rolled it back
+  PASS    the three files byte for byte as before allow (sha256)
   PASS  an interface list: the main instance does not hold the wan address
   PASS  openwrt-dns-serve-change allow: exits 0
   PASS    applied with rollback
@@ -1663,6 +1685,14 @@ Generated: 2026-12-04T10:00:43Z
   PASS    confirmed
   PASS  deny: the three files byte for byte as before allow (sha256)
   PASS    --local-service is back in the generated config
+  PASS  allow (not confirmed yet): exits 0
+  PASS  allow: the firewall rule is loaded when the script returns (no wait)
+  PASS    the first query answers in 0 ms (limit 1000 ms)
+  PASS    confirmed
+  PASS  deny (not confirmed yet): exits 0
+  PASS  deny: the firewall rule is gone when the script returns (no wait)
+  PASS    confirmed
+  PASS  deny: the three files byte for byte as before allow (sha256)
   PASS  a 0.3.23 serve in place: two dnsmasq processes
   PASS    the second instance refuses what is not the domain's
   PASS  openwrt-dns-serve-change allow: exits 0
@@ -1702,8 +1732,8 @@ Generated: 2026-12-04T10:00:43Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.170 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796422370 76:17:13:d3:ac:15 10.77.1.170 leasebox 01:76:17:13:d3:ac:15|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.121 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796447069 7a:5b:c0:df:6f:94 10.77.1.121 leasebox 01:7a:5b:c0:df:6f:94|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -1712,7 +1742,7 @@ Generated: 2026-12-04T10:00:43Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.170|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.121|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -1721,8 +1751,8 @@ Generated: 2026-12-04T10:00:43Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796422383 76:17:13:d3:ac:15 10.77.1.180 leasebox 01:76:17:13:d3:ac:15|
-  PASS  the lease address changed (10.77.1.170 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796447081 7a:5b:c0:df:6f:94 10.77.1.180 leasebox 01:7a:5b:c0:df:6f:94|
+  PASS  the lease address changed (10.77.1.121 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -1756,5 +1786,5 @@ Generated: 2026-12-04T10:00:43Z
   PASS    confirmed
   PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
 
-Results: 1689 passed, 0 failed, 0 skipped
+Results: 1719 passed, 0 failed, 0 skipped
 VERDICT: PASS

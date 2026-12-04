@@ -77,6 +77,15 @@ answers() {
     if [ "$a_t" = 0 ]; then pass "$a_w (the first query)"; else pass "$a_w (after $a_t s: procd was still restarting the instance)"; fi
 }
 
+# upms: the uptime in ms (10 ms steps); nftok: fw4 can be read; rule_in: the zone rule for 10.77.2.0/24 is loaded
+upms() { read -r u_ _ < /proc/uptime; echo "$(( ${u_%.*} * 1000 + ${u_#*.} * 10 ))"; }
+nftok() { command -v nft > /dev/null 2>&1 && nft list chain inet fw4 input_wan > /dev/null 2>&1; }
+rule_in() { nft list chain inet fw4 input_wan 2> /dev/null | grep -q "10.77.2.0/24"; }
+# lat_ms NAME SERVER EXPECT: sets LAT to the ms one query takes (nslookup, with its start), LATOK=1 when answered
+lat_ms() { l0="$(upms)"; l_r="$(q "$1" "$2")"; LAT=$(( $(upms) - l0 )); case "$l_r" in *"$3"*) LATOK=1 ;; *) LATOK=0 ;; esac; }
+# the first query after a change must answer within this many ms of the script returning. Measured (T-147, two images,
+# a loaded host): 40-260 ms with nslookup's own start; a real router saw 503-3007 ms before the rule was loaded at return.
+LAT_MAX=1000
 unset OWRT_ROOT CTRL_EXEC_CONTEXT
 waitfor 30 ubus -t 1 call network.interface.lan status || info "network.interface.lan not up after 30 s"
 waitfor 30 ubus -t 1 list uci || fail "rpcd's uci object"
@@ -183,6 +192,18 @@ has "  the LAN answers" "$r" "10.77.1.50"
 go dns_serve openwrt-dns-serve-change deny --zone wan
 same nif "deny: the three files byte for byte as before allow, wan in notinterface again (sha256)"
 waitfor 15 sh -c '! netstat -lnu | grep -q "10.77.2.1:53"' && pass "  and the main instance has left the wan address again" || fail "  the main instance has left the wan address again" "$(udp53)"
+# the rollback path: allow, no confirm. Inside the window the zone answers (rule loaded at once); when rpcd rolls the
+# change back after the window, the zone stops answering and the files are as they were.
+r openwrt-dns-serve-change allow --zone wan --src-ip 10.77.2.0/24 --window 10
+has "rollback path: allow, not confirmed" "$OUT" "APPLIED - rollback in 10 s unless confirmed: openwrt-network-confirm confirm dns_serve"
+if nftok; then rule_in && pass "  the rule is loaded when the script returns" || fail "  the rule is loaded when the script returns"; fi
+lat_ms leasehost.lab.hps 10.77.2.1 10.77.1.50
+[ "$LATOK" = 1 ] && [ "$LAT" -lt "$LAT_MAX" ] && pass "  inside the window the first query answers in $LAT ms (limit $LAT_MAX ms)" || fail "  inside the window the first query answers within $LAT_MAX ms" "answered=$LATOK, $LAT ms"
+waitfor 40 sh -c '! netstat -lnu | grep -q "10.77.2.1:53"' && pass "  not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)" || fail "  not confirmed: after the window the zone stops answering" "$(udp53)"
+if nftok; then waitfor 20 sh -c '! nft list chain inet fw4 input_wan | grep -q "10.77.2.0/24"' && pass "  and the firewall rule is gone" || fail "  and the firewall rule is gone"; fi
+r openwrt-network-confirm status
+has "  rpcd rolled it back" "$OUT" "rolled back"
+same nif "  the three files byte for byte as before allow (sha256)"
 uci del_list dhcp.@dnsmasq[0].notinterface=wan
 uci commit dhcp
 restart_dnsmasq
@@ -219,6 +240,24 @@ oneproc "  one dnsmasq process, one generated config"
 go dns_serve openwrt-dns-serve-change deny --zone wan
 same names3 "deny: the three files byte for byte as before allow (sha256)"
 has "  --local-service is back in the generated config" "$(conf)" "local-service"
+
+# --- F: the zone answers when the script returns (T-147) --------------------------------------
+# The firewall rule is the access control. procd loads it a second after the apply; the script loads it itself
+# (and reloads dnsmasq) before it returns, so a first query is not dropped and retried 0.5-3 s later.
+# Not asked: allow and then confirm in one go. Everything is read at once after the script returns, no wait.
+r openwrt-dns-serve-change allow --zone wan --src-ip 10.77.2.0/24
+check "allow (not confirmed yet): exits 0" 0 "$RC"
+if nftok; then rule_in && pass "allow: the firewall rule is loaded when the script returns (no wait)" || fail "allow: the firewall rule is loaded when the script returns" "fw4 holds no rule for 10.77.2.0/24"; else info "nft cannot be read here: the loaded rule is not shown"; fi
+lat_ms leasehost.lab.hps 10.77.2.1 10.77.1.50
+[ "$LATOK" = 1 ] && [ "$LAT" -lt "$LAT_MAX" ] && pass "  the first query answers in $LAT ms (limit $LAT_MAX ms)" || fail "  the first query answers within $LAT_MAX ms" "answered=$LATOK, $LAT ms"
+r openwrt-network-confirm confirm dns_serve
+has "  confirmed" "$OUT" "CONFIRMED"
+r openwrt-dns-serve-change deny --zone wan
+check "deny (not confirmed yet): exits 0" 0 "$RC"
+if nftok; then rule_in && fail "deny: the firewall rule is gone when the script returns (no wait)" "fw4 still holds the rule" || pass "deny: the firewall rule is gone when the script returns (no wait)"; fi
+r openwrt-network-confirm confirm dns_serve
+has "  confirmed" "$OUT" "CONFIRMED"
+same names3 "deny: the three files byte for byte as before allow (sha256)"
 
 # --- E: from 0.3.23: a second instance, wan in notinterface ---------------------------------------
 # what 0.3.23's allow made: dhcp.ceserve_wan, the rule, wan in the main notinterface list
