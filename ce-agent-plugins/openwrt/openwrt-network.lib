@@ -796,9 +796,6 @@ dnsm_rows() {
 #   $T/warn   lines for the operator, printed after the changes in the
 #             preview and in the applied output
 #   $T/info   lines printed after the changes once applied
-#   chg_after (optional, defined by the script): run last once applied, after
-#             the info lines; its exit status ends the script. The change stays
-#             pending rollback whatever it returns.
 # PREVIEW=1 prints "PREVIEW - nothing changed" and the changes, exit 10. Else
 # the plan is applied with rollback (apply_plan: rpcd restores the configs
 # after WINDOW seconds unless `openwrt-network-confirm.sh confirm TOKEN` runs;
@@ -830,8 +827,6 @@ chg_finish() {
     plan_print "$T/plan"
     [ ! -s "$T/warn" ] || cat "$T/warn"
     [ ! -s "$T/info" ] || cat "$T/info"
-    # a script may check the result of what it applied (chg_after: its exit status is the script's)
-    if command -v chg_after > /dev/null 2>&1; then chg_after; exit $?; fi
     exit 0
 }
 

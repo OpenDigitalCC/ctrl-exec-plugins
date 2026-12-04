@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T06:52:05Z
+Generated: 2026-12-03T20:49:53Z
 
 ## Static checks
 
@@ -4049,7 +4049,7 @@ Generated: 2026-12-04T06:52:05Z
   PASS  the applied changes are the preview's
   PASS    then the serve
   PASS  applied with rollback and the window
-  PASS  call order: then the wait for the instance (the zone's device, procd's instance list)
+  PASS  call order
   PASS  the state file: both sections checked
   PASS  confirm dns_serve
   PASS  the same again: NO CHANGE
@@ -4063,28 +4063,6 @@ Generated: 2026-12-04T06:52:05Z
   PASS  allow then deny: dhcp and firewall are as they were (exactly)
   PASS  deny of a zone with no serve: exit 4
   PASS    said
-  PASS  allow: the serve instance runs at once: exit 0, and the last line says so
-  PASS    the instance is not started by hand
-  PASS    asked procd for the dnsmasq instances
-  PASS    the heading and the changes are as before
-  PASS  allow, the instance not running within the wait: started alone, then running: exit 0
-  PASS    that instance alone, not dnsmasq as a whole
-  PASS    the change is still pending its confirm
-  PASS  allow, the instance never runs: exit 1
-  PASS    said so (stderr), the change stays pending rollback
-  PASS    the apply stands: heading printed, rollback left to run, none made by the script
-  PASS    the start was tried once
-  PASS    the state file still names the change
-  PASS  allow, the instance runs but does not hold the zone's address: exit 1
-  PASS  allow, the instance runs and holds 10.125.202.2:53: running
-  PASS  deny: the main instance runs again: last line, exit 0
-  PASS  deny, the main instance not running within the wait: exit 1
-  PASS    the main instance was started alone
-  PASS  deny with the router's own notinterface wan: it never held the main instance back: no wait line
-  PASS    and exit 0
-  PASS  allow where procd has no service object (rpcd only): not checked, exit 0, no start tried
-  PASS  preview: no wait, no start, no procd query
-  PASS  refusal: no wait, no procd query
   PASS  wan already in the main instance's notinterface: not added again
   PASS    and no record of an addition
   PASS    deny leaves the main instance's own wan alone
@@ -4177,7 +4155,7 @@ Generated: 2026-12-04T06:52:05Z
   PASS  the applied changes are the preview's
   PASS    then the serve
   PASS  applied with rollback and the window
-  PASS  call order: then the wait for the instance (the zone's device, procd's instance list)
+  PASS  call order
   PASS  the state file: both sections checked
   PASS  confirm dns_serve
   PASS  the same again: NO CHANGE
@@ -4191,28 +4169,6 @@ Generated: 2026-12-04T06:52:05Z
   PASS  allow then deny: dhcp and firewall are as they were (exactly)
   PASS  deny of a zone with no serve: exit 4
   PASS    said
-  PASS  allow: the serve instance runs at once: exit 0, and the last line says so
-  PASS    the instance is not started by hand
-  PASS    asked procd for the dnsmasq instances
-  PASS    the heading and the changes are as before
-  PASS  allow, the instance not running within the wait: started alone, then running: exit 0
-  PASS    that instance alone, not dnsmasq as a whole
-  PASS    the change is still pending its confirm
-  PASS  allow, the instance never runs: exit 1
-  PASS    said so (stderr), the change stays pending rollback
-  PASS    the apply stands: heading printed, rollback left to run, none made by the script
-  PASS    the start was tried once
-  PASS    the state file still names the change
-  PASS  allow, the instance runs but does not hold the zone's address: exit 1
-  PASS  allow, the instance runs and holds 10.125.202.2:53: running
-  PASS  deny: the main instance runs again: last line, exit 0
-  PASS  deny, the main instance not running within the wait: exit 1
-  PASS    the main instance was started alone
-  PASS  deny with the router's own notinterface wan: it never held the main instance back: no wait line
-  PASS    and exit 0
-  PASS  allow where procd has no service object (rpcd only): not checked, exit 0, no start tried
-  PASS  preview: no wait, no start, no procd query
-  PASS  refusal: no wait, no procd query
   PASS  wan already in the main instance's notinterface: not added again
   PASS    and no record of an addition
   PASS    deny leaves the main instance's own wan alone
@@ -4590,5 +4546,5 @@ Generated: 2026-12-04T06:52:05Z
   PASS  show --json: rebind
   PASS  show --json: serve
 
-Results: 4181 passed, 0 failed, 0 skipped
+Results: 4137 passed, 0 failed, 0 skipped
 VERDICT: PASS

@@ -77,50 +77,19 @@
 # or stops the instance when it reloads dnsmasq. --preview prints the uci
 # changes under "PREVIEW - nothing changed" and exits 10; the checks run first.
 #
-# After the apply (not on --preview, a refusal or NO CHANGE) the script waits
-# for the instance that must now hold the zone's address(es): up to 15 s for
-# it to run (procd says running) and listen on udp port 53 at each address of
-# the zone's networks; if it does not, the script starts that instance alone
-# (/etc/init.d/dnsmasq start NAME, which OpenWrt's init supports per instance)
-# and waits 15 s more. Why: procd restarts the main instance (notinterface
-# +ZONE) and starts the serve instance in the same reload, and the new one can
-# reach for the address before the old one has let it go (dnsmasq: "failed to
-# create listening socket for ADDR: Address in use", "FAILED to start up");
-# procd tries again only after 5 s. allow waits for the serve instance, deny
-# for the main instance (when allow had added the zone to its notinterface
-# list, so the address comes back to it). The zone never answers with
-# recursion in between: the main instance leaves the zone's interface first (it
-# has notinterface +ZONE before the serve instance exists), and a serve
-# instance that is not up answers nothing. The wait is part of the run: use a
-# --window of 45 s or more (the default 60 s does).
-#
 # Output (stdout): a heading line, then the changes as uci commands, then the
 # serve:
 #   APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_serve
 #   PREVIEW - nothing changed
 #   NO CHANGE - zone wan is served already: ...
-# and, last, the instance the wait was for (stdout; allow: the serve instance,
-# deny: the main instance):
-#   serve instance dhcp.ceserve_wan: running
-#   serve instance dhcp.ceserve_wan: started after the restart race (Address in use)
-#   main instance dhcp.cfg01411c: running
-#   main instance dhcp.cfg01411c: started after the restart race (Address in use)
-#   serve instance dhcp.ceserve_wan: not checked (ubus has no service object: procd is not running here)
-# (a container with rpcd and no procd: nothing to wait for; exit 0)
-# or, when it is not running after 30 s, on stderr and exit 1 with the change
-# applied and still pending its rollback (confirm it if the router is fine,
-# or let it roll back, or roll back now):
-#   serve instance dhcp.ceserve_wan: NOT running after 30 s; the change stays pending rollback: openwrt-network-confirm rollback dns_serve or wait
 # Refusals and failures go to stderr.
 #
 # Needs root (rpcd sessions and uci writes over ubus).
-# Exit: 0 applied pending confirm (or no change); 1 failed, nothing changed, or
-#       applied but the instance is not running (the line says which);
+# Exit: 0 applied pending confirm (or no change); 1 failed, nothing changed;
 #       2 usage; 3 refused, nothing changed; 4 not found; 10 preview.
 #
 # POSIX sh for busybox ash: no bashisms. OWRT_ROOT is a test-only prefix for
-# /var/run and OWRT_SERVE_STEP (seconds between polls, default 1) a test-only
-# pace; leave both unset.
+# /var/run; leave it unset.
 # shellcheck disable=SC2015  # A && B || bad: bad exits, so it is if-then-else here
 exec 0< /dev/null
 HERE="${0%/*}"
@@ -185,10 +154,9 @@ uci_rows firewall | sed "s/^/F$TAB/" >> "$T/rows"
 : > "$T/noop"
 : > "$T/warn"
 : > "$T/info"
-: > "$T/post"
 sec="ceserve_$zone"
 awk -F "$TAB" -v sub_="$sub" -v zone="$zone" -v cidr="$cidr" -v sec="$sec" -v whyf="$T/why" -v nof="$T/noop" \
-    -v infof="$T/info" -v postf="$T/post" "$DNSM_AWK"'
+    -v infof="$T/info" "$DNSM_AWK"'
 function no(m) { print m > whyf; bad = 1 }
 function isour_fw(s) { return fv[s, "ce_managed"] == "openwrt-dns-serve" }
 $1 == "D" { if ($2 == "X" || $2 == "S") dm_row($2, $3, $4, ""); else dm_row($2, $3, $4, $5); next }
@@ -216,14 +184,12 @@ END {
             if (DM_MAINR == "") { no("the real name of the main dnsmasq section is unknown (uci -X show dhcp)"); exit }
             dm_nl_load(DM_MAIN, "notinterface")
             if (dm_nl_spaced()) { no("the notinterface list of dhcp." DM_MAIN " has an item with a space: not rewritten"); exit }
-            back = ""
             for (i = 1; i <= n; i++) {
                 it = dm_i(sec, "ce_main_notif", i); keep = 0
                 for (j = 1; j <= DM_NSERVE; j++) if (DM_SERVE[j] != sec && dm_has(DM_SERVE[j], "interface", it)) keep = 1
-                if (!keep && dm_nl_del(it)) back = back (back == "" ? "" : " ") it
+                if (!keep) dm_nl_del(it)
             }
             dm_nl_emit(DM_MAIN, "notinterface")
-            if (back != "") printf "main\t%s\t%s\n", DM_MAINR, back > postf
         }
         printf "removed: serve zone=%s src=%s (dhcp.%s%s, firewall.%s%s)\n", zone, dm_o(sec, "ce_src_ip"), sec, (dsec ? "" : " was gone"), sec, (fsec ? "" : " was gone") > infof
         exit
@@ -307,7 +273,6 @@ END {
     printf "set\tfirewall\t%s\tfamily\tipv4\n", sec
     printf "set\tfirewall\t%s\ttarget\tACCEPT\n", sec
     printf "serve zone=%s src=%s domain=%s interfaces=%s forward=%s instance=dhcp.%s rule=firewall.%s ours=yes\n", zone, cidr, dom, znets, want_srv, sec, sec > infof
-    printf "serve\t%s\t%s\n", sec, znets > postf
     if (add != "") printf "main instance (dhcp.%s): notinterface +%s\n", DM_MAIN, add > infof
 }' "$T/rows" > "$T/plan"
 rc=$?
@@ -316,88 +281,6 @@ if [ "$rc" = 4 ]; then
     exit 4
 fi
 [ "$rc" = 0 ] || chg_awk_failed "$rc"
-
-# --- after the apply: the instance that now holds the zone's address is up ------
-# procd restarts the main instance (it has a new notinterface) and starts the
-# serve instance in the same reload, and the one can reach for the zone's
-# address before the other has let it go (dnsmasq: "failed to create listening
-# socket for ADDR: Address in use", then "FAILED to start up"; procd tries
-# again after its 5 s respawn delay). So the script waits (15 s) until the
-# instance runs and holds the zone's address(es) on port 53, starts that
-# instance alone when it does not, and waits again (15 s). OWRT_SERVE_STEP
-# (seconds per poll, default 1) is test-only.
-STEP="${OWRT_SERVE_STEP:-1}"
-
-# inst_running NAME: 0 when procd lists dnsmasq instance NAME as running, 1 when
-# not, 2 when procd cannot be asked (no ubus service object: no procd, as in
-# a container that runs rpcd only)
-inst_running() {
-    ir_out="$(ubus call service list '{"name":"dnsmasq"}' 2> /dev/null)" || return 2
-    printf '%s\n' "$ir_out" | jflat |
-        awk -F "$TAB" -v k="dnsmasq/instances/$1/running" '$1 == k && $2 == "true" { f = 1 } END { exit !f }'
-}
-
-# net_addrs NETWORK...: the IPv4 addresses of those networks' devices, one per line
-net_addrs() {
-    for na_n in "$@"; do
-        iface_dev "$na_n" || continue
-        ip -4 -o addr show dev "$DEV" 2> /dev/null | awk '{ split($4, a, "/"); print a[1] }'
-    done
-}
-
-# inst_up NAME ADDRS: NAME runs and every address (newline-separated) is
-# listened on udp port 53
-inst_up() {
-    inst_running "$1"
-    iu_rc=$?
-    [ "$iu_rc" = 0 ] || return "$iu_rc"
-    [ -n "$2" ] || return 0
-    netstat -lnu 2> /dev/null | awk -v want="$2" '
-        BEGIN { n = split(want, w, "\n") }
-        { have[$4] = 1 }
-        END { for (i = 1; i <= n; i++) if (w[i] != "" && !((w[i] ":53") in have)) exit 1 }'
-}
-
-# inst_wait NAME ADDRS SECONDS: inst_up within SECONDS, polled each STEP
-inst_wait() {
-    iw_n="$3"
-    while :; do
-        inst_up "$1" "$2"
-        iw_rc=$?
-        [ "$iw_rc" -ne 1 ] && return "$iw_rc"
-        [ "$iw_n" -gt 0 ] || return 1
-        sleep "$STEP"
-        iw_n=$((iw_n - 1))
-    done
-}
-
-chg_after() {
-    [ -s "$T/post" ] || return 0
-    IFS="$TAB" read -r ca_kind ca_inst ca_nets < "$T/post"
-    # shellcheck disable=SC2086  # the networks are split into words on purpose
-    ca_addrs="$(net_addrs $ca_nets)"
-    if [ "$ca_kind" = serve ]; then ca_what="serve instance dhcp.$ca_inst"; else ca_what="main instance dhcp.$ca_inst"; fi
-    inst_wait "$ca_inst" "$ca_addrs" 15
-    ca_rc=$?
-    if [ "$ca_rc" = 0 ]; then
-        echo "$ca_what: running"
-        return 0
-    fi
-    if [ "$ca_rc" = 2 ]; then
-        echo "$ca_what: not checked (ubus has no service object: procd is not running here)"
-        return 0
-    fi
-    log "dns-serve-$sub: $ca_what not running after 15 s, starting it alone"
-    "$ROOT/etc/init.d/dnsmasq" start "$ca_inst" > /dev/null 2>&1
-    if inst_wait "$ca_inst" "$ca_addrs" 15; then
-        echo "$ca_what: started after the restart race (Address in use)"
-        return 0
-    fi
-    echo "$ca_what: NOT running after 30 s; the change stays pending rollback: openwrt-network-confirm rollback dns_serve or wait" >&2
-    log "dns-serve-$sub: $ca_what not running after 30 s"
-    return 1
-}
-
 
 if [ "$sub" = allow ]; then chk="dhcp.$sec=present firewall.$sec=present"; else chk="dhcp.$sec=absent firewall.$sec=absent"; fi
 chg_finish "$preview" "dns-serve-$sub" dns_serve "$window" "$chk"

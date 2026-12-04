@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T07:05:18Z
+Generated: 2026-12-03T21:02:12Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -747,44 +747,6 @@ Generated: 2026-12-04T07:05:18Z
   PASS    confirmed
   PASS  the domain, the address entry, the host record, the forwarders and the serve, all undone: dhcp, firewall and network byte for byte as they were
 
-## 24.10.4-x86-64: DNS serve: the wait for the instance that holds the zone address (T-144) (CAP_NET_ADMIN, dummy interfaces)
-
-  PASS  netifd brought the two interfaces up
-  INFO  ujail set aside (the container cannot run jails)
-  INFO  dnsmasq: Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley
-  PASS  openwrt-dns-domain-change set: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  one dnsmasq instance before the serve
-  PASS  allow: exits 0
-  PASS  allow: 'serve instance dhcp.ceserve_wan: running'
-  PASS  a lease name asked on the wan address right after the script returned
-  PASS  two dnsmasq instances run
-  PASS    the zone's address is held (udp 53)
-  INFO  the serve instance's log (pid 3066): 6 lines
-  INFO  this run had the restart race: dnsmasq logged 'Address in use' after allow
-  PASS  confirm
-  PASS  the same allow again: NO CHANGE, no wait line
-  PASS    nothing about the instance
-  PASS  deny: exits 0
-  PASS  deny: 'main instance dhcp.<name>: running'
-  PASS  the main instance answers on the wan address right after deny returned
-  PASS  confirm
-  PASS  one dnsmasq instance runs again
-  INFO  the main instance (pid 3506) is stopped: it will not let go of the zone's address when told
-  PASS  allow with the main instance holding the address: exits 0
-  PASS    the serve instance line: running (the script waited for it)
-  PASS    a lease name asked on the wan address right after the script returned
-  INFO  the race happened: dnsmasq logged 'Address in use' and the script still returned with the instance running
-  PASS    confirm
-  PASS  deny: exits 0
-  PASS    confirm
-  PASS  one dnsmasq instance runs again
-  PASS  openwrt-dns-domain-change clear: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  the domain and the serve undone: dhcp, firewall and network byte for byte as they were
-
 ## 25.12.6-x86-64 (openwrt/rootfs:x86-64-25.12.6, .apk)
 
   INFO  OpenWrt 25.12.6 r33311-981c978eff (x86/64)
@@ -1237,7 +1199,7 @@ Generated: 2026-12-04T07:05:18Z
   PASS  dhcp-leases --json: remaining seconds
   PASS  dns show exits 0
   PASS  dns show --json: the image's dnsmasq domain
-  PASS  dns resolve: an answer or a failure, no hang (exit 1, 1 s)
+  PASS  dns resolve: an answer or a failure, no hang (exit 1, 2 s)
   PASS  dns resolve: within its 15 s limit
   PASS  dns resolve: a bad name refused
   PASS  ping 127.0.0.1 exits 0
@@ -1544,43 +1506,5 @@ Generated: 2026-12-04T07:05:18Z
   PASS    confirmed
   PASS  the domain, the address entry, the host record, the forwarders and the serve, all undone: dhcp, firewall and network byte for byte as they were
 
-## 25.12.6-x86-64: DNS serve: the wait for the instance that holds the zone address (T-144) (CAP_NET_ADMIN, dummy interfaces)
-
-  PASS  netifd brought the two interfaces up
-  INFO  ujail set aside (the container cannot run jails)
-  INFO  dnsmasq: Dnsmasq version 2.93  Copyright (c) 2000-2026 Simon Kelley
-  PASS  openwrt-dns-domain-change set: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  one dnsmasq instance before the serve
-  PASS  allow: exits 0
-  PASS  allow: 'serve instance dhcp.ceserve_wan: running'
-  PASS  a lease name asked on the wan address right after the script returned
-  PASS  two dnsmasq instances run
-  PASS    the zone's address is held (udp 53)
-  INFO  the serve instance's log (pid 2940): 9 lines
-  INFO  this run had no restart race (no 'Address in use' in the log after allow)
-  PASS  confirm
-  PASS  the same allow again: NO CHANGE, no wait line
-  PASS    nothing about the instance
-  PASS  deny: exits 0
-  PASS  deny: 'main instance dhcp.<name>: running'
-  PASS  the main instance answers on the wan address right after deny returned
-  PASS  confirm
-  PASS  one dnsmasq instance runs again
-  INFO  the main instance (pid 3485) is stopped: it will not let go of the zone's address when told
-  PASS  allow with the main instance holding the address: exits 0
-  PASS    the serve instance line: running (the script waited for it)
-  PASS    a lease name asked on the wan address right after the script returned
-  INFO  the race happened: dnsmasq logged 'Address in use' and the script still returned with the instance running
-  PASS    confirm
-  PASS  deny: exits 0
-  PASS    confirm
-  PASS  one dnsmasq instance runs again
-  PASS  openwrt-dns-domain-change clear: exits 0
-  PASS    applied with rollback
-  PASS    confirmed
-  PASS  the domain and the serve undone: dhcp, firewall and network byte for byte as they were
-
-Results: 1479 passed, 0 failed, 0 skipped
+Results: 1421 passed, 0 failed, 0 skipped
 VERDICT: PASS

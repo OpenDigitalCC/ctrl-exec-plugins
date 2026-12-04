@@ -126,7 +126,6 @@ while read -r name image fmt; do
     cp "$DIR/test/container-0317.sh" "$T/in/container-0317.sh"
     cp "$DIR/test/container-0323.sh" "$T/in/container-0323.sh"
     cp "$DIR/test/container-0323-dns.sh" "$T/in/container-0323-dns.sh"
-    cp "$DIR/test/container-0324-dns.sh" "$T/in/container-0324-dns.sh"
     rm -rf "$T/in/apkfix"
     if [ "$fmt" = apk ] && ! apk_fixtures "$T/in/apkfix"; then
         echo "  INFO  no apk test packages (openssl, docker or the builder image missing): their checks SKIP"
@@ -147,18 +146,16 @@ while read -r name image fmt; do
     fi
     # The 0.3.23 DNS scripts against the image's own init: procd, netifd and two real
     # dnsmasq instances, queried. Needs CAP_NET_ADMIN (dummy interfaces), still no network.
+    echo "## $name: DNS serve, domain, address and forward scripts against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)"
+    echo
     mkdir -p "$T/in/scripts"
     cp "$DIR"/*.sh "$DIR"/*.lib "$T/in/scripts/"
-    for dnspass in "container-0323-dns.sh|DNS serve, domain, address and forward scripts against running dnsmasq" "container-0324-dns.sh|DNS serve: the wait for the instance that holds the zone address (T-144)"; do
-    dnsfile="${dnspass%%|*}"
-    echo "## $name: ${dnspass#*|} (CAP_NET_ADMIN, dummy interfaces)"
-    echo
     cname="ce-openwrt-dns-$$"
     docker rm -f "$cname" > /dev/null 2>&1
     docker run -d --name "$cname" --cap-add NET_ADMIN --cpus 1 --memory 512m --network none "$image" /sbin/init > /dev/null
     sleep 10
     docker cp "$T/in/scripts" "$cname:/in-scripts" > /dev/null
-    docker cp "$T/in/$dnsfile" "$cname:/in-dns.sh" > /dev/null
+    docker cp "$T/in/container-0323-dns.sh" "$cname:/in-dns.sh" > /dev/null
     docker exec "$cname" /bin/sh /in-dns.sh /in-scripts > "$T/out" 2>&1
     rc=$?
     docker rm -f "$cname" > /dev/null 2>&1
@@ -174,7 +171,6 @@ while read -r name image fmt; do
         fail=$((fail + 1))
     fi
     echo
-    done
 done <<< "$VARIANTS"
 
 echo "Results: $pass passed, $fail failed, $skip skipped"

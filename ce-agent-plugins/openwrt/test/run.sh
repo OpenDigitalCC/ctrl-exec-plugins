@@ -45,7 +45,7 @@ B="$T/bin"
 R="$T/root"
 D="$T/data"
 mkdir -p "$B" "$R/etc/init.d" "$R/tmp" "$D"
-export STUB_LOG="$T/stub.log" STUB_DATA="$D" OWRT_SERVE_STEP=0
+export STUB_LOG="$T/stub.log" STUB_DATA="$D"
 : > "$STUB_LOG"
 
 # uci: "get KEY" from data/uci.KEY, or (config.section) from the export
@@ -122,14 +122,6 @@ case "$2.$3" in
     session.create)
         [ -f "$STUB_DATA/fail.session" ] && exit 4
         echo '{ "ubus_rpc_session": "0123456789abcdef0123456789abcdef", "timeout": 360 }' ;;
-    service.list)
-        [ -f "$STUB_DATA/svc.noprocd" ] && exit 4
-        # the dnsmasq instances procd runs: data/svc.up (one name a line) when it exists, else the usual ones
-        up="$(cat "$STUB_DATA/svc.up" 2> /dev/null || printf "ceserve_wan\nceserve_dmz\ncfg000000\n")"
-        printf '{ "dnsmasq": { "instances": {'
-        s=""
-        for i in $up; do printf '%s "%s": { "running": true, "pid": 4242 }' "$s" "$i"; s=","; done
-        printf ' } } }\n' ;;
     session.grant|session.destroy) ;;
     uci.add|uci.set|uci.delete)
         n=$(($(cat "$STUB_DATA/stage.n" 2> /dev/null || echo 0) + 1))
@@ -190,12 +182,6 @@ if [ "$1 $2" = "delete chain" ]; then
     exit 0
 fi
 cat "$STUB_DATA/nft.out" 2> /dev/null
-EOF
-cat > "$B/netstat" <<'EOF'
-#!/bin/sh
-echo "netstat $*" >> "$STUB_LOG"
-cat "$STUB_DATA/netstat.out" 2> /dev/null
-exit 0
 EOF
 for t in nslookup ping traceroute; do
     cat > "$B/$t" <<EOF
@@ -286,7 +272,6 @@ cat > "$T/init-stub" <<'EOF'
 n="${0##*/}"
 echo "init $n $*" >> "$STUB_LOG"
 [ -f "$STUB_DATA/init.$n.fail" ] && { echo "$n: something broke" >&2; exit 3; }
-[ "$n $1" = "dnsmasq start" ] && [ -n "$2" ] && [ -f "$STUB_DATA/svc.startworks" ] && echo "$2" >> "$STUB_DATA/svc.up"
 echo "$n $1 done"
 exit 0
 EOF
@@ -555,7 +540,7 @@ done
 # a WireGuard and a PPPoE interface with secrets; rpcd idle; nothing staged.
 net_router() {
     rm -rf "$R/sys" "$R/proc" "$R/var"
-    rm -f "$D"/uci.export.* "$D"/rpcd.* "$D"/fail.* "$D"/stage.n "$D"/staged "$D"/rolledback "$D"/ip.* "$D"/nft.* "$D"/fw4.* "$D"/svc.* "$D"/netstat.*
+    rm -f "$D"/uci.export.* "$D"/rpcd.* "$D"/fail.* "$D"/stage.n "$D"/staged "$D"/rolledback "$D"/ip.* "$D"/nft.* "$D"/fw4.*
     printf 'table inet fw4 {\n}\n' > "$D/nft.out"
     for d in lo eth0 eth1 eth2 br-lan eth2.300; do mkdir -p "$R/sys/class/net/$d"; done
     ln -s ../../devices/virtual/net/br-lan "$R/sys/class/net/eth0/master"
@@ -2803,7 +2788,7 @@ pending_state() { cat "$R/var/run/openwrt-network.pending" 2> /dev/null; }
 # wan pool that is ignored, a pin and a host record; the firewall has zones lan and wan
 dns_router() {
     net_router
-    rm -f "$D/applied" "$D"/init.*.fail "$D"/ubus.network.interface.* "$R/var/run/openwrt-network.pending"
+    rm -f "$D/applied" "$D"/init.*.fail "$R/var/run/openwrt-network.pending"
     {
         printf "package dhcp\n\nconfig dnsmasq\n\toption leasefile '/tmp/dhcp.leases'\n"
         for l in "$@"; do printf '\t%s\n' "$l"; done
@@ -3101,7 +3086,7 @@ expect_eq "allow heading" "APPLIED - rollback in 45 s unless confirmed: openwrt-
 expect_eq "the applied changes are the preview's" "$(sed -n '2,$p' <<< "$PREV")" "$(grep '^uci ' <<< "$OUT")"
 expect_has "  then the serve" "$OUT" "serve zone=wan src=10.125.202.0/24 domain=aidev.lab.hps interfaces=wan forward=/aidev.lab.hps/127.0.0.1 instance=dhcp.ceserve_wan rule=firewall.ceserve_wan ours=yes"
 expect_has "applied with rollback and the window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":45'
-expect_eq "call order: then the wait for the instance (the zone's device, procd's instance list)" "confirm create grant stage apply destroy status list" "$(order)"
+expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
 expect_has "the state file: both sections checked" "$(pending_state)" "check=dhcp.ceserve_wan=present firewall.ceserve_wan=present"
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
@@ -3124,73 +3109,6 @@ rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-serve-change deny --zone wan
 expect_eq "deny of a zone with no serve: exit 4" 4 "$RC"
 expect_has "  said" "$ERR" "not found: zone wan has no serve; nothing changed"
-# T-144: after the apply the script waits until the instance that holds the zone's address
-# runs (the stub's data/svc.up lists the running ones; OWRT_SERVE_STEP=0 makes its 15 + 15 polls instant)
-dns_router "$DOM" "$LOC" "$CED"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "allow: the serve instance runs at once: exit 0, and the last line says so" "0|serve instance dhcp.ceserve_wan: running" "$RC|$(tail -n 1 <<< "$OUT")"
-expect_eq "  the instance is not started by hand" 0 "$(grep -c '^init dnsmasq start' "$STUB_LOG")"
-expect_has "  asked procd for the dnsmasq instances" "$(grep '^ubus call service list' "$STUB_LOG")" '{"name":"dnsmasq"}'
-expect_eq "  the heading and the changes are as before" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_serve" "$(head -n 1 <<< "$OUT")"
-dns_router "$DOM" "$LOC" "$CED"
-printf '' > "$D/svc.up"
-touch "$D/svc.startworks"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "allow, the instance not running within the wait: started alone, then running: exit 0" "0|serve instance dhcp.ceserve_wan: started after the restart race (Address in use)" "$RC|$(tail -n 1 <<< "$OUT")"
-expect_eq "  that instance alone, not dnsmasq as a whole" "init dnsmasq start ceserve_wan" "$(grep '^init dnsmasq start' "$STUB_LOG")"
-expect_eq "  the change is still pending its confirm" "1" "$(grep -c 'name=dns_serve' "$R/var/run/openwrt-network.pending")"
-dns_router "$DOM" "$LOC" "$CED"
-printf '' > "$D/svc.up"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "allow, the instance never runs: exit 1" 1 "$RC"
-expect_eq "  said so (stderr), the change stays pending rollback" "serve instance dhcp.ceserve_wan: NOT running after 30 s; the change stays pending rollback: openwrt-network-confirm rollback dns_serve or wait" "$ERR"
-expect_eq "  the apply stands: heading printed, rollback left to run, none made by the script" "APPLIED|1|0" "$(head -n 1 <<< "$OUT" | cut -c1-7)|$(grep -c . "$D/rpcd.pending")|$(grep -c 'call uci rollback' "$STUB_LOG")"
-expect_eq "  the start was tried once" 1 "$(grep -c '^init dnsmasq start ceserve_wan' "$STUB_LOG")"
-expect_has "  the state file still names the change" "$(pending_state)" "name=dns_serve"
-# the zone's address must be held on port 53, too (the stub's ip, ubus and netstat)
-dns_router "$DOM" "$LOC" "$CED"
-printf '{ "l3_device": "eth2", "up": true }\n' > "$D/ubus.network.interface.wan.status"
-printf '2: eth2    inet 10.125.202.2/24 brd 10.125.202.255 scope global eth2\n' > "$D/ip.args.-4_-o_addr_show_dev_eth2"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "allow, the instance runs but does not hold the zone's address: exit 1" "1|serve instance dhcp.ceserve_wan: NOT running after 30 s; the change stays pending rollback: openwrt-network-confirm rollback dns_serve or wait" "$RC|$ERR"
-dns_router "$DOM" "$LOC" "$CED"
-printf '{ "l3_device": "eth2", "up": true }\n' > "$D/ubus.network.interface.wan.status"
-printf '2: eth2    inet 10.125.202.2/24 brd 10.125.202.255 scope global eth2\n' > "$D/ip.args.-4_-o_addr_show_dev_eth2"
-printf 'Proto Recv-Q Send-Q Local Address           Foreign Address         State\nudp        0      0 127.0.0.1:53            0.0.0.0:*\nudp        0      0 10.125.202.2:53         0.0.0.0:*\n' > "$D/netstat.out"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "allow, the instance runs and holds 10.125.202.2:53: running" "0|serve instance dhcp.ceserve_wan: running" "$RC|$(tail -n 1 <<< "$OUT")"
-# deny: the main instance takes the zone's address back, and the script waits for that, too
-dns_router "$DOM" "$LOC" "$CED"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-sim_apply "$OUT"; rm -f "$D/rpcd.pending"
-run "$SH" openwrt-dns-serve-change deny --zone wan
-expect_eq "deny: the main instance runs again: last line, exit 0" "0|main instance dhcp.$MAIN: running" "$RC|$(tail -n 1 <<< "$OUT")"
-sim_apply "$OUT"; rm -f "$D/rpcd.pending"
-dns_router "$DOM" "$LOC" "$CED"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-sim_apply "$OUT"; rm -f "$D/rpcd.pending"
-printf 'ceserve_wan\n' > "$D/svc.up"
-run "$SH" openwrt-dns-serve-change deny --zone wan
-expect_eq "deny, the main instance not running within the wait: exit 1" "1|main instance dhcp.$MAIN: NOT running after 30 s; the change stays pending rollback: openwrt-network-confirm rollback dns_serve or wait" "$RC|$ERR"
-expect_eq "  the main instance was started alone" "init dnsmasq start $MAIN" "$(grep '^init dnsmasq start' "$STUB_LOG")"
-sim_apply "$OUT"; rm -f "$D/rpcd.pending"
-printf 'ceserve_wan\n' > "$D/svc.up"
-touch "$D/svc.startworks"
-dns_router "$DOM" "$LOC" "$CED" "list notinterface 'wan'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.7
-sim_apply "$OUT"; rm -f "$D/rpcd.pending"
-run "$SH" openwrt-dns-serve-change deny --zone wan
-expect_lacks "deny with the router's own notinterface wan: it never held the main instance back: no wait line" "$OUT$ERR" "main instance dhcp."
-expect_eq "  and exit 0" 0 "$RC"
-dns_router "$DOM" "$LOC" "$CED"
-touch "$D/svc.noprocd"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "allow where procd has no service object (rpcd only): not checked, exit 0, no start tried" "0|serve instance dhcp.ceserve_wan: not checked (ubus has no service object: procd is not running here)|0" "$RC|$(tail -n 1 <<< "$OUT")|$(grep -c '^init dnsmasq start' "$STUB_LOG")"
-dns_router "$DOM" "$LOC" "$CED"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
-expect_eq "preview: no wait, no start, no procd query" "10|0|0" "$RC|$(grep -c '^init dnsmasq start' "$STUB_LOG")|$(grep -c 'call service list' "$STUB_LOG")"
-run "$SH" openwrt-dns-serve-change allow --zone nosuch --src-ip 10.125.202.0/24
-expect_eq "refusal: no wait, no procd query" "3|0" "$RC|$(grep -c 'call service list' "$STUB_LOG")"
 # the main instance already has a notinterface list: only what was added goes again
 dns_router "$DOM" "$LOC" "$CED" "list notinterface 'lan'" "list notinterface 'wan'"
 snap_cfg nif
