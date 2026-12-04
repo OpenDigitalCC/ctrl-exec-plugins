@@ -1230,6 +1230,31 @@ The mechanism, and why it is built this way:
   ACCEPT. Allow and deny make and remove the instance, the rule and the
   main instance's `notinterface` additions in one apply, and in one rollback
   window.
+- After the apply the script waits for the instance that has to hold the
+  zone's address and says so in its last line. procd restarts the main
+  instance and starts the second one in the same reload, and the second can
+  reach for the zone's address before the main one has let it go: dnsmasq
+  then logs `failed to create listening socket for ADDR: Address in use`
+  and `FAILED to start up`, and procd tries again only after 5 s. So `allow`
+  waits up to 15 s for the second instance to run (procd's instance list)
+  and to listen on udp 53 at each address of the zone's networks, starts it
+  alone when it does not (`/etc/init.d/dnsmasq start ceserve_ZONE`: the
+  init script starts one named instance) and waits 15 s more. The zone
+  therefore has an answer when the script returns:
+  `serve instance dhcp.ceserve_ZONE: running` (or `started after the
+  restart race (Address in use)` when the second wait was needed). When the
+  instance is not running after 30 s the line goes to stderr
+  (`serve instance dhcp.ceserve_ZONE: NOT running after 30 s; the change
+  stays pending rollback: openwrt-network-confirm rollback dns_serve or
+  wait`), the exit status is 1, and the change stays applied and pending
+  its rollback: confirm it when the router is well, roll it back, or let
+  the window end. `deny` does the same for the main instance when it takes
+  the zone's address back (`main instance dhcp.NAME: running`). Nothing is
+  waited for with `--preview`, a refusal or `NO CHANGE`. Where ubus has no `service` object (a test container that runs rpcd and no procd) there is nothing to wait for: the line says `not checked` and the exit status stays 0. The wait is part of
+  the run: use a window of 45 s or more (the default 60 s does). The zone
+  never answers with recursion in between: the main instance has
+  `notinterface` for the zone before the second instance exists, and a
+  second instance that is not up answers nothing.
 
 What was shown, and where: the container tests (below) build this
 configuration with the plugin, start two real dnsmasq instances from it
@@ -1239,7 +1264,11 @@ refused, and the listening sockets are the ones expected. That the
 firewall rule admits the named source and nothing else, and that the
 second instance's DHCP socket does not disturb DHCP on the LAN, is left
 for the bench router: the container has one network namespace and no
-traffic from outside.
+traffic from outside. The wait for the instance (above) is shown in the
+container with the image's own dnsmasq init (an answer from the zone's
+address in the command right after the script returns); the restart race
+itself depends on the order procd takes, and the start-alone path is
+shown by the unit test with the running check and the start stubbed.
 
 Refused (exit 3): a zone that does not exist, has no network or holds
 loopback; no domain set; a main instance that is disabled, has `port 0`,
