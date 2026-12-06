@@ -191,6 +191,20 @@ cat "\$STUB_DATA/$t.out" 2> /dev/null
 exit "\$(cat "\$STUB_DATA/$t.rc" 2> /dev/null || echo 0)"
 EOF
 done
+# jsonfilter (the dnsmasq health check, T-158): the procd instance states from data/hd.running and data/hd.pid
+# (one word per line), an interface's address from data/hd.addr; netstat -lnu from data/netstat.out
+cat > "$B/jsonfilter" <<'EOF'
+#!/bin/sh
+echo "jsonfilter $*" >> "$STUB_LOG"
+case "$*" in
+    *'.running'*) cat "$STUB_DATA/hd.running" 2> /dev/null ;;
+    *'.pid'*) cat "$STUB_DATA/hd.pid" 2> /dev/null ;;
+    *'ipv4-address'*) cat "$STUB_DATA/hd.addr" 2> /dev/null ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\ncat "$STUB_DATA/netstat.out" 2> /dev/null\n' > "$B/netstat"
+export CE_HEALTH_SLEEP=0
 cat > "$B/nc" <<'EOF'
 #!/bin/sh
 echo "nc $*" >> "$STUB_LOG"
@@ -3055,9 +3069,19 @@ legacy_serve() {
 }
 # serve_in ARGS...: allow, apply what it printed to the configs, confirm (rpcd's pending state off)
 serve_do() { run "$SH" openwrt-dns-serve-change "$@"; sim_apply "$OUT"; rm -f "$D/rpcd.pending"; }
+# healthy_dns: dnsmasq running steadily under procd (one instance, pid 123), a name answered, listening on 127.0.0.1
+healthy_dns() {
+    printf '{}\n' > "$D/ubus.service.list"
+    echo true > "$D/hd.running"
+    echo 123 > "$D/hd.pid"
+    printf '%s\n' 'Server:		192.0.2.1' 'Address:	192.0.2.1:53' '' 'Name:	localhost' 'Address: 127.0.0.1' > "$D/nslookup.out"
+    rm -f "$D/nslookup.rc"
+    printf '%s\n' 'udp        0      0 127.0.0.1:53            0.0.0.0:*' > "$D/netstat.out"
+}
 for SH in "${SHELLS[@]}"; do
 heading "openwrt-dns-serve-change ($SH)"
 dns_router "option localservice '1'"
+healthy_dns
 : > "$STUB_LOG"
 for bad in "" "allow" "allow --zone wan" "allow --src-ip 10.125.202.0/24" "allow --zone wan --src-ip 10.125.202.0/33" "allow --zone wan --src-ip 10.125.202.0/0" "allow --zone wan --src-ip 10.125.202.0/" \
     "allow --zone wan --src-ip 300.1.1.1" "allow --zone wan --src-ip lan" "allow --zone 1wan --src-ip 10.0.0.1" "allow --zone averylongzonename --src-ip 10.0.0.1" "allow --zone w-an --src-ip 10.0.0.1" \
@@ -3100,6 +3124,8 @@ expect_has "the state file: the rule and the record checked" "$(pending_state)" 
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
 expect_eq "confirm dns_serve" "CONFIRMED dns-serve-allow dns_serve: kept" "$(head -n 1 <<< "$OUT")"
+expect_has "  the health check asked the LAN address for a local name" "$(grep '^nslookup' "$STUB_LOG")" "nslookup localhost 192.0.2.1"
+expect_has "  and 127.0.0.1, where dnsmasq listens" "$(grep '^nslookup' "$STUB_LOG")" "nslookup localhost 127.0.0.1"
 run "$SH" openwrt-dns show
 expect_has "show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.125.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
 run "$SH" openwrt-dns show --json
@@ -3311,6 +3337,124 @@ chg_refused "allow while an apply with rollback is pending" "another apply with 
 chg_refused "deny while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-serve-change deny --zone wan
 run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.0.0.1 --preview
 expect_eq "  a preview is not blocked" 10 "$RC"
+rm -f "$D/rpcd.pending"
+# T-158: another dnsmasq instance that binds the zone's network (R-072: dns_lan with interface lan and
+# notinterface wan, dns_wan with interface wan: allow made dns_lan bind wan too, "Address in use")
+two_inst() { dns_router "option localservice '1'" "list interface 'lan'" "list notinterface 'wan'"; printf '\nconfig dnsmasq '"'"'dns_wan'"'"'\n' >> "$D/uci.export.dhcp"; for l in "$@"; do printf '\t%s\n' "$l" >> "$D/uci.export.dhcp"; done; }
+two_inst "list interface 'wan'"
+snap_cfg two
+chg_refused "a second instance with interface wan: allow refused" "dhcp.dns_wan (another dnsmasq instance) already binds network wan of zone wan: its interface list names wan" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+expect_has "  says what would happen" "$ERR" "would bind it too, fail to start (Address in use) and nothing would answer"
+expect_eq "  nothing staged" "0" "$(staged)"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+expect_eq "  a preview is refused too" 3 "$RC"
+same_cfg two "  configs untouched"
+two_inst "list interface 'eth2'"
+chg_refused "a second instance naming the zone's device (eth2): refused" "already binds network wan" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+two_inst "option disabled '1'" "list interface 'wan'"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+expect_eq "a second instance, disabled: allowed" 10 "$RC"
+two_inst "list interface 'lan'"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+expect_eq "a second instance on lan only: allowed" 10 "$RC"
+two_inst "list interface 'wan'" "list notinterface 'wan'"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+expect_eq "a second instance whose notinterface excludes wan: allowed" 10 "$RC"
+two_inst "option port '0'"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+expect_eq "a second instance with port 0: allowed" 10 "$RC"
+two_inst "option dhcpleasemax '5'"
+chg_refused "a second instance with no interface list (every interface): refused" "no interface list, so every interface" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+dns_router "option localservice '1'"
+printf '\nconfig dnsmasq '"'"'dns_wan'"'"'\n' >> "$D/uci.export.dhcp"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+expect_eq "the main instance listens everywhere already (allow changes nothing it binds): not refused" 10 "$RC"
+dns_router "option localservice '1'" "list notinterface 'mgmt'"
+fw_add_zone mgz mgmt
+printf '\nconfig dnsmasq '"'"'dns_mg'"'"'\n\tlist listen_address '"'"'198.51.100.10'"'"'\n' >> "$D/uci.export.dhcp"
+chg_refused "a second instance with listen_address = the zone's address: refused" "already binds network mgmt of zone mgz: listen_address 198.51.100.10" openwrt-dns-serve-change allow --zone mgz --src-ip 198.51.100.0/24
+two_inst "list interface 'wan'"
+run "$SH" openwrt-dns show
+expect_has "dns show: the other instance and what it binds" "$OUT" "other-instance dhcp.dns_wan interfaces=wan notinterfaces=- listen_address=- disabled=no port=-"
+run "$SH" openwrt-dns show --json
+expect_has "dns show --json: other_instances" "$OUT" '"other_instances":[{"instance":"dhcp.dns_wan","interfaces":"wan"'
+# T-158: the confirm proves dnsmasq is healthy before it keeps the change; if not, rolls it back
+dns_router "option localservice '1'"
+healthy_dns
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+expect_eq "health: allow applied" "APPLIED" "$(head -n 1 <<< "$OUT" | cut -c1-7)"
+expect_has "  the state keeps the check" "$(pending_state)" "health=dns"
+sim_apply "$OUT"
+echo false > "$D/hd.running"
+rm -f "$D/rolledback"; : > "$STUB_LOG"
+run "$SH" openwrt-network-confirm confirm dns_serve
+expect_eq "dnsmasq not running (procd: running false): exit 1" 1 "$RC"
+expect_has "  rolled back, and why" "$OUT" "ROLLED BACK dns-serve-allow dns_serve: not kept, the health check failed: dnsmasq is not running steadily after the change"
+expect_lacks "  not CONFIRMED" "$OUT" "CONFIRMED"
+expect_eq "  rpcd was asked to roll back, not to confirm" "1|0" "$(grep -c 'call uci rollback' "$STUB_LOG")|$(grep -c 'call uci confirm.*0123456789abcdef' "$STUB_LOG")"
+expect_eq "  rpcd's rollback ran" "yes" "$([ -f "$D/rolledback" ] && echo yes)"
+expect_eq "  the state is gone" "" "$(pending_state)"
+# a process that restarts (crash loop: a new pid at each poll) is not steady
+dns_router "option localservice '1'"
+healthy_dns
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+sim_apply "$OUT"
+mv "$B/jsonfilter" "$B/jsonfilter.ok"
+cat > "$B/jsonfilter" <<'EOF'
+#!/bin/sh
+n=$(cat "$STUB_DATA/hd.n" 2> /dev/null || echo 0)
+echo $((n + 1)) > "$STUB_DATA/hd.n"
+case "$*" in *.running*) echo true ;; *.pid*) echo "$((100 + n))" ;; esac
+EOF
+chmod +x "$B/jsonfilter"
+rm -f "$D/rolledback" "$D/hd.n"
+run "$SH" openwrt-network-confirm confirm dns_serve
+expect_eq "a crash loop (running, but a new pid each time): rolled back, exit 1" "1|ROLLED BACK" "$RC|$(head -n 1 <<< "$OUT" | cut -c1-11)"
+mv "$B/jsonfilter.ok" "$B/jsonfilter"
+# running, but a local name is not answered
+dns_router "option localservice '1'"
+healthy_dns
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+sim_apply "$OUT"
+: > "$D/nslookup.out"
+echo 1 > "$D/nslookup.rc"
+rm -f "$D/rolledback"
+run "$SH" openwrt-network-confirm confirm dns_serve
+expect_eq "dnsmasq running but no answer for a local name: exit 1" 1 "$RC"
+expect_has "  rolled back, and why" "$OUT" "ROLLED BACK dns-serve-allow dns_serve: not kept, the health check failed: dnsmasq is running but does not answer a local name (localhost) at 192.0.2.1"
+expect_eq "  rolled back by rpcd" "yes" "$([ -f "$D/rolledback" ] && echo yes)"
+# answers on the LAN address, listens on 127.0.0.1 but does not answer there
+dns_router "option localservice '1'"
+healthy_dns
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+sim_apply "$OUT"
+mv "$B/nslookup" "$B/nslookup.ok"
+cat > "$B/nslookup" <<'EOF'
+#!/bin/sh
+echo "nslookup $*" >> "$STUB_LOG"
+[ "$2" = 127.0.0.1 ] && exit 1
+printf 'Name:\tlocalhost\n'
+EOF
+chmod +x "$B/nslookup"
+run "$SH" openwrt-network-confirm confirm dns_serve
+expect_eq "listening on 127.0.0.1 without answering there: rolled back" "1|dnsmasq listens on 127.0.0.1 but does not answer" "$RC|$(grep -o 'dnsmasq listens on 127.0.0.1 but does not answer' <<< "$OUT")"
+mv "$B/nslookup.ok" "$B/nslookup"
+# not listening on 127.0.0.1 (an interface list without loopback): that address is not asked
+dns_router "option localservice '1'"
+healthy_dns
+: > "$D/netstat.out"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+sim_apply "$OUT"
+: > "$STUB_LOG"
+run "$SH" openwrt-network-confirm confirm dns_serve
+expect_eq "not listening on 127.0.0.1: confirmed, 127.0.0.1 not asked" "CONFIRMED|0" "$(head -n 1 <<< "$OUT" | cut -c1-9)|$(grep -c 'nslookup localhost 127.0.0.1' "$STUB_LOG")"
+# deny has no health check (it only puts things back)
+dns_router "option localservice '1'"
+healthy_dns
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+sim_apply "$OUT"; rm -f "$D/rpcd.pending"
+run "$SH" openwrt-dns-serve-change deny --zone wan
+expect_eq "deny: no health check in the state" "0" "$(pending_state | grep -c '^health=dns')"
 rm -f "$D/rpcd.pending"
 done
 

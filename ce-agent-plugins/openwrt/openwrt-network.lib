@@ -182,7 +182,7 @@ rpcd_pending() {
 
 # state_read: OP, NAME, SID, WINDOW, STARTED from the state file; 1 if none
 state_read() {
-    OP='' NAME_S='' SID='' WINDOW='' STARTED='' CHECK=''
+    OP='' NAME_S='' SID='' WINDOW='' STARTED='' CHECK='' HEALTH=''
     [ -f "$STATE" ] || return 1
     while IFS='=' read -r k v; do
         case "$k" in
@@ -192,6 +192,7 @@ state_read() {
             window) WINDOW="$v" ;;
             started) STARTED="$v" ;;
             check) CHECK="$v" ;;
+            health) HEALTH="$v" ;;
         esac
     done < "$STATE"
     case "$SID" in
@@ -345,11 +346,13 @@ apply_now() {
     return 0
 }
 
-# apply_plan FILE OP NAME WINDOW [CHECK]: stage FILE in a new rpcd session
+# apply_plan FILE OP NAME WINDOW [CHECK [HEALTH]]: stage FILE in a new rpcd session
 # and apply it with rollback. CHECK (config.section=present|absent) tells
 # openwrt-network-confirm how to see whether the change is in place; without
 # it the network add/remove rule applies (network.NAME there or not).
-# Prints nothing; sets FAIL_WHY on failure.
+# HEALTH (dns) names a health check kept in the state: openwrt-network-confirm
+# runs it before it keeps the change (health_run) and rolls the change back
+# when it fails. Prints nothing; sets FAIL_WHY on failure.
 # 0 applied and pending; 1 failed with the router as it was (nothing applied).
 apply_plan() {
     op="$2" name="$3" window="$4"
@@ -358,7 +361,7 @@ apply_plan() {
     # the state file first, so a confirm can find the session even if this
     # run is cut off right after the apply
     mkdir -p "${STATE%/*}"
-    if ! printf 'op=%s\nname=%s\nsid=%s\nwindow=%s\nstarted=%s\ncheck=%s\n' "$op" "$name" "$sid" "$window" "$(date +%s)" "${5:-}" > "$STATE.new" ||
+    if ! printf 'op=%s\nname=%s\nsid=%s\nwindow=%s\nstarted=%s\ncheck=%s\nhealth=%s\n' "$op" "$name" "$sid" "$window" "$(date +%s)" "${5:-}" "${6:-}" > "$STATE.new" ||
         ! mv -f "$STATE.new" "$STATE"; then
         rm -f "$STATE.new"
         FAIL_WHY="cannot write $STATE"
@@ -695,6 +698,102 @@ service_reload() {
     return 0
 }
 
+# --- health checks run by openwrt-network-confirm before it keeps a change ---------------
+# health_run KIND: 0 when the change is healthy, else 1 with HEALTH_WHY saying what is wrong
+# (the confirm then rolls the change back as an unconfirmed one is rolled back). KIND is what
+# the change script set in CHG_HEALTH; a script that does not set it has no check. Kinds:
+#   dns   every dnsmasq instance procd runs is running and stays the same process for three
+#         polls one second apart (a crash loop restarts it: new pid, or not running at all),
+#         up to 10 polls (procd retries a failed start after 5 s, so a check made at once
+#         after a reload could see a process about to die); then a local name (localhost, the
+#         router's hostname) is answered by the main instance at 127.0.0.1 (only when it is
+#         listening there: an instance with an interface list that leaves out loopback does
+#         not answer there, that is its configuration) and at each address of the networks in
+#         its interface list (lan when it has none). Other dns change scripts: add
+#         CHG_HEALTH=dns before chg_finish.
+# CE_HEALTH_SLEEP (test only) is the pause between polls, default 1 s.
+health_run() {
+    HEALTH_WHY=''
+    case "$1" in
+        dns) health_dns; return ;;
+        '') return 0 ;;
+    esac
+    return 0
+}
+
+# hd_pids: procd's dnsmasq instances as "name:running:pid" words; 1 when none are listed
+hd_pids() {
+    hd_j="$(ubus call service list '{"name":"dnsmasq"}' 2> /dev/null)" || return 1
+    hd_r="$(jsonfilter -s "$hd_j" -e '@.dnsmasq.instances[*].running' 2> /dev/null | tr '\n' ' ')"
+    hd_p="$(jsonfilter -s "$hd_j" -e '@.dnsmasq.instances[*].pid' 2> /dev/null | tr '\n' ' ')"
+    [ -n "$hd_r" ] || return 1
+    HD_STATE="$hd_r|$hd_p"
+    return 0
+}
+
+# hd_probe NAME SERVER: 0 when SERVER answers NAME
+hd_probe() {
+    nslookup "$1" "$2" 2> /dev/null < /dev/null | grep -q '^Name:'
+}
+
+# hd_answers SERVER: 0 when SERVER answers localhost or the router's hostname, tried 3 times
+hd_answers() {
+    hd_h="$(uci -q get system.@system[0].hostname 2> /dev/null)"
+    for hd_i in 1 2 3; do
+        for hd_n in localhost $hd_h; do
+            hd_probe "$hd_n" "$1" && return 0
+        done
+        sleep "${CE_HEALTH_SLEEP:-1}"
+    done
+    return 1
+}
+
+# hd_addrs: the addresses the main instance answers on: those of the networks in its interface list
+hd_addrs() {
+    hd_nets="$(uci -q get 'dhcp.@dnsmasq[0].interface' 2> /dev/null)"
+    [ -n "$hd_nets" ] || hd_nets=lan
+    HD_ADDRS=''
+    for hd_nw in $hd_nets; do
+        case "$hd_nw" in loopback|lo) continue ;; esac
+        hd_a="$(uci -q get "network.$hd_nw.ipaddr" 2> /dev/null)"
+        hd_a="${hd_a%%/*}"
+        [ -n "$hd_a" ] || hd_a="$(ubus call "network.interface.$hd_nw" status 2> /dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2> /dev/null)"
+        [ -n "$hd_a" ] && HD_ADDRS="$HD_ADDRS $hd_a"
+    done
+}
+
+health_dns() {
+    hd_n=0 hd_try=0 hd_last=''
+    while [ "$hd_try" -lt 10 ] && [ "$hd_n" -lt 3 ]; do
+        hd_try=$((hd_try + 1))
+        if hd_pids && case "$HD_STATE" in *false*|*"|") false ;; *) true ;; esac && { [ -z "$hd_last" ] || [ "$hd_last" = "$HD_STATE" ]; }; then
+            hd_n=$((hd_n + 1))
+            hd_last="$HD_STATE"
+        else
+            hd_n=0
+            hd_last=''
+            [ "$hd_try" -lt 10 ] && sleep "${CE_HEALTH_SLEEP:-1}"
+            continue
+        fi
+        [ "$hd_n" -lt 3 ] && sleep "${CE_HEALTH_SLEEP:-1}"
+    done
+    if [ "$hd_n" -lt 3 ]; then
+        HEALTH_WHY="dnsmasq is not running steadily after the change (procd: ${HD_STATE:-no dnsmasq instance listed}); see logread for dnsmasq and procd"
+        return 1
+    fi
+    hd_addrs
+    hd_any=''
+    for hd_ad in $HD_ADDRS; do
+        hd_any=1
+        hd_answers "$hd_ad" || { HEALTH_WHY="dnsmasq is running but does not answer a local name (localhost) at $hd_ad"; return 1; }
+    done
+    [ -n "$hd_any" ] || { HEALTH_WHY="no address of the main instance's networks could be read to ask it"; return 1; }
+    if netstat -lnu 2> /dev/null | grep -q '127.0.0.1:53 \|0.0.0.0:53 '; then
+        hd_answers 127.0.0.1 || { HEALTH_WHY="dnsmasq listens on 127.0.0.1 but does not answer a local name (localhost) there"; return 1; }
+    fi
+    return 0
+}
+
 # window_ok VALUE: a whole number of seconds 10-600
 window_ok() {
     case "$1" in
@@ -804,7 +903,8 @@ dnsm_rows() {
 # apply (service_reload; a line is printed only for a reload that failed). The
 # order matters for a firewall rule: a change that opens a door reloads the
 # service first and the firewall last, one that closes it the firewall first.
-# Exit 1 when the
+# CHG_HEALTH=dns keeps the dnsmasq health check for the confirm (health_run
+# below). Exit 1 when the
 # apply fails with nothing changed. A refusal is checked before NO CHANGE.
 chg_finish() {
     cf_preview="$1" cf_op="$2" cf_token="$3" cf_window="$4" cf_check="$5"
@@ -823,7 +923,7 @@ chg_finish() {
         [ ! -s "$T/warn" ] || cat "$T/warn"
         exit 10
     fi
-    if ! apply_plan "$T/plan" "$cf_op" "$cf_token" "$cf_window" "$cf_check"; then
+    if ! apply_plan "$T/plan" "$cf_op" "$cf_token" "$cf_window" "$cf_check" "${CHG_HEALTH:-}"; then
         echo "failed, nothing changed: $FAIL_WHY" >&2
         log "$cf_op $cf_token failed, nothing changed: $FAIL_WHY"
         exit 1

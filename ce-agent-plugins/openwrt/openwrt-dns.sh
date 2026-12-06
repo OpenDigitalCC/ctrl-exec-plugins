@@ -20,6 +20,12 @@
 #          records; more are counted ("truncated").
 #          Also the aliases of openwrt-dns-alias-change (dnsmasq cname):
 #          "alias NAME target=NAME ours=yes|no", and "aliases" in --json.
+#          Also each other dnsmasq section (not the main instance, not one of
+#          ours): "other-instance dhcp.NAME interfaces=.. notinterfaces=..
+#          listen_address=.. disabled=yes|no port=..", and "other_instances"
+#          in --json. A second instance that binds a zone's address stops the
+#          main instance starting when openwrt-dns-serve-change allow adds
+#          the zone; allow refuses then (from 0.3.27).
 #
 # Text (default): plain lines, "ok: ..." (or "not found: ..."/"failed: ...")
 # last. --json:
@@ -209,6 +215,8 @@ END {
     for (s = 1; s <= ns; s++) if (sty[sec[s]] == "cname" && o[sec[s] SUBSEP "cname"] != "") { nal++; alname[nal] = o[sec[s] SUBSEP "cname"]; altg[nal] = o[sec[s] SUBSEP "target"]; alo[nal] = (o[sec[s] SUBSEP "ce_managed"] == "openwrt-dns-alias") }
     nsr = 0
     for (s = 1; s <= ns; s++) if (sty[sec[s]] == "dnsmasq" && o[sec[s] SUBSEP "ce_managed"] == "openwrt-dns-serve") { nsr++; sr[nsr] = sec[s] }
+    nio = 0
+    for (s = 1; s <= ns; s++) if (sty[sec[s]] == "dnsmasq" && sec[s] != dm && o[sec[s] SUBSEP "ce_managed"] != "openwrt-dns-serve") { nio++; io[nio] = sec[s] }
     na = split(o[dm SUBSEP "address"], adr, SUBSEP)
     for (i = 1; i <= na; i++) rec("address", adr[i], "", "", "uci")
     for (i = 1; i <= nh; i++) rec(hk[i], hn[i], hv[i], "", hf[i])
@@ -223,6 +231,10 @@ END {
         for (i = 1; i <= nrd; i++) if (rd[i] != "") rl = rl (rl == "" ? "" : ",") rd[i]
         print "rebind protection=" (rbon ? "on" : "off") " domains=" dash(rl)
         for (i = 1; i <= nsz; i++) print "serve zone=" sz[i] " src=" dash(o[dm SUBSEP "ce_serve_src_" sz[i]]) " main=dhcp." dm " ours=yes"
+        for (i = 1; i <= nio; i++) {
+            k = io[i]
+            print "other-instance dhcp." k " interfaces=" dash(gensub_(o[k SUBSEP "interface"], SUBSEP, ",")) " notinterfaces=" dash(gensub_(o[k SUBSEP "notinterface"], SUBSEP, ",")) " listen_address=" dash(gensub_(o[k SUBSEP "listen_address"], SUBSEP, ",")) " disabled=" (o[k SUBSEP "disabled"] == "1" ? "yes" : "no") " port=" dash(o[k SUBSEP "port"])
+        }
         for (i = 1; i <= nal; i++) print "alias " dash(alname[i]) " target=" dash(altg[i]) " ours=" (alo[i] ? "yes" : "no")
         for (i = 1; i <= nsr; i++) {
             k = sr[i]; il = gensub_(o[k SUBSEP "interface"], SUBSEP, ",")
@@ -254,6 +266,11 @@ END {
         ni = split(o[k SUBSEP "interface"], il2, SUBSEP)
         for (j = 1; j <= ni; j++) printf "%s%s", (j > 1 ? "," : ""), js(il2[j])
         printf "],\"forward\":%s,\"ours\":true}", js(o[k SUBSEP "server"])
+    }
+    printf "],\"other_instances\":["
+    for (i = 1; i <= nio; i++) {
+        k = io[i]
+        printf "%s{\"instance\":%s,\"interfaces\":%s,\"notinterfaces\":%s,\"listen_address\":%s,\"disabled\":%s,\"port\":%s}", (i > 1 ? "," : ""), js("dhcp." k), js(gensub_(o[k SUBSEP "interface"], SUBSEP, ",")), js(gensub_(o[k SUBSEP "notinterface"], SUBSEP, ",")), js(gensub_(o[k SUBSEP "listen_address"], SUBSEP, ",")), (o[k SUBSEP "disabled"] == "1" ? "true" : "false"), js(o[k SUBSEP "port"])
     }
     printf "],\"aliases\":["
     for (i = 1; i <= nal; i++) printf "%s{\"name\":%s,\"target\":%s,\"ours\":%s}", (i > 1 ? "," : ""), js(alname[i]), js(altg[i]), (alo[i] ? "true" : "false")

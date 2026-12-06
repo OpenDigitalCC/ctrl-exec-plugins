@@ -472,7 +472,7 @@ arguments in `/openapi-live.json` and the MCP bridge.
   (`PENDING port-forward-add web: ...`). When rpcd has
   nothing pending any more, `confirm` reads the config: `ROLLED BACK ... too
   late` (exit 1) or `KEPT` (the change is in place although rpcd had no
-  rollback pending, for example after an rpcd restart; exit 0, logged). One
+  rollback pending, for example after an rpcd restart; exit 0, logged). From 0.3.27 a change that kept `health=KIND` in its state (`openwrt-dns-serve-change allow`: dnsmasq running and answering) is checked first and rolled back, exit 1, when the check fails. One
   line starting `CONFIRMED`, `KEPT`, `ROLLED BACK`, `PENDING` or `NONE`; once
   a change is kept or undone, with fw4, a second line `firewall: reloaded, N
   stale chains deleted` (see "Firewall chains after a change"). Exit 0
@@ -1259,6 +1259,51 @@ later reload then finds nothing to change. procd's own reloads still follow the
 apply (and the rollback or confirm), and change nothing that is already loaded. A
 reload that fails (a profile without `CAP_NET_ADMIN` cannot run `fw4 reload`) is said in
 one line after the changes; the change stands and procd loads it as before.
+
+From 0.3.27: `allow` refuses when another dnsmasq instance already binds one
+of the zone's networks. The router of R-072 had a second section,
+`dhcp.dns_wan` (`interface wan`), beside the main `dhcp.dns_lan` (`interface
+lan`, `notinterface wan`). 0.3.26 took `wan` out of `notinterface` and put it
+in the main instance's `interface` list, so both instances bound the wan
+address: the main one logged `failed to create listening socket for ...:
+Address in use` and `FAILED to start up`, procd gave up after six crashes
+(`Instance dnsmasq::dns_lan s in a crash loop`) and nothing answered, the
+LAN included, until `deny`. The check reads the other dnsmasq sections the way
+OpenWrt's `/etc/init.d/dnsmasq` does: a `listen_address` list binds those
+addresses only (compared with the static `ipaddr` of the zone's network);
+otherwise `interface` (network name or its device) less `notinterface`; with
+no `interface` list every interface less `notinterface`. A section that is
+disabled, has port 0 or is one of ours is not counted, and nothing is refused
+when `allow` leaves what the main instance binds as it was. The refusal (exit
+3, nothing changed, `--preview` too) names the instance and what it binds.
+`openwrt-dns show` lists each other instance as `other-instance
+dhcp.NAME interfaces=.. notinterfaces=.. listen_address=.. disabled=..
+port=..` (`other_instances` in `--json`), so it can be seen before trying.
+
+Also from 0.3.27 `allow` has a health check at the confirm. Its state names
+the check (`health=dns`), and `openwrt-network-confirm confirm dns_serve`
+runs it before it keeps the change: every dnsmasq instance procd lists is
+running and stays the same process for three polls one second apart (a crash
+loop shows as not running or as a new pid; procd retries a failed start only
+after 5 s, so a single look right after the reload could see a process about
+to die; up to 10 polls), then `localhost` or the router's host name is
+answered at each address of the networks in the main instance's interface
+list (`lan` when it has none) and, when something listens on 127.0.0.1 or on
+every address, at 127.0.0.1 (an instance whose interface list leaves
+loopback out does not answer there, and is not asked). When it fails the
+change is rolled back as an unconfirmed one is, exit 1, with the reason:
+`ROLLED BACK dns-serve-allow dns_serve: not kept, the health check failed:
+dnsmasq is not running steadily after the change (procd: ...)`. `deny` has
+no check. The check is `health_run` in `openwrt-network.lib`; another change
+script adopts it by setting `CHG_HEALTH=dns` before `chg_finish`
+(`openwrt-dns-forward-change`, `-domain-change`, `-address-change`, `-host-change` and
+`-alias-change` change what the main instance answers and would gain from it).
+`test/container-0327-dns.sh` shows it on the image's dnsmasq: the 0.3.26
+configuration leaves the LAN address answering nothing (the log line above,
+`dns_lan` not running in procd), 0.3.27 refuses it with the files byte for
+byte as before, allow, confirm and deny on one instance work as before, and a
+confirm after a second instance has appeared rolls back to the files as they
+were.
 
 Output: after the uci commands, one line for the main instance and one for
 the rule:

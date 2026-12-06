@@ -61,7 +61,13 @@
 # same values is "NO CHANGE", with another source it is refused (deny first).
 #
 # Refused (exit 3, nothing changed): a ZONE that does not exist or has no
-# network, or holds loopback; no dnsmasq section, or the main instance
+# network, or holds loopback; another dnsmasq instance (a second dnsmasq
+# section that is not ours, enabled, port not 0) that already binds one of the
+# zone's networks (from 0.3.27: its interface list names it, or it has no
+# interface list and no notinterface excluding it, or its listen_address is
+# an address of the network) while allow would make the main instance bind it
+# too: two instances on one address, the main one fails to start and nothing
+# answers; the refusal names the instance and what it binds; no dnsmasq section, or the main instance
 # disabled, or with port 0, or with a listen_address list; a notinterface or
 # interface list that has an item with a space (it would be rewritten); a
 # firewall rule named ceserve_ZONE that this plugin did not make; a zone
@@ -75,6 +81,13 @@
 # rule. deny removes it and takes ce_main_notif back, as 0.3.23 did. allow
 # over it, from the same source, converts it in one change: the instance goes,
 # the notinterface list comes back, then the one-instance form is applied.
+#
+# Health check at the confirm (allow only, from 0.3.27): openwrt-network-confirm
+# confirm dns_serve first proves dnsmasq runs steadily (procd, three polls
+# one second apart: a crash loop fails it) and answers a local name at the
+# addresses of the main instance's networks and, when it listens there, at
+# 127.0.0.1; if not, the change is rolled back as an unconfirmed one is, and
+# the output says why.
 #
 # Apply: staged in an rpcd session and applied with rollback (a firewall
 # rule can cut the router off): rpcd restores the dhcp and firewall config
@@ -244,6 +257,24 @@ function undo_main(z,    R, i, it, n, oz, pv, k, kinds, nk, mi, t) {
     for (k = 1; k <= nk; k++) if (dm_c(DM_MAIN, "ce_serve_" kinds[k] "_" z) > 0) printf "delopt\tdhcp\t%s\tce_serve_%s_%s\n", R, kinds[k], z
     MAININFO = mi
 }
+# 1 when item x of another instance'"'"'s interface or notinterface list names network n (by its uci name or its device)
+function names_net(x, n) { return x == n || (n in ndev && x == ndev[n]) }
+function lst_names(t, o, n,    i, c) { c = dm_c(t, o); for (i = 1; i <= c; i++) if (names_net(dm_i(t, o, i), n)) return 1; return 0 }
+# what binds network n in dnsmasq section t, from /etc/init.d/dnsmasq (24.10 and 25.12): a listen_address list
+# (--listen-address, the interface lists are not what decides where it listens: match the network'"'"'s static
+# addresses), else the interface list (--interface) less the notinterface list (--except-interface), else every
+# interface less notinterface. "" when it does not bind the network (or cannot be told)
+function binds_net(t, n,    c, i, k, a, na_, ip) {
+    c = dm_c(t, "listen_address")
+    if (c > 0) {
+        na_ = split(substr(_na[n], 2), a, SUBSEP)
+        for (i = 1; i <= c; i++) for (k = 1; k <= na_; k++) { ip = a[k]; sub(/\/.*/, "", ip); if (ip == dm_i(t, "listen_address", i)) return "listen_address " ip }
+        return ""
+    }
+    if (lst_names(t, "notinterface", n)) return ""
+    if (dm_c(t, "interface") > 0) return lst_names(t, "interface", n) ? "its interface list names " n : ""
+    return "no interface list, so every interface (notinterface does not exclude " n ")"
+}
 # the plan lines that take a 0.3.23 serve instance away: its section and what it added to the
 # main instance'"'"'s notinterface list (NL holds the list after, nothing emitted: the caller does)
 function undo_legacy(s,    n, i, it, j, keep) {
@@ -256,7 +287,7 @@ function undo_legacy(s,    n, i, it, j, keep) {
     }
 }
 $1 == "D" { if ($2 == "X" || $2 == "S") dm_row($2, $3, $4, ""); else dm_row($2, $3, $4, $5); next }
-$1 == "network" { net_row(); next }
+$1 == "network" { if ($2 == "O" && ($4 == "device" || $4 == "ifname")) ndev[$3] = $5; net_row(); next }
 $1 == "F" {
     if ($2 == "S") { ft[$3] = $4; nf++; fs[nf] = $3; next }
     q = $3 SUBSEP $4
@@ -353,6 +384,21 @@ END {
         for (i = 1; i <= nn; i++) if (!dm_nl_has(zn[i])) { dm_nl_add(zn[i]); add = add (add == "" ? "" : " ") zn[i] }
         if (add != "") dm_nl_emit(DM_MAIN, "interface")
     }
+    # another dnsmasq instance already bound to the zone'"'"'s networks: the main instance binding them too
+    # fails to start ("failed to create listening socket ... Address in use"), procd gives up after a few
+    # crashes and nothing answers, the LAN included. Only a change that makes the main instance bind
+    # a network it did not matters.
+    if (cut != "" || add != "") {
+        for (i = 1; i <= dm_n; i++) {
+            t = dm_sec[i]
+            if (dm_type[t] != "dnsmasq" || t == DM_MAIN || dm_o(t, "ce_managed") == "openwrt-dns-serve") continue
+            if (dm_o(t, "disabled") == "1" || dm_o(t, "port") == "0") continue
+            for (k = 1; k <= nn; k++) {
+                bw = binds_net(t, zn[k])
+                if (bw != "") { no("dhcp." t " (another dnsmasq instance) already binds network " zn[k] " of zone " zone ": " bw ". The main instance (dhcp." DM_MAIN ") would bind it too, fail to start (Address in use) and nothing would answer. Make the main instance the only one on " zn[k] " (remove or re-scope dhcp." t ") first"); exit }
+            }
+        }
+    }
     # localservice: needed 0 unless CIDR lies inside a subnet of the zone'"'"'s networks
     net_done()
     split(cidr, cp, "/"); cn = ip2n(cp[1]); pc = (cp[2] == "") ? 32 : cp[2] + 0
@@ -413,6 +459,6 @@ fi
 # (measured, 0.3.25), so it is loaded here too. allow: dnsmasq first, the rule (the door) last,
 # so what opens answers from the new configuration; deny: the rule first, so the door closes
 # before the script returns.
-if [ "$sub" = allow ]; then CHG_RELOAD="dnsmasq firewall"; else CHG_RELOAD="firewall dnsmasq"; fi
+if [ "$sub" = allow ]; then CHG_RELOAD="dnsmasq firewall"; CHG_HEALTH=dns; else CHG_RELOAD="firewall dnsmasq"; fi
 chk="$(cat "$T/chk" 2> /dev/null)"
 chg_finish "$preview" "dns-serve-$sub" dns_serve "$window" "${chk% }"

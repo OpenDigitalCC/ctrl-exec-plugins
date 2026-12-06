@@ -35,6 +35,12 @@
 # or undone (CONFIRMED, KEPT, ROLLED BACK), fw4 is reloaded and those chains
 # are deleted (see fw_settle in openwrt-network.lib); a second line says so.
 #
+# Health check: a change that kept state "health=KIND" (openwrt-dns-serve-change
+# allow: dns, see health_run in openwrt-network.lib) is checked before confirm
+# keeps it: dnsmasq running steadily and answering a local name. When it fails
+# the change is rolled back, as the window would, the line says
+# "ROLLED BACK ...: not kept, the health check failed: WHY", exit 1.
+#
 # Output: one line, starting CONFIRMED, KEPT, ROLLED BACK, PENDING or NONE;
 # after confirm or rollback, where fw4 runs, a second line starting
 # "firewall:".
@@ -169,6 +175,15 @@ if [ "$NAME_S" != "$name" ]; then
     exit 3
 fi
 
+# a change with a health check (dns-serve allow): before it is kept it must prove it left the router
+# working; if not it is undone exactly as an unconfirmed one is, and the output says why
+hfail=0
+if [ "$action" = confirm ] && [ -n "$HEALTH" ] && rpcd_pending; then
+    if ! health_run "$HEALTH"; then
+        hfail=1
+        action=rollback
+    fi
+fi
 out="$(ubus call uci "$action" "{\"ubus_rpc_session\":\"$SID\"}" 2>&1)"
 rc=$?
 # settled (kept or undone, by us or by rpcd's timer): tidy the firewall and
@@ -184,6 +199,11 @@ case "$rc" in
         if [ "$action" = confirm ]; then
             log "$OP $name confirmed"
             echo "CONFIRMED $OP $name: kept"
+        elif [ "$hfail" = 1 ]; then
+            log "$OP $name rolled back: health check failed: $HEALTH_WHY"
+            service_reload dnsmasq
+            echo "ROLLED BACK $OP $name: not kept, the health check failed: $HEALTH_WHY. The configs are as they were before it"
+            exit 1
         else
             log "$OP $name rolled back on request"
             echo "ROLLED BACK $OP $name: the configs are as they were before it"

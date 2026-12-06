@@ -17,7 +17,7 @@
 # a throwaway key from the host's openssl; without them those checks SKIP.
 # Then a second container per variant boots the image's own init (procd, netifd,
 # dnsmasq; CAP_NET_ADMIN, still no network) for test/container-0323-dns.sh and
-# test/container-0324-dns.sh and test/container-0324-alias.sh (a veth pair, a DHCP
+# test/container-0324-dns.sh and test/container-0324-alias.sh and test/container-0327-dns.sh (a veth pair, a DHCP
 # client: a real lease).
 set -u
 
@@ -152,7 +152,7 @@ while read -r name image fmt; do
     # one-instance serve script and its alias script.
     mkdir -p "$T/in/scripts"
     cp "$DIR"/*.sh "$DIR"/*.lib "$T/in/scripts/"
-    for dnst in container-0323-dns.sh:"domain, address, host and forward scripts" container-0324-dns.sh:"serve script, one instance" container-0324-alias.sh:"alias script, an alias that follows a lease"; do
+    for dnst in container-0323-dns.sh:"domain, address, host and forward scripts" container-0324-dns.sh:"serve script, one instance" container-0324-alias.sh:"alias script, an alias that follows a lease" container-0327-dns.sh:"serve script beside a second instance, the confirm health check"; do
         dnsf="${dnst%%:*}"
         dnsw="${dnst#*:}"
         echo "## $name: DNS $dnsw against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)"
