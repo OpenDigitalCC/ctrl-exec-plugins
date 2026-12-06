@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-06T19:47:40Z
+Generated: 2026-12-06T20:42:21Z
 
 ## Static checks
 
@@ -4209,7 +4209,9 @@ Generated: 2026-12-06T19:47:40Z
   PASS  listening on 127.0.0.1 without answering there: rolled back
   PASS  not listening on 127.0.0.1: confirmed, 127.0.0.1 not asked
   PASS  deny: no health check in the state
-  PASS  procd cannot be asked: confirmed, the check said skipped
+  PASS  procd not init: confirmed, the check said skipped
+  PASS  procd init, service query fails: rolled back
+  PASS    rpcd's rollback ran
 
 ## openwrt-dns-serve-change (busybox ash)
 
@@ -4400,7 +4402,9 @@ Generated: 2026-12-06T19:47:40Z
   PASS  listening on 127.0.0.1 without answering there: rolled back
   PASS  not listening on 127.0.0.1: confirmed, 127.0.0.1 not asked
   PASS  deny: no health check in the state
-  PASS  procd cannot be asked: confirmed, the check said skipped
+  PASS  procd not init: confirmed, the check said skipped
+  PASS  procd init, service query fails: rolled back
+  PASS    rpcd's rollback ran
 
 ## openwrt-dns-forward-list and -change (sh)
 
@@ -4922,5 +4926,5 @@ Generated: 2026-12-06T19:47:40Z
   PASS  an apply failure: exit 1
   PASS    nothing changed
 
-Results: 4507 passed, 0 failed, 0 skipped
+Results: 4511 passed, 0 failed, 0 skipped
 VERDICT: PASS

@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-06T19:53:05Z
+Generated: 2026-12-06T21:06:16Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -788,7 +788,7 @@ Generated: 2026-12-06T19:53:05Z
   PASS    --local-service is back in the generated config
   PASS  allow (not confirmed yet): exits 0
   PASS  allow: the firewall rule is loaded when the script returns (no wait)
-  PASS    the first query answers in 0 ms (limit 1000 ms)
+  PASS    the first query answers in 10 ms (limit 1000 ms)
   PASS    confirmed
   PASS  deny (not confirmed yet): exits 0
   PASS  deny: the firewall rule is gone when the script returns (no wait)
@@ -833,8 +833,8 @@ Generated: 2026-12-06T19:53:05Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.177 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796630299 a6:69:59:d5:08:56 10.77.1.177 leasebox 01:a6:69:59:d5:08:56|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.154 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796634689 1a:43:3b:da:16:98 10.77.1.154 leasebox 01:1a:43:3b:da:16:98|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -843,7 +843,7 @@ Generated: 2026-12-06T19:53:05Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.177|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.154|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -852,8 +852,8 @@ Generated: 2026-12-06T19:53:05Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796630311 a6:69:59:d5:08:56 10.77.1.180 leasebox 01:a6:69:59:d5:08:56|
-  PASS  the lease address changed (10.77.1.177 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796634701 1a:43:3b:da:16:98 10.77.1.180 leasebox 01:1a:43:3b:da:16:98|
+  PASS  the lease address changed (10.77.1.154 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -898,8 +898,8 @@ Generated: 2026-12-06T19:53:05Z
   INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
-  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2408,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Sun Dec  6 19:59:33 2026 daemon.crit dnsmasq[2725]: FAILED to start up|Sun Dec  6 19:59:38 2026 daemon.crit dnsmasq[2726]: failed to create listening socket for 10.77.2.1: Address in use|Sun Dec  6 19:59:38 2026 daemon.crit dnsmasq[2726]: FAILED to start up|
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2471,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Sun Dec  6 21:12:33 2026 daemon.crit dnsmasq[2796]: FAILED to start up|Sun Dec  6 21:12:38 2026 daemon.crit dnsmasq[2797]: failed to create listening socket for 10.77.2.1: Address in use|Sun Dec  6 21:12:38 2026 daemon.crit dnsmasq[2797]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -1385,7 +1385,7 @@ Generated: 2026-12-06T19:53:05Z
   PASS  dhcp-leases --json: remaining seconds
   PASS  dns show exits 0
   PASS  dns show --json: the image's dnsmasq domain
-  PASS  dns resolve: an answer or a failure, no hang (exit 1, 1 s)
+  PASS  dns resolve: an answer or a failure, no hang (exit 1, 2 s)
   PASS  dns resolve: within its 15 s limit
   PASS  dns resolve: a bad name refused
   PASS  ping 127.0.0.1 exits 0
@@ -1699,7 +1699,7 @@ Generated: 2026-12-06T19:53:05Z
   PASS    and the main instance has left the wan address again
   PASS  rollback path: allow, not confirmed
   PASS    the rule is loaded when the script returns
-  PASS    inside the window the first query answers in 10 ms (limit 1000 ms)
+  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
   PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
   PASS    and the firewall rule is gone
   PASS    rpcd rolled it back
@@ -1730,7 +1730,7 @@ Generated: 2026-12-06T19:53:05Z
   PASS    --local-service is back in the generated config
   PASS  allow (not confirmed yet): exits 0
   PASS  allow: the firewall rule is loaded when the script returns (no wait)
-  PASS    the first query answers in 0 ms (limit 1000 ms)
+  PASS    the first query answers in 10 ms (limit 1000 ms)
   PASS    confirmed
   PASS  deny (not confirmed yet): exits 0
   PASS  deny: the firewall rule is gone when the script returns (no wait)
@@ -1775,8 +1775,8 @@ Generated: 2026-12-06T19:53:05Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.161 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796630842 9a:13:73:d4:1a:dd 10.77.1.161 leasebox 01:9a:13:73:d4:1a:dd|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.159 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796635191 c2:53:44:70:f1:03 10.77.1.159 leasebox 01:c2:53:44:70:f1:03|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -1785,7 +1785,7 @@ Generated: 2026-12-06T19:53:05Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.161|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.159|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -1794,8 +1794,8 @@ Generated: 2026-12-06T19:53:05Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796630851 9a:13:73:d4:1a:dd 10.77.1.180 leasebox 01:9a:13:73:d4:1a:dd|
-  PASS  the lease address changed (10.77.1.161 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796635203 c2:53:44:70:f1:03 10.77.1.180 leasebox 01:c2:53:44:70:f1:03|
+  PASS  the lease address changed (10.77.1.159 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -1840,8 +1840,8 @@ Generated: 2026-12-06T19:53:05Z
   INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
-  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2464,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Sun Dec  6 20:08:30 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Sun Dec  6 20:08:30 2026 daemon.crit dnsmasq[2806]: failed to create listening socket for 10.77.2.1: Address in use|Sun Dec  6 20:08:30 2026 daemon.crit dnsmasq[2806]: FAILED to start up|
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2473,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Sun Dec  6 21:21:04 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Sun Dec  6 21:21:04 2026 daemon.crit dnsmasq[2815]: failed to create listening socket for 10.77.2.1: Address in use|Sun Dec  6 21:21:04 2026 daemon.crit dnsmasq[2815]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
