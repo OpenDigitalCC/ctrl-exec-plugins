@@ -3456,6 +3456,14 @@ sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-serve-change deny --zone wan
 expect_eq "deny: no health check in the state" "0" "$(pending_state | grep -c '^health=dns')"
 rm -f "$D/rpcd.pending"
+# no procd on ubus (a bare container): the check cannot be made, and says so
+dns_router "option localservice '1'"
+healthy_dns
+rm -f "$D/ubus.service.list"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+sim_apply "$OUT"
+run "$SH" openwrt-network-confirm confirm dns_serve
+expect_eq "procd cannot be asked: confirmed, the check said skipped" "CONFIRMED dns-serve-allow dns_serve: kept|health check skipped: procd cannot be asked over ubus (no procd on this system)" "$(head -n 2 <<< "$OUT" | paste -sd '|')"
 done
 
 for SH in "${SHELLS[@]}"; do

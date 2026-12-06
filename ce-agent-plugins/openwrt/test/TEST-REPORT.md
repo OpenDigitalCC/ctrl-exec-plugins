@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T16:51:22Z
+Generated: 2026-12-06T19:47:40Z
 
 ## Static checks
 
@@ -4066,6 +4066,8 @@ Generated: 2026-12-04T16:51:22Z
   PASS  reloads right after the apply: dnsmasq, then the firewall (the door opens last)
   PASS  the state file: the rule and the record checked
   PASS  confirm dns_serve
+  PASS    the health check asked the LAN address for a local name
+  PASS    and 127.0.0.1, where dnsmasq listens
   PASS  show: the serve, on the main instance
   PASS  show --json: the serve
   PASS  the same again: NO CHANGE
@@ -4173,6 +4175,41 @@ Generated: 2026-12-04T16:51:22Z
   PASS  deny while an apply with rollback is pending: refused (exit 3)
   PASS  deny while an apply with rollback is pending: reason given
   PASS    a preview is not blocked
+  PASS  a second instance with interface wan: allow refused: refused (exit 3)
+  PASS  a second instance with interface wan: allow refused: reason given
+  PASS    says what would happen
+  PASS    nothing staged
+  PASS    a preview is refused too
+  PASS    configs untouched
+  PASS  a second instance naming the zone's device (eth2): refused: refused (exit 3)
+  PASS  a second instance naming the zone's device (eth2): refused: reason given
+  PASS  a second instance, disabled: allowed
+  PASS  a second instance on lan only: allowed
+  PASS  a second instance whose notinterface excludes wan: allowed
+  PASS  a second instance with port 0: allowed
+  PASS  a second instance with no interface list (every interface): refused: refused (exit 3)
+  PASS  a second instance with no interface list (every interface): refused: reason given
+  PASS  the main instance listens everywhere already (allow changes nothing it binds): not refused
+  PASS  a second instance with listen_address = the zone's address: refused: refused (exit 3)
+  PASS  a second instance with listen_address = the zone's address: refused: reason given
+  PASS  dns show: the other instance and what it binds
+  PASS  dns show --json: other_instances
+  PASS  health: allow applied
+  PASS    the state keeps the check
+  PASS  dnsmasq not running (procd: running false): exit 1
+  PASS    rolled back, and why
+  PASS    not CONFIRMED
+  PASS    rpcd was asked to roll back, not to confirm
+  PASS    rpcd's rollback ran
+  PASS    the state is gone
+  PASS  a crash loop (running, but a new pid each time): rolled back, exit 1
+  PASS  dnsmasq running but no answer for a local name: exit 1
+  PASS    rolled back, and why
+  PASS    rolled back by rpcd
+  PASS  listening on 127.0.0.1 without answering there: rolled back
+  PASS  not listening on 127.0.0.1: confirmed, 127.0.0.1 not asked
+  PASS  deny: no health check in the state
+  PASS  procd cannot be asked: confirmed, the check said skipped
 
 ## openwrt-dns-serve-change (busybox ash)
 
@@ -4220,6 +4257,8 @@ Generated: 2026-12-04T16:51:22Z
   PASS  reloads right after the apply: dnsmasq, then the firewall (the door opens last)
   PASS  the state file: the rule and the record checked
   PASS  confirm dns_serve
+  PASS    the health check asked the LAN address for a local name
+  PASS    and 127.0.0.1, where dnsmasq listens
   PASS  show: the serve, on the main instance
   PASS  show --json: the serve
   PASS  the same again: NO CHANGE
@@ -4327,6 +4366,41 @@ Generated: 2026-12-04T16:51:22Z
   PASS  deny while an apply with rollback is pending: refused (exit 3)
   PASS  deny while an apply with rollback is pending: reason given
   PASS    a preview is not blocked
+  PASS  a second instance with interface wan: allow refused: refused (exit 3)
+  PASS  a second instance with interface wan: allow refused: reason given
+  PASS    says what would happen
+  PASS    nothing staged
+  PASS    a preview is refused too
+  PASS    configs untouched
+  PASS  a second instance naming the zone's device (eth2): refused: refused (exit 3)
+  PASS  a second instance naming the zone's device (eth2): refused: reason given
+  PASS  a second instance, disabled: allowed
+  PASS  a second instance on lan only: allowed
+  PASS  a second instance whose notinterface excludes wan: allowed
+  PASS  a second instance with port 0: allowed
+  PASS  a second instance with no interface list (every interface): refused: refused (exit 3)
+  PASS  a second instance with no interface list (every interface): refused: reason given
+  PASS  the main instance listens everywhere already (allow changes nothing it binds): not refused
+  PASS  a second instance with listen_address = the zone's address: refused: refused (exit 3)
+  PASS  a second instance with listen_address = the zone's address: refused: reason given
+  PASS  dns show: the other instance and what it binds
+  PASS  dns show --json: other_instances
+  PASS  health: allow applied
+  PASS    the state keeps the check
+  PASS  dnsmasq not running (procd: running false): exit 1
+  PASS    rolled back, and why
+  PASS    not CONFIRMED
+  PASS    rpcd was asked to roll back, not to confirm
+  PASS    rpcd's rollback ran
+  PASS    the state is gone
+  PASS  a crash loop (running, but a new pid each time): rolled back, exit 1
+  PASS  dnsmasq running but no answer for a local name: exit 1
+  PASS    rolled back, and why
+  PASS    rolled back by rpcd
+  PASS  listening on 127.0.0.1 without answering there: rolled back
+  PASS  not listening on 127.0.0.1: confirmed, 127.0.0.1 not asked
+  PASS  deny: no health check in the state
+  PASS  procd cannot be asked: confirmed, the check said skipped
 
 ## openwrt-dns-forward-list and -change (sh)
 
@@ -4848,5 +4922,5 @@ Generated: 2026-12-04T16:51:22Z
   PASS  an apply failure: exit 1
   PASS    nothing changed
 
-Results: 4433 passed, 0 failed, 0 skipped
+Results: 4507 passed, 0 failed, 0 skipped
 VERDICT: PASS

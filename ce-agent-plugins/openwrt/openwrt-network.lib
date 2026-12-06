@@ -721,9 +721,10 @@ health_run() {
     return 0
 }
 
-# hd_pids: procd's dnsmasq instances as "name:running:pid" words; 1 when none are listed
+# hd_pids: procd's dnsmasq instances as "running states|pids" in HD_STATE; 1 when none are listed,
+# 2 when procd cannot be asked (no procd on ubus: the check is skipped, said in HEALTH_NOTE)
 hd_pids() {
-    hd_j="$(ubus call service list '{"name":"dnsmasq"}' 2> /dev/null)" || return 1
+    hd_j="$(ubus call service list '{"name":"dnsmasq"}' 2> /dev/null)" || return 2
     hd_r="$(jsonfilter -s "$hd_j" -e '@.dnsmasq.instances[*].running' 2> /dev/null | tr '\n' ' ')"
     hd_p="$(jsonfilter -s "$hd_j" -e '@.dnsmasq.instances[*].pid' 2> /dev/null | tr '\n' ' ')"
     [ -n "$hd_r" ] || return 1
@@ -764,6 +765,12 @@ hd_addrs() {
 
 health_dns() {
     hd_n=0 hd_try=0 hd_last=''
+    HEALTH_NOTE=''
+    hd_pids
+    if [ "$?" = 2 ]; then
+        HEALTH_NOTE="health check skipped: procd cannot be asked over ubus (no procd on this system)"
+        return 0
+    fi
     while [ "$hd_try" -lt 10 ] && [ "$hd_n" -lt 3 ]; do
         hd_try=$((hd_try + 1))
         if hd_pids && case "$HD_STATE" in *false*|*"|") false ;; *) true ;; esac && { [ -z "$hd_last" ] || [ "$hd_last" = "$HD_STATE" ]; }; then

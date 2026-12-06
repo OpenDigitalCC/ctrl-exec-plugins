@@ -199,6 +199,7 @@ case "$rc" in
         if [ "$action" = confirm ]; then
             log "$OP $name confirmed"
             echo "CONFIRMED $OP $name: kept"
+            [ -z "${HEALTH_NOTE:-}" ] || echo "$HEALTH_NOTE"
         elif [ "$hfail" = 1 ]; then
             log "$OP $name rolled back: health check failed: $HEALTH_WHY"
             service_reload dnsmasq

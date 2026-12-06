@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-04T16:54:05Z
+Generated: 2026-12-06T19:53:05Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -757,7 +757,7 @@ Generated: 2026-12-04T16:54:05Z
   PASS    and the main instance has left the wan address again
   PASS  rollback path: allow, not confirmed
   PASS    the rule is loaded when the script returns
-  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
+  PASS    inside the window the first query answers in 10 ms (limit 1000 ms)
   PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
   PASS    and the firewall rule is gone
   PASS    rpcd rolled it back
@@ -833,8 +833,8 @@ Generated: 2026-12-04T16:54:05Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.108 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796446700 66:15:b0:3d:33:d7 10.77.1.108 leasebox 01:66:15:b0:3d:33:d7|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.177 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796630299 a6:69:59:d5:08:56 10.77.1.177 leasebox 01:a6:69:59:d5:08:56|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -843,7 +843,7 @@ Generated: 2026-12-04T16:54:05Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.108|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.177|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -852,8 +852,8 @@ Generated: 2026-12-04T16:54:05Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796446712 66:15:b0:3d:33:d7 10.77.1.180 leasebox 01:66:15:b0:3d:33:d7|
-  PASS  the lease address changed (10.77.1.108 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796630311 a6:69:59:d5:08:56 10.77.1.180 leasebox 01:a6:69:59:d5:08:56|
+  PASS  the lease address changed (10.77.1.177 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -886,6 +886,49 @@ Generated: 2026-12-04T16:54:05Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
+
+## 24.10.4-x86-64: DNS serve script beside a second instance, the confirm health check against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+
+  PASS  netifd brought the two interfaces up
+  INFO  ujail set aside (the container cannot run jails)
+  INFO  dnsmasq: Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley
+  INFO  the image's dhcp config, main instance: dhcp.cfg01411c=dnsmasq dhcp.cfg01411c.domainneeded='1' dhcp.cfg01411c.boguspriv='1' dhcp.cfg01411c.filterwin2k='0' dhcp.cfg01411c.localise_queries='1' dhcp.cfg01411c.rebind_protection='1' dhcp.cfg01411c.rebind_localhost='1' dhcp.cfg01411c.local='/lan/' dhcp.cfg01411c.domain='lan' dhcp.cfg01411c.expandhosts='1' dhcp.cfg01411c.nonegcache='0' dhcp.cfg01411c.cachesize='1000' dhcp.cfg01411c.authoritative='1' dhcp.cfg01411c.readethers='1' dhcp.cfg01411c.leasefile='/tmp/dhcp.leases' dhcp.cfg01411c.resolvfile='/tmp/resolv.conf.d/resolv.conf.auto' dhcp.cfg01411c.nonwildcard='1' dhcp.cfg01411c.localservice='1' dhcp.cfg01411c.ednspacket_max='1232' dhcp.cfg01411c.filter_aaaa='0' dhcp.cfg01411c.filter_a='0' dhcp.cfg01411c.noresolv='1' dhcp.cfg01411c.server='127.0.0.2' 
+  PASS  two dnsmasq instances run, dns_lan on the LAN address, dns_wan on the wan address
+  PASS  dns_lan answers on the LAN address (the first query)
+  INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
+/var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
+/var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2408,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Sun Dec  6 19:59:33 2026 daemon.crit dnsmasq[2725]: FAILED to start up|Sun Dec  6 19:59:38 2026 daemon.crit dnsmasq[2726]: failed to create listening socket for 10.77.2.1: Address in use|Sun Dec  6 19:59:38 2026 daemon.crit dnsmasq[2726]: FAILED to start up|
+  PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
+  PASS    procd does not show dns_lan running
+  PASS  restored: dns_lan answers again (the first query)
+  PASS  allow with dns_wan binding wan: refused (exit 3)
+  PASS    names the instance and what it binds
+  PASS    says why
+  PASS    dhcp, firewall and network byte for byte as before (sha256)
+  PASS    both instances still run
+  PASS    and the LAN still answers (the first query)
+  PASS  dns show lists the other instance
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS    allow on one instance: wan out of notinterface, in the interface list
+  PASS    the LAN answers after the confirm (the health check passed) (the first query)
+  PASS    and the wan address answers (the first query)
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS    deny: dhcp, firewall and network as before (every option and list item; the file order of interface and notinterface may differ)
+  PASS  allow (one instance): applied
+  PASS  confirm with dnsmasq down: exit 1
+  PASS    rolled back, and why
+  PASS    not CONFIRMED
+  PASS    dnsmasq answers on the LAN address again
+  PASS    a local name answered (the first query)
+  PASS    dhcp, firewall and network as before allow (rpcd put the files back: the by-hand dns_wan went with them)
+  PASS    notinterface wan is back on the main instance
+  PASS    no serve record left
 
 ## 25.12.6-x86-64 (openwrt/rootfs:x86-64-25.12.6, .apk)
 
@@ -1656,7 +1699,7 @@ Generated: 2026-12-04T16:54:05Z
   PASS    and the main instance has left the wan address again
   PASS  rollback path: allow, not confirmed
   PASS    the rule is loaded when the script returns
-  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
+  PASS    inside the window the first query answers in 10 ms (limit 1000 ms)
   PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
   PASS    and the firewall rule is gone
   PASS    rpcd rolled it back
@@ -1732,8 +1775,8 @@ Generated: 2026-12-04T16:54:05Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.121 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796447069 7a:5b:c0:df:6f:94 10.77.1.121 leasebox 01:7a:5b:c0:df:6f:94|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.161 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796630842 9a:13:73:d4:1a:dd 10.77.1.161 leasebox 01:9a:13:73:d4:1a:dd|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -1742,7 +1785,7 @@ Generated: 2026-12-04T16:54:05Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.121|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.161|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -1751,8 +1794,8 @@ Generated: 2026-12-04T16:54:05Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796447081 7a:5b:c0:df:6f:94 10.77.1.180 leasebox 01:7a:5b:c0:df:6f:94|
-  PASS  the lease address changed (10.77.1.121 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796630851 9a:13:73:d4:1a:dd 10.77.1.180 leasebox 01:9a:13:73:d4:1a:dd|
+  PASS  the lease address changed (10.77.1.161 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -1786,5 +1829,48 @@ Generated: 2026-12-04T16:54:05Z
   PASS    confirmed
   PASS  everything undone: dhcp, firewall and network byte for byte as at the start (sha256)
 
-Results: 1719 passed, 0 failed, 0 skipped
+## 25.12.6-x86-64: DNS serve script beside a second instance, the confirm health check against running dnsmasq (CAP_NET_ADMIN, dummy interfaces)
+
+  PASS  netifd brought the two interfaces up
+  INFO  ujail set aside (the container cannot run jails)
+  INFO  dnsmasq: Dnsmasq version 2.93  Copyright (c) 2000-2026 Simon Kelley
+  INFO  the image's dhcp config, main instance: dhcp.cfg01411c=dnsmasq dhcp.cfg01411c.domainneeded='1' dhcp.cfg01411c.boguspriv='1' dhcp.cfg01411c.filterwin2k='0' dhcp.cfg01411c.localise_queries='1' dhcp.cfg01411c.rebind_protection='1' dhcp.cfg01411c.rebind_localhost='1' dhcp.cfg01411c.local='/lan/' dhcp.cfg01411c.domain='lan' dhcp.cfg01411c.expandhosts='1' dhcp.cfg01411c.nonegcache='0' dhcp.cfg01411c.cachesize='1000' dhcp.cfg01411c.authoritative='1' dhcp.cfg01411c.readethers='1' dhcp.cfg01411c.leasefile='/tmp/dhcp.leases' dhcp.cfg01411c.resolvfile='/tmp/resolv.conf.d/resolv.conf.auto' dhcp.cfg01411c.nonwildcard='1' dhcp.cfg01411c.localservice='1' dhcp.cfg01411c.ednspacket_max='1232' dhcp.cfg01411c.filter_aaaa='0' dhcp.cfg01411c.filter_a='0' dhcp.cfg01411c.noresolv='1' dhcp.cfg01411c.server='127.0.0.2' 
+  PASS  two dnsmasq instances run, dns_lan on the LAN address, dns_wan on the wan address
+  PASS  dns_lan answers on the LAN address (the first query)
+  INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
+/var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
+/var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2464,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Sun Dec  6 20:08:30 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Sun Dec  6 20:08:30 2026 daemon.crit dnsmasq[2806]: failed to create listening socket for 10.77.2.1: Address in use|Sun Dec  6 20:08:30 2026 daemon.crit dnsmasq[2806]: FAILED to start up|
+  PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
+  PASS    procd does not show dns_lan running
+  PASS  restored: dns_lan answers again (the first query)
+  PASS  allow with dns_wan binding wan: refused (exit 3)
+  PASS    names the instance and what it binds
+  PASS    says why
+  PASS    dhcp, firewall and network byte for byte as before (sha256)
+  PASS    both instances still run
+  PASS    and the LAN still answers (the first query)
+  PASS  dns show lists the other instance
+  PASS  openwrt-dns-serve-change allow: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS    allow on one instance: wan out of notinterface, in the interface list
+  PASS    the LAN answers after the confirm (the health check passed) (the first query)
+  PASS    and the wan address answers (the first query)
+  PASS  openwrt-dns-serve-change deny: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS    deny: dhcp, firewall and network as before (every option and list item; the file order of interface and notinterface may differ)
+  PASS  allow (one instance): applied
+  PASS  confirm with dnsmasq down: exit 1
+  PASS    rolled back, and why
+  PASS    not CONFIRMED
+  PASS    dnsmasq answers on the LAN address again
+  PASS    a local name answered (the first query)
+  PASS    dhcp, firewall and network as before allow (rpcd put the files back: the by-hand dns_wan went with them)
+  PASS    notinterface wan is back on the main instance
+  PASS    no serve record left
+
+Results: 1783 passed, 0 failed, 0 skipped
 VERDICT: PASS

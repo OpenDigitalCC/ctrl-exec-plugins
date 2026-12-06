@@ -1294,7 +1294,8 @@ loopback out does not answer there, and is not asked). When it fails the
 change is rolled back as an unconfirmed one is, exit 1, with the reason:
 `ROLLED BACK dns-serve-allow dns_serve: not kept, the health check failed:
 dnsmasq is not running steadily after the change (procd: ...)`. `deny` has
-no check. The check is `health_run` in `openwrt-network.lib`; another change
+no check. Where procd cannot be asked over ubus (a bare container, no procd) the
+check is skipped and a line after `CONFIRMED` says so. The check is `health_run` in `openwrt-network.lib`; another change
 script adopts it by setting `CHG_HEALTH=dns` before `chg_finish`
 (`openwrt-dns-forward-change`, `-domain-change`, `-address-change`, `-host-change` and
 `-alias-change` change what the main instance answers and would gain from it).
