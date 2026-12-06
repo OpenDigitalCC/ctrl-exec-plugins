@@ -294,6 +294,54 @@ if [ "$have_all" = 1 ]; then
   ok "ce-push-blob with a wrong token fails" nonzero "$([ $? -ne 0 ] && echo nonzero || echo zero)"
   stop_stub
 
+  # --- --script <entry>: the receiver's scripts.conf entry (all runs) --------
+  # default: the three runs (start, status, final check) name agent-file-receive
+  start_stub sync
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/script/d.tar.gz"
+  CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-push-blob" \
+      --host 127.0.0.1 --file "$W/a.tar.gz" --output "$O" --port "$P" --timeout 60 >/dev/null 2>&1; rc=$?
+  ok "ce-push-blob default entry: completes" 0 "$rc"
+  ok "default entry: the start run names agent-file-receive" 1 "$(grep -c 'run script=agent-file-receive args=\["--port"' "$W/log" || true)"
+  ok "default entry: the status runs name agent-file-receive" ge1 "$([ "$(grep -c 'run script=agent-file-receive args=\["--status"' "$W/log" || true)" -ge 2 ] && echo ge1 || echo less)"
+  ok "default entry: no other entry is named" 0 "$(grep -c 'run script=' "$W/log" | awk -v t="$(grep -c 'run script=agent-file-receive' "$W/log")" '{print $1-t}')"
+  stop_stub
+
+  # --script x-y: the same three runs name x-y, and none names the default
+  export STUB_RECV_NAME=agent-file-receive-boomlab
+  start_stub sync
+  unset STUB_RECV_NAME
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/script/b.tar.gz"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-push-blob" \
+      --host 127.0.0.1 --file "$W/a.tar.gz" --output "$O" --port "$P" --timeout 60 \
+      --script agent-file-receive-boomlab 2>&1)"; rc=$?
+  ok "--script: push to a second entry completes" 0 "$rc"
+  cmp -s "$W/a.tar.gz" "$O" && r=same || r=differs
+  ok "--script: the file arrives intact" same "$r"
+  ok "--script: the start run names the entry" 1 "$(grep -c 'run script=agent-file-receive-boomlab args=\["--port"' "$W/log" || true)"
+  ok "--script: the status runs name the entry" ge1 "$([ "$(grep -c 'run script=agent-file-receive-boomlab args=\["--status"' "$W/log" || true)" -ge 2 ] && echo ge1 || echo less)"
+  ok "--script: no run names the default entry" 0 "$(grep -c 'run script=agent-file-receive args=' "$W/log" || true)"
+  case "$out" in *"Dispatching agent-file-receive-boomlab to"*) r=named;; *) r="missing: $out";; esac
+  ok "--script: the progress line names the entry" named "$r"
+  stop_stub
+
+  # a bad name is refused (exit 2, one error line) before any run
+  start_stub sync
+  for bad in "a b" "a/b" "../x" "" 'a;b' 'a
+b'; do
+    P="$(freeport)"; PORTS="$PORTS|$P"
+    out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 30 "$DIR/ce-push-blob" \
+        --host 127.0.0.1 --file "$W/a.tar.gz" --output "$W/script/bad.tar.gz" --port "$P" \
+        --script "$bad" 2>&1)"; rc=$?
+    ok "--script '${bad//$'\n'/\\n}' is refused (exit 2)" 2 "$rc"
+    case "$out" in *"--script must be a scripts.conf entry name"*) r=named;; *) r="$out";; esac
+    ok "--script '${bad//$'\n'/\\n}': the error names the rule" named "$r"
+    ok "--script '${bad//$'\n'/\\n}': one error line" 1 "$(printf '%s\n' "$out" | wc -l)"
+  done
+  ok "refused names: no run reached the API" 0 "$(grep -c 'run script=' "$W/log" || true)"
+  stop_stub
+  "$DIR/ce-push-blob" --help 2>&1 | grep -q -- '--script <entry>'
+  ok "usage text lists --script" 0 $?
+
   # === the agent-side sender (agent-file-transfer.sh) =======================
   SEND="$DIR/agent-file-transfer.sh"
   SSCHEMA="$DIR/agent-file-transfer.sh.schema.json"

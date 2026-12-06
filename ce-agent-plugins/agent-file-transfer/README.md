@@ -426,6 +426,7 @@ Environment variables: `CTRL_EXEC_API_URL`, `CTRL_EXEC_API_SOCKET`,
 --output <path>     Destination path on the agent (required)
 --port <n>          Transfer port - must be reachable from dispatcher to agent (required)
 --timeout <n>       Transfer timeout in seconds (default: 300)
+--script <entry>    The receiver's entry in the agent's scripts.conf (default: agent-file-receive)
 --api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
 --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET)
 --token <token>     Auth token (default: $CTRL_EXEC_TOKEN)
@@ -433,6 +434,26 @@ Environment variables: `CTRL_EXEC_API_URL`, `CTRL_EXEC_API_SOCKET`,
 ```
 
 Environment variables: as for `ce-file-transfer`.
+
+From 0.3.26, `--script <entry>` names the receiver's scripts.conf entry for all of
+the tool's runs (start, status, final check, and the stop after a failed send).
+The default is `agent-file-receive`. The name is checked as the agent checks a
+scripts.conf name (letters, digits, `_` and `-`); any other name is refused with
+exit 2 before anything runs. One agent that carries two applications has two
+entries for the one script, each with its own profile:
+
+```
+agent-file-receive         = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=odoo-dev-transfer-in
+agent-file-receive-boomlab = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=boomlab-transfer-in
+```
+
+```
+ce-push-blob --host app-01 --file ./site.tar.gz --output /srv/boomlab/transfer/in/site.tar.gz \
+  --port 9100 --script agent-file-receive-boomlab
+```
+
+Without `--script` the push goes to `agent-file-receive`, whose profile is the
+first application's.
 
 The tool opens the TLS stream to the agent itself, so it needs an address. It
 uses, in order: `--address`; the `addr` the dispatcher reports in the

@@ -69,6 +69,7 @@ Usage: ce-push-blob --host <agent> --file <path> --output <path> --port <n> [opt
   --output <path>     Destination path on the agent (required)
   --port <n>          Transfer port, must be reachable from dispatcher to agent (required)
   --timeout <n>       Transfer timeout in seconds (default: 300)
+  --script <entry>    Receiver entry in the agent's scripts.conf (default: agent-file-receive)
   --api-url <url>     ctrl-exec API base URL
   --socket <path>     ctrl-exec API unix socket (not with --api-url)
   --token <token>     Auth token
@@ -86,6 +87,7 @@ SOURCE_FILE=''
 OUTPUT=''
 TRANSFER_PORT=''
 TIMEOUT=300
+SCRIPT=agent-file-receive
 API_URL=''
 API_SOCKET=''
 TOKEN="${CTRL_EXEC_TOKEN:-}"
@@ -99,6 +101,7 @@ while [[ $# -gt 0 ]]; do
         --output)    OUTPUT="${2:-}"; shift 2 ;;
         --port)      TRANSFER_PORT="${2:-}"; shift 2 ;;
         --timeout)   TIMEOUT="${2:-}"; shift 2 ;;
+        --script)    SCRIPT="${2:-}"; shift 2 ;;
         --api-url)   API_URL="${2:-}"; shift 2 ;;
         --socket)    API_SOCKET="${2:-}"; shift 2 ;;
         --token)     TOKEN="${2:-}"; shift 2 ;;
@@ -114,6 +117,8 @@ done
 [[ -n "$TRANSFER_PORT" ]] || { echo "Error: --port is required" >&2; usage; }
 [[ -f "$SOURCE_FILE" ]]   || { echo "Error: File not found: $SOURCE_FILE" >&2; exit 1; }
 [[ "$TRANSFER_PORT" =~ ^[0-9]+$ ]] || { echo "Error: --port must be numeric" >&2; exit 2; }
+# The entry name is checked as the agent checks a scripts.conf name: [\w-]+
+[[ "$SCRIPT" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Error: --script must be a scripts.conf entry name (letters, digits, _ and -)" >&2; exit 2; }
 
 # URL or unix socket, resolved as ctrl-exec-cli does: the flags first, then
 # the environment (a socket wins over a URL there), then the default URL.
@@ -184,10 +189,11 @@ await_result() {
 # Step 1: Dispatch agent-file-receive to the target agent
 # ---------------------------------------------------------------------------
 
-echo "==> Dispatching agent-file-receive to $AGENT_HOST ..."
+echo "==> Dispatching $SCRIPT to $AGENT_HOST ..."
 
 REQUEST=$(jq -n \
     --arg host "$AGENT_HOST" \
+    --arg script "$SCRIPT" \
     --arg username "$USERNAME" \
     --arg token "$TOKEN" \
     --arg port "$TRANSFER_PORT" \
@@ -195,7 +201,7 @@ REQUEST=$(jq -n \
     --arg timeout "$TIMEOUT" \
     '{
         hosts:    [$host],
-        script:   "agent-file-receive",
+        script:   $script,
         args:     ["--port", $port, "--output", $output, "--timeout", $timeout],
         username: $username,
         token:    $token
@@ -252,13 +258,14 @@ stop_receiver() {
     local req resp
     req=$(jq -n \
         --arg host "$AGENT_HOST" \
+        --arg script "$SCRIPT" \
         --arg username "$USERNAME" \
         --arg token "$TOKEN" \
         --arg id "$TRANSFER_ID" \
         --arg output "$OUTPUT" \
         '{
             hosts:    [$host],
-            script:   "agent-file-receive",
+            script:   $script,
             args:     ["--stop", $id, "--output", $output],
             username: $username,
             token:    $token
@@ -373,13 +380,14 @@ CONFIRM_LIMIT=30
 
 STATUS_REQUEST=$(jq -n \
     --arg host "$AGENT_HOST" \
+    --arg script "$SCRIPT" \
     --arg username "$USERNAME" \
     --arg token "$TOKEN" \
     --arg id "$TRANSFER_ID" \
     --arg output "$OUTPUT" \
     '{
         hosts:    [$host],
-        script:   "agent-file-receive",
+        script:   $script,
         args:     ["--status", $id, "--output", $output],
         username: $username,
         token:    $token

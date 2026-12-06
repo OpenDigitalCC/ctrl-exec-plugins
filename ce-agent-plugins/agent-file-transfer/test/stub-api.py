@@ -21,6 +21,8 @@ Environment:
                0.14.8 dispatcher does (unset: no addr, like an older one)
   STUB_FAKE_FP when set, agent-file-receive runs nothing and reports this
                fingerprint (status calls answer pending)
+  STUB_RECV_NAME when set, the receiver also answers to this entry name
+               (as a second scripts.conf entry for the same script)
   STUB_SENDER  when set, agent-file-transfer runs this script (the real sender)
                with the request's args instead of the built-in stand-in
   STUB_SOCKET  when set, listen on this unix socket instead of loopback TCP
@@ -36,6 +38,8 @@ TOKEN, PORTFILE, LOG, RECV = sys.argv[1:5]
 MODE = sys.argv[5] if len(sys.argv) > 5 else "sync"
 RESULTS, LOCK, SEQ = {}, threading.Lock(), [0]
 ADDR, SOCK = os.environ.get("STUB_ADDR"), os.environ.get("STUB_SOCKET")
+# receiver entry names: the default, plus one more when STUB_RECV_NAME is set
+RECV_NAMES = {"agent-file-receive"} | ({os.environ["STUB_RECV_NAME"]} if os.environ.get("STUB_RECV_NAME") else set())
 
 
 def log(line):
@@ -45,13 +49,13 @@ def log(line):
 
 
 def run_script(script, args):
-    if script == "agent-file-receive" and os.environ.get("STUB_FAKE_FP"):
+    if script in RECV_NAMES and os.environ.get("STUB_FAKE_FP"):
         # a receiver that reports a fingerprint but runs nothing: the
         # certificate that answers on the port is then somebody else's
         if "--status" in args:
             return 0, "pending\n", ""
         return 0, "fingerprint:%s\nid:deadbeef00000000\n" % os.environ["STUB_FAKE_FP"], ""
-    if script == "agent-file-receive":
+    if script in RECV_NAMES:
         p = subprocess.run([RECV] + args, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=60)
         out = p.stdout

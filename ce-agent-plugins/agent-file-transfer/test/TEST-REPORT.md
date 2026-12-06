@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-03T14:58:16Z
+Generated: 2026-12-06T15:26:53Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -75,6 +75,36 @@ Generated: 2026-12-03T14:58:16Z
   PASS  ce-file-transfer --api-url with --socket is refused (exit 2)
   PASS  ce-file-transfer names the conflict
   PASS  ce-push-blob with a wrong token fails
+  PASS  ce-push-blob default entry: completes
+  PASS  default entry: the start run names agent-file-receive
+  PASS  default entry: the status runs name agent-file-receive
+  PASS  default entry: no other entry is named
+  PASS  --script: push to a second entry completes
+  PASS  --script: the file arrives intact
+  PASS  --script: the start run names the entry
+  PASS  --script: the status runs name the entry
+  PASS  --script: no run names the default entry
+  PASS  --script: the progress line names the entry
+  PASS  --script 'a b' is refused (exit 2)
+  PASS  --script 'a b': the error names the rule
+  PASS  --script 'a b': one error line
+  PASS  --script 'a/b' is refused (exit 2)
+  PASS  --script 'a/b': the error names the rule
+  PASS  --script 'a/b': one error line
+  PASS  --script '../x' is refused (exit 2)
+  PASS  --script '../x': the error names the rule
+  PASS  --script '../x': one error line
+  PASS  --script '' is refused (exit 2)
+  PASS  --script '': the error names the rule
+  PASS  --script '': one error line
+  PASS  --script 'a;b' is refused (exit 2)
+  PASS  --script 'a;b': the error names the rule
+  PASS  --script 'a;b': one error line
+  PASS  --script 'a\nb' is refused (exit 2)
+  PASS  --script 'a\nb': the error names the rule
+  PASS  --script 'a\nb': one error line
+  PASS  refused names: no run reached the API
+  PASS  usage text lists --script
   PASS  sender: no args -> exit 2
   PASS  sender: missing --cert-fingerprint -> exit 2
   PASS  sender: short fingerprint -> exit 2
@@ -233,5 +263,5 @@ Generated: 2026-12-03T14:58:16Z
   PASS  restart/sigkill-group-while-waiting: a new receive on the port works
   PASS  teardown: no receiver listener or server of this test is left running
 
-Results: 231 passed, 0 failed
+Results: 261 passed, 0 failed
 VERDICT: PASS
