@@ -3072,7 +3072,7 @@ serve_do() { run "$SH" openwrt-dns-serve-change "$@"; sim_apply "$OUT"; rm -f "$
 # healthy_dns: dnsmasq running steadily under procd (one instance, pid 123), a name answered, listening on 127.0.0.1
 healthy_dns() {
     printf '{}\n' > "$D/ubus.service.list"
-    : > "$D/ubus.sock"; export CE_UBUS_SOCK="$D/ubus.sock"
+    echo procd > "$D/proc1.comm"; export CE_PROC1_COMM="$D/proc1.comm"
     echo true > "$D/hd.running"
     echo 123 > "$D/hd.pid"
     printf '%s\n' 'Server:		192.0.2.1' 'Address:	192.0.2.1:53' '' 'Name:	localhost' 'Address: 127.0.0.1' > "$D/nslookup.out"
@@ -3457,23 +3457,23 @@ sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-serve-change deny --zone wan
 expect_eq "deny: no health check in the state" "0" "$(pending_state | grep -c '^health=dns')"
 rm -f "$D/rpcd.pending"
-# no ubus bus at all (a bare container): the check cannot be made, and says so
+# procd is not the init (a test container): the check cannot be made, and says so
 dns_router "option localservice '1'"
 healthy_dns
-rm -f "$D/ubus.sock"
+echo sh > "$D/proc1.comm"
 run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
-expect_eq "no ubus bus: confirmed, the check said skipped" "CONFIRMED dns-serve-allow dns_serve: kept|health check skipped: no ubus on this system, so procd cannot be asked" "$(head -n 2 <<< "$OUT" | paste -sd '|')"
+expect_eq "procd not init: confirmed, the check said skipped" "CONFIRMED dns-serve-allow dns_serve: kept|health check skipped: procd is not this system's init, so dnsmasq has no service manager to ask" "$(head -n 2 <<< "$OUT" | paste -sd '|')"
 rm -f "$D/rpcd.pending" "$D/rolledback"
-# the bus is there but the service query fails: fail closed, roll back
+# procd is init but the service query fails: fail closed, roll back
 dns_router "option localservice '1'"
 healthy_dns
 rm -f "$D/ubus.service.list"
 run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
-expect_eq "bus present, service query fails: rolled back" "ROLLED BACK" "$(head -n 1 <<< "$OUT" | cut -c1-11)"
+expect_eq "procd init, service query fails: rolled back" "ROLLED BACK" "$(head -n 1 <<< "$OUT" | cut -c1-11)"
 expect_eq "  rpcd's rollback ran" "yes" "$([ -f "$D/rolledback" ] && echo yes)"
 rm -f "$D/rpcd.pending" "$D/rolledback"
 done

@@ -766,13 +766,13 @@ hd_addrs() {
 health_dns() {
     hd_n=0 hd_try=0 hd_last=''
     HEALTH_NOTE=''
-    # Skip only where there is no ubus bus at all (a bare container): there is
-    # no procd to ask and no service manager behind dnsmasq. Where the bus is
-    # present, a failed ubus call is not a reason to skip - it fails the poll
-    # below, and the change is rolled back (fail closed).
-    if ! command -v ubus > /dev/null 2>&1 ||
-       { [ ! -e "${CE_UBUS_SOCK:-/var/run/ubus/ubus.sock}" ] && [ ! -e /var/run/ubus.sock ]; }; then
-        HEALTH_NOTE="health check skipped: no ubus on this system, so procd cannot be asked"
+    # Skip only where procd is not the init (process 1): a test container
+    # with no service manager behind dnsmasq. On a real router procd is always
+    # process 1, so a failed ubus call there is never a reason to skip - it
+    # fails the poll below, and the change is rolled back (fail closed).
+    hd_init="$(cat "${CE_PROC1_COMM:-/proc/1/comm}" 2> /dev/null)"
+    if [ "$hd_init" != procd ]; then
+        HEALTH_NOTE="health check skipped: procd is not this system's init, so dnsmasq has no service manager to ask"
         return 0
     fi
     while [ "$hd_try" -lt 10 ] && [ "$hd_n" -lt 3 ]; do
