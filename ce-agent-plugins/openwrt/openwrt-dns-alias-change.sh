@@ -245,4 +245,6 @@ else
     chk="dhcp.$secn=absent"
 fi
 CHG_RELOAD=dnsmasq
+# every action changes what dnsmasq answers: the confirm keeps it only while dnsmasq runs and answers (T-159)
+CHG_HEALTH=dns
 chg_finish "$preview" "dns-alias-$sub" dns_alias "$window" "$chk"

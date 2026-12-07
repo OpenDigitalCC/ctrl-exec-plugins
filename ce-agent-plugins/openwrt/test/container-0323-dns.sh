@@ -33,6 +33,7 @@ go() {
     has "  applied with rollback" "$OUT" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm $t"
     r openwrt-network-confirm confirm "$t"
     has "  confirmed" "$OUT" "CONFIRMED"
+    case "$OUT" in *CONFIRMED*) ;; *) info "the confirm said: $(echo "$OUT" | tr "\n" "|")" ;; esac
 }
 # q NAME [SERVER]: nslookup, the answer lines
 q() { nslookup "$1" "$2" 2>&1 | grep -v '^$'; }

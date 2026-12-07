@@ -3853,6 +3853,42 @@ expect_eq "an apply failure: exit 1" 1 "$RC"
 expect_has "  nothing changed" "$ERR" "failed, nothing changed: ubus call uci apply failed"
 done
 
+
+# T-159: the dns forward, domain, address and alias scripts keep the dnsmasq health check for the confirm
+# (openwrt-dns-host-change applies at once, with no confirm window: no check to carry)
+router159() { case "$1" in dom|fwd) dns_router ;; *) dns_router "$DOM" "$LOC" "$CED" ;; esac; }
+# health159 KIND TOKEN FAILMODE INVERSE-ARGS -- SCRIPT ARGS...: healthy: confirmed, state has health=dns, the inverse
+# action too; FAILMODE stop (dnsmasq not running) or mute (running, no answer): rolled back by rpcd
+health159() {
+    kind="$1" tok="$2" mode="$3" inv="$4"; shift 5
+    router159 "$kind"; healthy_dns
+    run "$SH" "$@"
+    expect_eq "$tok health: applied" "APPLIED" "$(head -n 1 <<< "$OUT" | cut -c1-7)"
+    expect_has "  the state carries health=dns" "$(pending_state)" "health=dns"
+    sim_apply "$OUT"
+    run "$SH" openwrt-network-confirm confirm "$tok"
+    expect_eq "  healthy: confirmed" "0|CONFIRMED" "$RC|$(head -n 1 <<< "$OUT" | cut -c1-9)"
+    # shellcheck disable=SC2086  # the inverse action is split into words on purpose
+    run "$SH" ${inv%%@*} ${inv#*@}
+    expect_eq "  the inverse action carries health=dns too" "APPLIED|1" "$(head -n 1 <<< "$OUT" | cut -c1-7)|$(pending_state | grep -c '^health=dns')"
+    router159 "$kind"; healthy_dns
+    run "$SH" "$@"; sim_apply "$OUT"
+    if [ "$mode" = stop ]; then echo false > "$D/hd.running"; else : > "$D/nslookup.out"; echo 1 > "$D/nslookup.rc"; fi
+    rm -f "$D/rolledback"; : > "$STUB_LOG"
+    run "$SH" openwrt-network-confirm confirm "$tok"
+    expect_eq "  dnsmasq failing ($mode): exit 1, ROLLED BACK" "1|ROLLED BACK" "$RC|$(head -n 1 <<< "$OUT" | cut -c1-11)"
+    expect_has "  with the health reason" "$OUT" "not kept, the health check failed: dnsmasq"
+    expect_eq "  rpcd's rollback ran, no confirm" "yes|0" "$([ -f "$D/rolledback" ] && echo yes)|$(grep -c 'call uci confirm.*0123456789abcdef' "$STUB_LOG")"
+    rm -f "$D/rpcd.pending" "$D/rolledback"
+}
+for SH in "${SHELLS[@]}"; do
+heading "T-159 health check on the dns change scripts ($SH)"
+health159 dom dns_domain stop "openwrt-dns-domain-change@clear" -- openwrt-dns-domain-change set --domain aidev.lab.hps
+health159 fwd dns_forward mute "openwrt-dns-forward-change@remove --domain aidev-lan.lab.hps" -- openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13
+health159 addr dns_address stop "openwrt-dns-address-change@remove --name lab.aidev.lab.hps" -- openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+health159 alias dns_alias mute "openwrt-dns-alias-change@remove --name registry.aidev.internal" -- openwrt-dns-alias-change add --name registry.aidev.internal --target node1.aidev.lab.hps
+done
+
 echo
 echo "Results: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ] && echo "VERDICT: PASS" || echo "VERDICT: FAIL"

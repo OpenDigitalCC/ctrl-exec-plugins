@@ -43,6 +43,7 @@ go() {
     GOOUT="$OUT"
     r openwrt-network-confirm confirm "$t"
     has "  confirmed" "$OUT" "CONFIRMED"
+    case "$OUT" in *CONFIRMED*) ;; *) info "the confirm said: $(echo "$OUT" | tr "\n" "|"); procd: $(ubus call service list "{\"name\":\"dnsmasq\"}" 2>&1 | tr -d "\n\t " | cut -c1-300); logread: $(logread 2> /dev/null | grep -i dnsmasq | tail -n 4 | tr "\n" "|")" ;; esac
 }
 # q NAME [SERVER]: nslookup, the answer lines
 q() { nslookup "$1" "$2" 2>&1 | grep -v '^$'; }

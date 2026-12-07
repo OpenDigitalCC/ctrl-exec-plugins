@@ -40,6 +40,7 @@ go() {
     GOOUT="$OUT"
     r openwrt-network-confirm confirm "$t"
     has "  confirmed" "$OUT" "CONFIRMED"
+    case "$OUT" in *CONFIRMED*) ;; *) info "the confirm said: $(echo "$OUT" | tr "\n" "|"); procd: $(ubus call service list "{\"name\":\"dnsmasq\"}" 2>&1 | tr -d "\n\t " | cut -c1-300); logread: $(logread 2> /dev/null | grep -i dnsmasq | tail -n 4 | tr "\n" "|")" ;; esac
 }
 # q NAME: nslookup against the router's lan address, the answer lines
 q() { nslookup "$1" 10.77.1.1 2>&1 | grep -v '^$'; }
@@ -207,6 +208,7 @@ uci commit dhcp
 restart_dnsmasq
 same leased "the wildcard cname taken out again: dhcp byte for byte as before (sha256)"
 
-mv /sbin/ujail.off /sbin/ujail 2> /dev/null
 go dns_domain openwrt-dns-domain-change clear
 same base "everything undone: dhcp, firewall and network byte for byte as at the start (sha256)"
+# ujail back only now: the confirm of the clear checks dnsmasq, which a jailed procd cannot start in this container (T-159)
+mv /sbin/ujail.off /sbin/ujail 2> /dev/null

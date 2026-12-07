@@ -8,7 +8,8 @@
 # Shown, with the image's own dnsmasq: the configuration 0.3.26's allow wrote leaves dns_lan unable to start
 # (both instances bind the wan address) so the LAN address answers nothing; 0.3.27's allow refuses, changing
 # nothing (sha256); on one instance allow, confirm and deny work as before; and a confirm that finds dnsmasq
-# unable to answer rolls the change back, config byte for byte as before. Not shown: the real router's
+# unable to answer rolls the change back, config byte for byte as before. T-159: the same for openwrt-dns-domain-change
+# (a set is kept, a clear followed by dnsmasq stopped is rolled back). Not shown: the real router's
 # procd crash loop timing (the container's own procd runs it).
 # POSIX sh: this is the router's own shell.
 SD="$1"
@@ -35,6 +36,7 @@ go() {
     GOOUT="$OUT"
     r openwrt-network-confirm confirm "$t"
     has "  confirmed" "$OUT" "CONFIRMED"
+    case "$OUT" in *CONFIRMED*) ;; *) info "the confirm said: $(echo "$OUT" | tr "\n" "|")" ;; esac
 }
 # q NAME [SERVER]: nslookup, the answer lines
 q() { nslookup "$1" "$2" 2>&1 | grep -v '^$'; }
@@ -207,3 +209,28 @@ answers "  a local name answered" localhost 10.77.1.1 127.0.0.1
 semsame one "  dhcp, firewall and network as before allow (rpcd put the files back: the by-hand dns_wan went with them)"
 check "  notinterface wan is back on the main instance" "wan" "$(uci -q get dhcp.dns_lan.notinterface)"
 lacks "  no serve record left" "$(uci -q show dhcp)" "ce_serve"
+
+# --- T-159: the domain script carries the same check ------------------------------------------------
+# set with dnsmasq healthy is kept and the LAN still answers; a clear followed by dnsmasq stopped before the confirm
+# is rolled back, the domain as it was and dnsmasq answering again.
+semsnap one
+go dns_domain openwrt-dns-domain-change set --domain aidev.lab.hps
+check "domain set: kept, the domain is in the config" "aidev.lab.hps" "$(uci -q get dhcp.dns_lan.domain)"
+answers "  the LAN address still answers after the confirm (the health check passed)" localhost 10.77.1.1 127.0.0.1
+semsnap domset
+r openwrt-dns-domain-change clear
+check "domain clear: applied" 0 "$RC"
+chmod -x /usr/sbin/dnsmasq
+/etc/init.d/dnsmasq stop > /dev/null 2>&1
+info "dnsmasq stopped: processes $(dnsmasqs), procd: $(ubus call service list "{\"name\":\"dnsmasq\"}" 2>&1 | tr -d "\n\t " | cut -c1-300)"
+sleep 3
+r openwrt-network-confirm confirm dns_domain
+info "the confirm said: $(echo "$OUT" | tr "\n" "|") (exit $RC); dnsmasq processes: $(dnsmasqs)"
+check "confirm with dnsmasq stopped: exit 1" 1 "$RC"
+has "  rolled back, and why" "$OUT" "ROLLED BACK dns-domain-clear dns_domain: not kept, the health check failed"
+lacks "  not CONFIRMED" "$OUT" "CONFIRMED"
+chmod +x /usr/sbin/dnsmasq
+/etc/init.d/dnsmasq restart > /dev/null 2>&1
+waitfor 20 sh -c 'netstat -lnu | grep -q "10.77.1.1:53"' && pass "  dnsmasq answers on the LAN address again" || fail "  dnsmasq answers on the LAN address again"
+answers "  a local name answered" localhost 10.77.1.1 127.0.0.1
+semsame domset "  dhcp, firewall and network as before the clear (the domain is still set)"

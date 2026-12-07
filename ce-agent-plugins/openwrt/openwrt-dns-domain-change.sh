@@ -191,4 +191,7 @@ fi
 
 mainr="$(cat "$T/main" 2> /dev/null)"
 if [ "$sub" = set ]; then chk="dhcp.$mainr.domain==$domain"; else chk="$(cat "$T/chk" 2> /dev/null)"; fi
+# shellcheck disable=SC2034  # read by chg_finish (openwrt-network.lib)
+# every action changes what dnsmasq answers: the confirm keeps it only while dnsmasq runs and answers (T-159)
+CHG_HEALTH=dns
 chg_finish "$preview" "dns-domain-$sub" dns_domain "$window" "$chk"

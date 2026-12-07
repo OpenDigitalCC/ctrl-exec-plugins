@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-06T20:42:21Z
+Generated: 2026-12-07T12:21:34Z
 
 ## Static checks
 
@@ -4926,5 +4926,67 @@ Generated: 2026-12-06T20:42:21Z
   PASS  an apply failure: exit 1
   PASS    nothing changed
 
-Results: 4511 passed, 0 failed, 0 skipped
+## T-159 health check on the dns change scripts (sh)
+
+  PASS  dns_domain health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_forward health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (mute): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_address health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_alias health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (mute): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+
+## T-159 health check on the dns change scripts (busybox ash)
+
+  PASS  dns_domain health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_forward health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (mute): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_address health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_alias health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (mute): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+
+Results: 4567 passed, 0 failed, 0 skipped
 VERDICT: PASS

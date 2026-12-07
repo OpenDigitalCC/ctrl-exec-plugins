@@ -1297,14 +1297,23 @@ dnsmasq is not running steadily after the change (procd: ...)`. `deny` has
 no check. Where procd cannot be asked over ubus (a bare container, no procd) the
 check is skipped and a line after `CONFIRMED` says so. The check is `health_run` in `openwrt-network.lib`; another change
 script adopts it by setting `CHG_HEALTH=dns` before `chg_finish`
-(`openwrt-dns-forward-change`, `-domain-change`, `-address-change`, `-host-change` and
-`-alias-change` change what the main instance answers and would gain from it).
+(`openwrt-dns-forward-change`, `-domain-change`, `-address-change` and `-alias-change`
+adopt it from 0.3.28, see below; `-host-change` applies at once, with no confirm window, so has no check).
 `test/container-0327-dns.sh` shows it on the image's dnsmasq: the 0.3.26
 configuration leaves the LAN address answering nothing (the log line above,
 `dns_lan` not running in procd), 0.3.27 refuses it with the files byte for
 byte as before, allow, confirm and deny on one instance work as before, and a
 confirm after a second instance has appeared rolls back to the files as they
 were.
+
+From 0.3.28 the same health check is kept by `openwrt-dns-forward-change`,
+`openwrt-dns-domain-change`, `openwrt-dns-address-change` and
+`openwrt-dns-alias-change`, for every action (add, remove, set, clear): each
+restarts or reloads dnsmasq, and `openwrt-network-confirm confirm` keeps the
+change only when dnsmasq runs steadily and answers a local name, else rolls it
+back with the reason, exactly as for `allow` above. `openwrt-dns-host-change`
+does not go through the confirm window (it applies at once), so it has no
+check.
 
 Output: after the uci commands, one line for the main instance and one for
 the rule:
