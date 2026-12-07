@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-07T12:04:22Z
+Generated: 2026-12-07T13:23:53Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -315,15 +315,20 @@ Generated: 2026-12-07T12:04:22Z
   PASS  dns-host add --preview exits 10
   PASS  dns-host add --preview changed nothing
   PASS  dns-host add (IPv6) exits 0
+  PASS    applied with rollback, confirm dns_host
+  PASS    confirmed
   PASS  committed: name and address
   PASS  an IPv4 record beside it exits 0
+  PASS    confirmed
   PASS    in the next free section
   PASS  the same again: NO CHANGE
   PASS  another IPv4 address for it refused
   PASS  dns-host list --json parses: three records
   PASS  remove the hand-made record exits 0
+  PASS    confirmed
   PASS    it is gone
   PASS  remove both of ours exits 0
+  PASS    confirmed
   PASS    both gone
   PASS  remove again: not found (exit 4)
   PASS  nothing left staged in /tmp/.uci
@@ -664,7 +669,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS  openwrt-dns-address-change add: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  host record added
+  PASS  openwrt-dns-host-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  a lease name
   PASS  an address entry
   PASS    and its wildcard
@@ -690,6 +697,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  forwarder removed: no answer again
+  PASS  openwrt-dns-host-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  openwrt-dns-address-change remove: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -710,7 +720,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS  openwrt-dns-address-change add: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  host record added
+  PASS  openwrt-dns-host-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  one dnsmasq process, one generated config
   PASS    its --local-service (stock localservice 1) is in the generated config
   PASS  openwrt-dns-serve-change allow: exits 0
@@ -816,6 +828,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS    one dnsmasq process again
   PASS    byte for byte as before 0.3.23's allow (sha256)
   PASS    the main instance answers the wan address again
+  PASS  openwrt-dns-host-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  openwrt-dns-address-change remove: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -833,8 +848,8 @@ Generated: 2026-12-07T12:04:22Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.127 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796688604 2a:18:0b:d7:e2:cb 10.77.1.127 leasebox 01:2a:18:0b:d7:e2:cb|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.113 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796693384 d6:d1:ba:ed:3f:0a 10.77.1.113 leasebox 01:d6:d1:ba:ed:3f:0a|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -843,7 +858,7 @@ Generated: 2026-12-07T12:04:22Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.127|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.113|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -852,8 +867,8 @@ Generated: 2026-12-07T12:04:22Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796688616 2a:18:0b:d7:e2:cb 10.77.1.180 leasebox 01:2a:18:0b:d7:e2:cb|
-  PASS  the lease address changed (10.77.1.127 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796693395 d6:d1:ba:ed:3f:0a 10.77.1.180 leasebox 01:d6:d1:ba:ed:3f:0a|
+  PASS  the lease address changed (10.77.1.113 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -898,8 +913,8 @@ Generated: 2026-12-07T12:04:22Z
   INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
-  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2396,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Mon Dec  7 12:11:16 2026 daemon.crit dnsmasq[2721]: FAILED to start up|Mon Dec  7 12:11:21 2026 daemon.crit dnsmasq[2722]: failed to create listening socket for 10.77.2.1: Address in use|Mon Dec  7 12:11:21 2026 daemon.crit dnsmasq[2722]: FAILED to start up|
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2470,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Mon Dec  7 13:30:51 2026 daemon.crit dnsmasq[2795]: FAILED to start up|Mon Dec  7 13:30:56 2026 daemon.crit dnsmasq[2796]: failed to create listening socket for 10.77.2.1: Address in use|Mon Dec  7 13:30:56 2026 daemon.crit dnsmasq[2796]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -943,6 +958,19 @@ Generated: 2026-12-07T12:04:22Z
   PASS    dnsmasq answers on the LAN address again
   PASS    a local name answered (the first query)
   PASS    dhcp, firewall and network as before the clear (the domain is still set)
+  PASS  openwrt-dns-host-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  host add: kept, the record is in the config
+  PASS    the LAN address answers the new name after the confirm (the health check passed) (the first query)
+  PASS  host remove: applied
+  INFO  the confirm said: ROLLED BACK dns-host-remove dns_host: not kept, the health check failed: dnsmasq is not running steadily after the change (procd: false |); see logread for dnsmasq and procd. The configs are as they were before it|firewall: reloaded, 0 stale chains deleted| (exit 1); dnsmasq processes: 0
+  PASS  confirm with dnsmasq unable to start: exit 1
+  PASS    rolled back, and why
+  PASS    not CONFIRMED
+  PASS    dnsmasq answers on the LAN address again
+  PASS    the removed record is back: the name answers (the first query)
+  PASS    dhcp, firewall and network byte for byte as before the remove (sha256)
 
 ## 25.12.6-x86-64 (openwrt/rootfs:x86-64-25.12.6, .apk)
 
@@ -1260,15 +1288,20 @@ Generated: 2026-12-07T12:04:22Z
   PASS  dns-host add --preview exits 10
   PASS  dns-host add --preview changed nothing
   PASS  dns-host add (IPv6) exits 0
+  PASS    applied with rollback, confirm dns_host
+  PASS    confirmed
   PASS  committed: name and address
   PASS  an IPv4 record beside it exits 0
+  PASS    confirmed
   PASS    in the next free section
   PASS  the same again: NO CHANGE
   PASS  another IPv4 address for it refused
   PASS  dns-host list --json parses: three records
   PASS  remove the hand-made record exits 0
+  PASS    confirmed
   PASS    it is gone
   PASS  remove both of ours exits 0
+  PASS    confirmed
   PASS    both gone
   PASS  remove again: not found (exit 4)
   PASS  nothing left staged in /tmp/.uci
@@ -1620,7 +1653,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS  openwrt-dns-address-change add: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  host record added
+  PASS  openwrt-dns-host-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  a lease name
   PASS  an address entry
   PASS    and its wildcard
@@ -1646,6 +1681,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  forwarder removed: no answer again
+  PASS  openwrt-dns-host-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  openwrt-dns-address-change remove: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -1666,7 +1704,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS  openwrt-dns-address-change add: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  host record added
+  PASS  openwrt-dns-host-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  one dnsmasq process, one generated config
   PASS    its --local-service (stock localservice 1) is in the generated config
   PASS  openwrt-dns-serve-change allow: exits 0
@@ -1713,7 +1753,7 @@ Generated: 2026-12-07T12:04:22Z
   PASS    and the main instance has left the wan address again
   PASS  rollback path: allow, not confirmed
   PASS    the rule is loaded when the script returns
-  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
+  PASS    inside the window the first query answers in 10 ms (limit 1000 ms)
   PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
   PASS    and the firewall rule is gone
   PASS    rpcd rolled it back
@@ -1772,6 +1812,9 @@ Generated: 2026-12-07T12:04:22Z
   PASS    one dnsmasq process again
   PASS    byte for byte as before 0.3.23's allow (sha256)
   PASS    the main instance answers the wan address again
+  PASS  openwrt-dns-host-change remove: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
   PASS  openwrt-dns-address-change remove: exits 0
   PASS    applied with rollback
   PASS    confirmed
@@ -1789,8 +1832,8 @@ Generated: 2026-12-07T12:04:22Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.149 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1796689153 2a:f9:18:23:77:3a 10.77.1.149 leasebox 01:2a:f9:18:23:77:3a|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.196 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1796693956 56:45:4a:04:e8:13 10.77.1.196 leasebox 01:56:45:4a:04:e8:13|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -1799,7 +1842,7 @@ Generated: 2026-12-07T12:04:22Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.149|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.196|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -1808,8 +1851,8 @@ Generated: 2026-12-07T12:04:22Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1796689164 2a:f9:18:23:77:3a 10.77.1.180 leasebox 01:2a:f9:18:23:77:3a|
-  PASS  the lease address changed (10.77.1.149 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1796693967 56:45:4a:04:e8:13 10.77.1.180 leasebox 01:56:45:4a:04:e8:13|
+  PASS  the lease address changed (10.77.1.196 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -1854,8 +1897,8 @@ Generated: 2026-12-07T12:04:22Z
   INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
-  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2582,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Mon Dec  7 12:20:31 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Mon Dec  7 12:20:31 2026 daemon.crit dnsmasq[2908]: failed to create listening socket for 10.77.2.1: Address in use|Mon Dec  7 12:20:31 2026 daemon.crit dnsmasq[2908]: FAILED to start up|
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2464,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Mon Dec  7 13:40:28 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Mon Dec  7 13:40:28 2026 daemon.crit dnsmasq[2806]: failed to create listening socket for 10.77.2.1: Address in use|Mon Dec  7 13:40:28 2026 daemon.crit dnsmasq[2806]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -1899,6 +1942,19 @@ Generated: 2026-12-07T12:04:22Z
   PASS    dnsmasq answers on the LAN address again
   PASS    a local name answered (the first query)
   PASS    dhcp, firewall and network as before the clear (the domain is still set)
+  PASS  openwrt-dns-host-change add: exits 0
+  PASS    applied with rollback
+  PASS    confirmed
+  PASS  host add: kept, the record is in the config
+  PASS    the LAN address answers the new name after the confirm (the health check passed) (the first query)
+  PASS  host remove: applied
+  INFO  the confirm said: ROLLED BACK dns-host-remove dns_host: not kept, the health check failed: dnsmasq is not running steadily after the change (procd: false |); see logread for dnsmasq and procd. The configs are as they were before it|firewall: reloaded, 0 stale chains deleted| (exit 1); dnsmasq processes: 0
+  PASS  confirm with dnsmasq unable to start: exit 1
+  PASS    rolled back, and why
+  PASS    not CONFIRMED
+  PASS    dnsmasq answers on the LAN address again
+  PASS    the removed record is back: the name answers (the first query)
+  PASS    dhcp, firewall and network byte for byte as before the remove (sha256)
 
-Results: 1807 passed, 0 failed, 0 skipped
+Results: 1861 passed, 0 failed, 0 skipped
 VERDICT: PASS

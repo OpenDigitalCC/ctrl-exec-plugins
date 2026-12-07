@@ -1147,6 +1147,7 @@ EOF
         '1764590000 AA:BB:CC:00:00:03 192.0.2.233 sw-01 *' \
         '1764590000 aa:bb:cc:00:00:04 192.0.2.234 * *' > "$R/tmp/dhcp.leases"
 }
+pending_state() { cat "$R/var/run/openwrt-network.pending" 2> /dev/null; }
 # order: the ubus calls of a change, staging calls folded into "stage"
 order() { grep '^ubus call' "$STUB_LOG" | awk '{ m = $4; if (m == "add" || m == "set" || m == "delete") m = "stage"; print m }' | uniq | paste -sd ' '; }
 # chg_refused WHAT WHY SCRIPT ARGS...: exit 3 with WHY on stderr
@@ -1343,13 +1344,35 @@ chg_refused "another IPv6 address for the name" "nas has IPv6 address 2001:db8::
 : > "$STUB_LOG"
 run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
 expect_eq "add: exit 0" 0 "$RC"
-expect_eq "  heading, changes, the record, the reload" "APPLIED - dns-host add printer.lan|uci set dhcp.cedns_printer_lan=domain|uci set dhcp.cedns_printer_lan.name='printer.lan'|uci set dhcp.cedns_printer_lan.ip='192.0.2.30'|uci set dhcp.cedns_printer_lan.ce_managed='openwrt-dns-host'|host printer.lan address=192.0.2.30 section=cedns_printer_lan ours=yes|dnsmasq: reloaded" "$(paste -sd '|' <<< "$OUT")"
-expect_has "  without rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":false'
+expect_eq "  heading, changes, the record" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_host|uci set dhcp.cedns_printer_lan=domain|uci set dhcp.cedns_printer_lan.name='printer.lan'|uci set dhcp.cedns_printer_lan.ip='192.0.2.30'|uci set dhcp.cedns_printer_lan.ce_managed='openwrt-dns-host'|host printer.lan address=192.0.2.30 section=cedns_printer_lan ours=yes" "$(paste -sd '|' <<< "$OUT")"
+expect_has "  with rollback and the default window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":60'
 expect_eq "  call order" "confirm create grant stage apply destroy" "$(order)"
+expect_has "  the state: op, token, check, health" "$(pending_state)" "op=dns-host-add"
+expect_has "  the state names the confirm" "$(pending_state)" "name=dns_host"
+expect_has "  the state checks the section and its address" "$(pending_state)" "check=dhcp.cedns_printer_lan=present dhcp.cedns_printer_lan.ip==192.0.2.30"
+expect_has "  the state carries health=dns" "$(pending_state)" "health=dns"
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30 --window 45
+expect_has "  --window: the heading" "$OUT" "APPLIED - rollback in 45 s unless confirmed: openwrt-network-confirm confirm dns_host"
+expect_has "  --window: to rpcd" "$(grep 'call uci apply' "$STUB_LOG" | tail -n 1)" '"rollback":true,"timeout":45'
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30 --window 5
+expect_eq "  --window 5 refused (exit 2)" 2 "$RC"
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
+rm -f "$D/rpcd.pending"
+run "$SH" openwrt-network-confirm confirm dns_host
+expect_eq "  no confirm in the window: a late confirm says ROLLED BACK" "1|ROLLED BACK dns-host-add dns_host: too late, rpcd restored the configs when the window closed" "$RC|$(head -n 1 <<< "$OUT")"
 run "$SH" openwrt-dns-host-change remove --name nas --preview
 expect_eq "remove both records of a name (one by hand: its real name)" "PREVIEW - nothing changed|uci delete dhcp.cfg040004|uci delete dhcp.cedns_nas6" "$(paste -sd '|' <<< "$OUT")"
 run "$SH" openwrt-dns-host-change remove --name nas --address 2001:db8::20
-expect_eq "remove one record by address" "APPLIED - dns-host remove nas|uci delete dhcp.cedns_nas6|removed: host nas address=2001:db8::20 section=cedns_nas6 ours=yes|dnsmasq: reloaded" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "remove one record by address" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_host|uci delete dhcp.cedns_nas6|removed: host nas address=2001:db8::20 section=cedns_nas6 ours=yes" "$(paste -sd '|' <<< "$OUT")"
+expect_has "  the state checks the section gone" "$(pending_state)" "check=dhcp.cedns_nas6=absent"
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+run "$SH" openwrt-dns-host-change remove --name nas
+expect_has "remove both: the state checks both gone" "$(pending_state)" "check=dhcp.cfg040004=absent dhcp.cedns_nas6=absent"
+expect_has "  health=dns" "$(pending_state)" "health=dns"
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
 run "$SH" openwrt-dns-host-change remove --name nas --address 192.0.2.99
 expect_eq "remove of no such record: exit 4" 4 "$RC"
 expect_has "  said" "$ERR" "not found: no host record nas with address 192.0.2.99"
@@ -1498,7 +1521,7 @@ run "$SH" openwrt-port-forward-change add --name web2 --zone wan --proto tcp --p
 expect_eq "a second change while it is pending: refused" 3 "$RC"
 expect_has "  naming it" "$ERR" "port-forward-add web is still waiting for its confirm"
 run "$SH" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
-expect_eq "  so is a change without rollback" 3 "$RC"
+expect_eq "  so is a dns host change" 3 "$RC"
 run "$SH" openwrt-network-confirm confirm web
 expect_eq "confirm web" "CONFIRMED port-forward-add web: kept|firewall: reloaded, 0 stale chains deleted" "$(paste -sd '|' <<< "$OUT")"
 # shellcheck disable=SC2086
@@ -2795,7 +2818,6 @@ canon() { awk -v dir="$D" -v ops=/dev/null -v only="$1" -f "$T/uci-sim.awk"; cat
 # snap_cfg NAME: the three configs in canonical form, kept as $T/snap.NAME
 snap_cfg() { for c in dhcp firewall network; do canon "$c" > /dev/null; cat "$D/uci.export.$c"; done > "$T/snap.$1"; }
 same_cfg() { snap_cfg now; if cmp -s "$T/snap.$1" "$T/snap.now"; then pass "$2"; else fail "$2" "$(diff "$T/snap.$1" "$T/snap.now" | head -n 6 | tr '\n' '|')"; fi; }
-pending_state() { cat "$R/var/run/openwrt-network.pending" 2> /dev/null; }
 
 # dns_router [LINE...]: net_router, with a dhcp config whose first (anonymous)
 # dnsmasq section holds the LINEs (each "option x 'y'" or "list x 'y'"), a lan pool, a
@@ -3855,8 +3877,8 @@ done
 
 
 # T-159: the dns forward, domain, address and alias scripts keep the dnsmasq health check for the confirm
-# (openwrt-dns-host-change applies at once, with no confirm window: no check to carry)
-router159() { case "$1" in dom|fwd) dns_router ;; *) dns_router "$DOM" "$LOC" "$CED" ;; esac; }
+# T-160: openwrt-dns-host-change goes through the confirm window too (token dns_host)
+router159() { case "$1" in dom|fwd|host) dns_router ;; *) dns_router "$DOM" "$LOC" "$CED" ;; esac; }
 # health159 KIND TOKEN FAILMODE INVERSE-ARGS -- SCRIPT ARGS...: healthy: confirmed, state has health=dns, the inverse
 # action too; FAILMODE stop (dnsmasq not running) or mute (running, no answer): rolled back by rpcd
 health159() {
@@ -3882,10 +3904,12 @@ health159() {
     rm -f "$D/rpcd.pending" "$D/rolledback"
 }
 for SH in "${SHELLS[@]}"; do
-heading "T-159 health check on the dns change scripts ($SH)"
+heading "T-159, T-160 health check on the dns change scripts ($SH)"
 health159 dom dns_domain stop "openwrt-dns-domain-change@clear" -- openwrt-dns-domain-change set --domain aidev.lab.hps
 health159 fwd dns_forward mute "openwrt-dns-forward-change@remove --domain aidev-lan.lab.hps" -- openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13
 health159 addr dns_address stop "openwrt-dns-address-change@remove --name lab.aidev.lab.hps" -- openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+health159 host dns_host stop "openwrt-dns-host-change@remove --name printer.lan" -- openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
+health159 host dns_host mute "openwrt-dns-host-change@add --name nas.aidev.lab.hps --address 192.0.2.20" -- openwrt-dns-host-change remove --name nas.aidev.lab.hps
 health159 alias dns_alias mute "openwrt-dns-alias-change@remove --name registry.aidev.internal" -- openwrt-dns-alias-change add --name registry.aidev.internal --target node1.aidev.lab.hps
 done
 

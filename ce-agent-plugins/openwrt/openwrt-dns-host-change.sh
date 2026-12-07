@@ -2,8 +2,8 @@
 # openwrt-dns-host-change - add or remove a local DNS host record (a uci dhcp
 # domain section: dnsmasq answers NAME with ADDRESS).
 #
-#   openwrt-dns-host-change.sh add --name NAME --address ADDRESS [--preview]
-#   openwrt-dns-host-change.sh remove --name NAME [--address ADDRESS] [--preview]
+#   openwrt-dns-host-change.sh add --name NAME --address ADDRESS [--window SECONDS] [--preview]
+#   openwrt-dns-host-change.sh remove --name NAME [--address ADDRESS] [--window SECONDS] [--preview]
 #
 # add     adds dhcp.cedns_<NAME> (each "." and "-" as "_"; _2, _3 .. when
 #         that exists): option name NAME, ip ADDRESS (IPv4 or IPv6),
@@ -21,21 +21,23 @@
 # would answer both); an apply with rollback pending.
 # Not found (exit 4): no such record (remove).
 #
-# Apply: staged in an rpcd session of our own and applied without rollback
-# (a host record cannot cut the router off from its dispatcher, which
-# reaches it by address), then dnsmasq is reloaded.
-# --preview prints the uci changes under "PREVIEW - nothing changed" and exits
-# 10; the checks run first.
+# Apply: staged in an rpcd session and applied with rollback as the other
+# dns changes are: rpcd restores the dhcp config after WINDOW seconds
+# (default 60, 10-600) unless `openwrt-network-confirm.sh confirm dns_host`
+# runs first, and the confirm keeps the change only while dnsmasq runs and
+# answers a local name (CHG_HEALTH=dns). dnsmasq is reloaded right after
+# the apply. --preview prints the uci changes under "PREVIEW - nothing
+# changed" and exits 10; the checks run first.
 #
 # Output (stdout): a heading line, the changes as uci commands, the
-# resulting (or removed) records, and "dnsmasq: reloaded" (or why not):
-#   APPLIED - dns-host add nas.lan
+# resulting (or removed) records, and a line only when the reload failed:
+#   APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_host
 #   PREVIEW - nothing changed
 #   NO CHANGE - nas.lan has address 192.0.2.20 already
 # Refusals and failures go to stderr.
 #
 # Needs root (uci writes over ubus, dnsmasq reload).
-# Exit: 0 applied (or no change); 1 failed, nothing changed; 2 usage;
+# Exit: 0 applied pending confirm (or no change); 1 failed, nothing changed; 2 usage;
 #       3 refused, nothing changed; 4 not found; 10 preview, nothing changed.
 #
 # POSIX sh for busybox ash: no bashisms. OWRT_ROOT is a test-only prefix for
@@ -50,8 +52,8 @@ HERE="${0%/*}"
 . "$HERE/openwrt-read.lib"
 
 usage() {
-    echo "usage: openwrt-dns-host-change.sh add --name NAME --address ADDRESS [--preview]" >&2
-    echo "       openwrt-dns-host-change.sh remove --name NAME [--address ADDRESS] [--preview]" >&2
+    echo "usage: openwrt-dns-host-change.sh add --name NAME --address ADDRESS [--window SECONDS] [--preview]" >&2
+    echo "       openwrt-dns-host-change.sh remove --name NAME [--address ADDRESS] [--window SECONDS] [--preview]" >&2
     exit 2
 }
 bad() { echo "openwrt-dns-host-change: $1" >&2; usage; }
@@ -71,15 +73,16 @@ case "$sub" in
     add|remove) shift ;;
     *) usage ;;
 esac
-name='' addr='' preview=0
+name='' addr='' window=60 preview=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --preview) preview=1; shift; continue ;;
-        --name|--address) [ $# -ge 2 ] || bad "$1 needs a value" ;;
+        --name|--address|--window) [ $# -ge 2 ] || bad "$1 needs a value" ;;
         *) bad "unknown argument" ;;
     esac
     case "$1" in
         --name) dname_ok "$2" || bad "--name: a DNS name in lower case (nas.lan), labels of a-z 0-9 -"; name="$2" ;;
+        --window) window_ok "$2" || bad "--window: seconds, 10-600"; window="$2" ;;
         --address) ip4_ok "$2" || ip6_ok "$2" || bad "--address: an IPv4 or IPv6 address"; addr="$(echo "$2" | tr 'A-F' 'a-f')" ;;
     esac
     shift 2
@@ -135,35 +138,18 @@ if [ "$rc" = 4 ]; then
     echo "not found: no host record ${name}${addr:+ with address $addr}; nothing changed" >&2
     exit 4
 fi
-if [ "$rc" != 0 ]; then
-    # a plan made by a failing awk may be part of one: never apply it
-    echo "failed: the checks could not run (awk exited $rc); nothing changed" >&2
-    exit 1
-fi
-if [ -s "$T/noop" ]; then
-    cat "$T/noop"
-    exit 0
-fi
-if [ -s "$T/why" ]; then
-    echo "refused, nothing changed:" >&2
-    sed 's/^/  /' "$T/why" >&2
-    exit 3
-fi
+[ "$rc" = 0 ] || chg_awk_failed "$rc"
 
-if [ "$preview" = 1 ]; then
-    echo "PREVIEW - nothing changed"
-    plan_print "$T/plan"
-    exit 10
+# the check the confirm reads: an added section is there with its address, removed ones are gone
+if [ "$sub" = add ]; then
+    secn="$(sed -n 's/^add[[:space:]]dhcp[[:space:]]domain[[:space:]]//p' "$T/plan" | head -n 1)"
+    chk="dhcp.$secn=present dhcp.$secn.ip==$addr"
+else
+    chk="$(sed -n 's/^del[[:space:]]dhcp[[:space:]]\(.*\)$/dhcp.\1=absent/p' "$T/plan" | paste -sd ' ' -)"
 fi
-
-if ! apply_now "$T/plan" dns-host "$sub $name"; then
-    echo "failed, nothing changed: $FAIL_WHY" >&2
-    log "dns-host $sub $name failed, nothing changed: $FAIL_WHY"
-    exit 1
-fi
-echo "APPLIED - dns-host $sub $name"
-plan_print "$T/plan"
-cat "$T/entry"
-service_reload dnsmasq
-echo "$RELOAD_NOTE"
-exit 0
+cp "$T/entry" "$T/info"
+CHG_RELOAD=dnsmasq
+# shellcheck disable=SC2034  # read by chg_finish (openwrt-network.lib)
+# every action changes what dnsmasq answers: the confirm keeps it only while dnsmasq runs and answers (T-160)
+CHG_HEALTH=dns
+chg_finish "$preview" "dns-host-$sub" dns_host "$window" "$chk"

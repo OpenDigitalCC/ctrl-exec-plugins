@@ -9,7 +9,8 @@
 # (both instances bind the wan address) so the LAN address answers nothing; 0.3.27's allow refuses, changing
 # nothing (sha256); on one instance allow, confirm and deny work as before; and a confirm that finds dnsmasq
 # unable to answer rolls the change back, config byte for byte as before. T-159: the same for openwrt-dns-domain-change
-# (a set is kept, a clear followed by dnsmasq stopped is rolled back). Not shown: the real router's
+# (a set is kept, a clear followed by dnsmasq stopped is rolled back). T-160: the same for openwrt-dns-host-change (an add
+# is kept and the new name answers, a remove followed by dnsmasq unable to start is rolled back, dhcp byte for byte). Not shown: the real router's
 # procd crash loop timing (the container's own procd runs it).
 # POSIX sh: this is the router's own shell.
 SD="$1"
@@ -234,3 +235,26 @@ chmod +x /usr/sbin/dnsmasq
 waitfor 20 sh -c 'netstat -lnu | grep -q "10.77.1.1:53"' && pass "  dnsmasq answers on the LAN address again" || fail "  dnsmasq answers on the LAN address again"
 answers "  a local name answered" localhost 10.77.1.1 127.0.0.1
 semsame domset "  dhcp, firewall and network as before the clear (the domain is still set)"
+
+# --- T-160: the host script carries the same check -----------------------------------------------------
+# add is kept (confirm dns_host) and the LAN address answers the new name; a remove followed by dnsmasq unable to start
+# is rolled back at the confirm: the record is back and the dhcp config equals the config before the remove.
+go dns_host openwrt-dns-host-change add --name box.aidev.lab.hps --address 10.77.1.60
+check "host add: kept, the record is in the config" "10.77.1.60" "$(uci -q get dhcp.cedns_box_aidev_lab_hps.ip)"
+answers "  the LAN address answers the new name after the confirm (the health check passed)" box.aidev.lab.hps 10.77.1.1 10.77.1.60
+snap hostadd
+r openwrt-dns-host-change remove --name box.aidev.lab.hps
+check "host remove: applied" 0 "$RC"
+chmod -x /usr/sbin/dnsmasq
+/etc/init.d/dnsmasq stop > /dev/null 2>&1
+sleep 3
+r openwrt-network-confirm confirm dns_host
+info "the confirm said: $(echo "$OUT" | tr "\n" "|") (exit $RC); dnsmasq processes: $(dnsmasqs)"
+check "confirm with dnsmasq unable to start: exit 1" 1 "$RC"
+has "  rolled back, and why" "$OUT" "ROLLED BACK dns-host-remove dns_host: not kept, the health check failed"
+lacks "  not CONFIRMED" "$OUT" "CONFIRMED"
+chmod +x /usr/sbin/dnsmasq
+/etc/init.d/dnsmasq restart > /dev/null 2>&1
+waitfor 20 sh -c 'netstat -lnu | grep -q "10.77.1.1:53"' && pass "  dnsmasq answers on the LAN address again" || fail "  dnsmasq answers on the LAN address again"
+answers "  the removed record is back: the name answers" box.aidev.lab.hps 10.77.1.1 10.77.1.60
+same hostadd "  dhcp, firewall and network byte for byte as before the remove (sha256)"

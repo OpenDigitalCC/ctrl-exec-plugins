@@ -101,8 +101,7 @@ has "  the main instance recurses there: its upstream answers" "$r" "93.184.216.
 # --- the plugin makes the configuration -----------------------------------------------------
 go dns_domain openwrt-dns-domain-change set --domain lab.hps
 go dns_address openwrt-dns-address-change add --name web.lab.hps --address 192.0.2.50
-r openwrt-dns-host-change add --name nas.lab.hps --address 10.20.30.40
-check "host record added" 0 "$RC"
+go dns_host openwrt-dns-host-change add --name nas.lab.hps --address 10.20.30.40
 snap hostrec
 # the names, asked on the LAN address of the one instance (the serve script's own checks are in
 # container-0324-dns.sh)
@@ -139,7 +138,7 @@ r="$(q priv.fwd.test 10.77.1.1)"
 lacks "forwarder removed: no answer again" "$r" "10.1.2.3"
 kill "$(cat /tmp/upstream1.pid)" "$(cat /tmp/upstream2.pid)" 2> /dev/null
 
-r openwrt-dns-host-change remove --name nas.lab.hps
+go dns_host openwrt-dns-host-change remove --name nas.lab.hps
 go dns_address openwrt-dns-address-change remove --name web.lab.hps
 go dns_domain openwrt-dns-domain-change clear
 same base "the domain, the address entry, the host record and the forwarders, all undone: dhcp, firewall and network byte for byte as they were"

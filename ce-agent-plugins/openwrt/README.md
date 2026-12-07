@@ -825,19 +825,23 @@ a remove touches only those sections.
   `{"records":[{"section","name","address","family","ours"}]}`. Exit 0, 2
   usage.
 
-`openwrt-dns-host-change.sh add --name NAME --address ADDRESS [--preview]`
+`openwrt-dns-host-change.sh add --name NAME --address ADDRESS [--window SECONDS] [--preview]`
 : Adds `dhcp.cedns_<NAME>` (`.` and `-` as `_`; `_2`, `_3` ... when taken):
   `name`, `ip`, `ce_managed 'openwrt-dns-host'`. NAME is a DNS name in lower
   case (labels of `a-z 0-9 -`, joined by `.`); ADDRESS is IPv4 or IPv6, so
   a name can have one of each. Refused when the name has an address of the
   same family already (remove it first: dnsmasq would answer both). IPv6
-  addresses are compared as written (lower case), not expanded.
+  addresses are compared as written (lower case), not expanded. From 0.3.29
+  the change is applied with rollback (confirm token `dns_host`): `APPLIED -
+  rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_host`,
+  and the confirm keeps it only while dnsmasq runs and answers.
 
-`openwrt-dns-host-change.sh remove --name NAME [--address ADDRESS] [--preview]`
+`openwrt-dns-host-change.sh remove --name NAME [--address ADDRESS] [--window SECONDS] [--preview]`
 : Removes every record named NAME, or only the one with ADDRESS: any
   `domain` section, also one made by LuCI or by hand (the request asked for
   "remove a host record"); each removed record is printed with `ours=yes`
-  or `ours=no`. None: exit 4.
+  or `ours=no`. None: exit 4. Applied with rollback as `add` is
+  (`openwrt-network-confirm confirm dns_host`).
 
 ### Port forwards
 
@@ -1157,6 +1161,7 @@ instance of `openwrt-dns-serve-change` (0.3.24 makes none); the scripts read its
 | `dns_serve` | `openwrt-dns-serve-change` |
 | `dns_forward` | `openwrt-dns-forward-change` |
 | `dns_alias` | `openwrt-dns-alias-change` |
+| `dns_host` | `openwrt-dns-host-change` (from 0.3.29) |
 | the route's `NAME` | `openwrt-route-change` |
 
 `openwrt-dns.sh show` reports all of it: `dnsmasq domain=... local=...`, the
@@ -1298,7 +1303,7 @@ no check. Where procd cannot be asked over ubus (a bare container, no procd) the
 check is skipped and a line after `CONFIRMED` says so. The check is `health_run` in `openwrt-network.lib`; another change
 script adopts it by setting `CHG_HEALTH=dns` before `chg_finish`
 (`openwrt-dns-forward-change`, `-domain-change`, `-address-change` and `-alias-change`
-adopt it from 0.3.28, see below; `-host-change` applies at once, with no confirm window, so has no check).
+adopt it from 0.3.28, see below; `-host-change` adopts it from 0.3.29).
 `test/container-0327-dns.sh` shows it on the image's dnsmasq: the 0.3.26
 configuration leaves the LAN address answering nothing (the log line above,
 `dns_lan` not running in procd), 0.3.27 refuses it with the files byte for
@@ -1311,9 +1316,12 @@ From 0.3.28 the same health check is kept by `openwrt-dns-forward-change`,
 `openwrt-dns-alias-change`, for every action (add, remove, set, clear): each
 restarts or reloads dnsmasq, and `openwrt-network-confirm confirm` keeps the
 change only when dnsmasq runs steadily and answers a local name, else rolls it
-back with the reason, exactly as for `allow` above. `openwrt-dns-host-change`
-does not go through the confirm window (it applies at once), so it has no
-check.
+back with the reason, exactly as for `allow` above.
+
+From 0.3.29 `openwrt-dns-host-change` keeps it too, for `add` and `remove`:
+host changes now roll back unless confirmed within the window (default 60 s,
+`--window` 10-600). A caller adds one line after the change:
+`openwrt-network-confirm confirm dns_host`.
 
 Output: after the uci commands, one line for the main instance and one for
 the rule:

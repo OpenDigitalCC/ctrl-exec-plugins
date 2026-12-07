@@ -131,8 +131,7 @@ info "the image's dhcp config, main instance: $(uci -q show dhcp.@dnsmasq[0] | g
 # --- the names the router answers ------------------------------------------------------------
 go dns_domain openwrt-dns-domain-change set --domain lab.hps
 go dns_address openwrt-dns-address-change add --name web.lab.hps --address 192.0.2.50
-r openwrt-dns-host-change add --name nas.lab.hps --address 10.20.30.40
-check "host record added" 0 "$RC"
+go dns_host openwrt-dns-host-change add --name nas.lab.hps --address 10.20.30.40
 snap names
 oneproc "one dnsmasq process, one generated config"
 has "  its --local-service (stock localservice 1) is in the generated config" "$(conf)" "local-service"
@@ -318,7 +317,7 @@ r="$(q leasehost.lab.hps 10.77.2.1)"
 has "  the main instance answers the wan address again" "$r" "10.77.1.50"
 
 kill "$(cat /tmp/upstream1.pid)" 2> /dev/null
-r openwrt-dns-host-change remove --name nas.lab.hps
+go dns_host openwrt-dns-host-change remove --name nas.lab.hps
 go dns_address openwrt-dns-address-change remove --name web.lab.hps
 go dns_domain openwrt-dns-domain-change clear
 same base "everything undone: dhcp, firewall and network byte for byte as at the start (sha256)"

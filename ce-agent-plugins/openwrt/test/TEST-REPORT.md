@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-07T12:21:34Z
+Generated: 2026-12-07T13:13:18Z
 
 ## Static checks
 
@@ -1545,11 +1545,22 @@ Generated: 2026-12-07T12:21:34Z
   PASS  another IPv6 address for the name: refused (exit 3)
   PASS  another IPv6 address for the name: reason given
   PASS  add: exit 0
-  PASS    heading, changes, the record, the reload
-  PASS    without rollback
+  PASS    heading, changes, the record
+  PASS    with rollback and the default window
   PASS    call order
+  PASS    the state: op, token, check, health
+  PASS    the state names the confirm
+  PASS    the state checks the section and its address
+  PASS    the state carries health=dns
+  PASS    --window: the heading
+  PASS    --window: to rpcd
+  PASS    --window 5 refused (exit 2)
+  PASS    no confirm in the window: a late confirm says ROLLED BACK
   PASS  remove both records of a name (one by hand: its real name)
   PASS  remove one record by address
+  PASS    the state checks the section gone
+  PASS  remove both: the state checks both gone
+  PASS    health=dns
   PASS  remove of no such record: exit 4
   PASS    said
   PASS  an add while an apply with rollback is pending: refused (exit 3)
@@ -1589,11 +1600,22 @@ Generated: 2026-12-07T12:21:34Z
   PASS  another IPv6 address for the name: refused (exit 3)
   PASS  another IPv6 address for the name: reason given
   PASS  add: exit 0
-  PASS    heading, changes, the record, the reload
-  PASS    without rollback
+  PASS    heading, changes, the record
+  PASS    with rollback and the default window
   PASS    call order
+  PASS    the state: op, token, check, health
+  PASS    the state names the confirm
+  PASS    the state checks the section and its address
+  PASS    the state carries health=dns
+  PASS    --window: the heading
+  PASS    --window: to rpcd
+  PASS    --window 5 refused (exit 2)
+  PASS    no confirm in the window: a late confirm says ROLLED BACK
   PASS  remove both records of a name (one by hand: its real name)
   PASS  remove one record by address
+  PASS    the state checks the section gone
+  PASS  remove both: the state checks both gone
+  PASS    health=dns
   PASS  remove of no such record: exit 4
   PASS    said
   PASS  an add while an apply with rollback is pending: refused (exit 3)
@@ -1676,7 +1698,7 @@ Generated: 2026-12-07T12:21:34Z
   PASS  status names it
   PASS  a second change while it is pending: refused
   PASS    naming it
-  PASS    so is a change without rollback
+  PASS    so is a dns host change
   PASS  confirm web
   PASS  rpcd's window passed, no cepf_web in the config: too late
   PASS  rpcd lost it, cepf_web in the config: KEPT (the state's check)
@@ -1767,7 +1789,7 @@ Generated: 2026-12-07T12:21:34Z
   PASS  status names it
   PASS  a second change while it is pending: refused
   PASS    naming it
-  PASS    so is a change without rollback
+  PASS    so is a dns host change
   PASS  confirm web
   PASS  rpcd's window passed, no cepf_web in the config: too late
   PASS  rpcd lost it, cepf_web in the config: KEPT (the state's check)
@@ -4926,7 +4948,7 @@ Generated: 2026-12-07T12:21:34Z
   PASS  an apply failure: exit 1
   PASS    nothing changed
 
-## T-159 health check on the dns change scripts (sh)
+## T-159, T-160 health check on the dns change scripts (sh)
 
   PASS  dns_domain health: applied
   PASS    the state carries health=dns
@@ -4949,6 +4971,20 @@ Generated: 2026-12-07T12:21:34Z
   PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
   PASS    with the health reason
   PASS    rpcd's rollback ran, no confirm
+  PASS  dns_host health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_host health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (mute): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
   PASS  dns_alias health: applied
   PASS    the state carries health=dns
   PASS    healthy: confirmed
@@ -4957,7 +4993,7 @@ Generated: 2026-12-07T12:21:34Z
   PASS    with the health reason
   PASS    rpcd's rollback ran, no confirm
 
-## T-159 health check on the dns change scripts (busybox ash)
+## T-159, T-160 health check on the dns change scripts (busybox ash)
 
   PASS  dns_domain health: applied
   PASS    the state carries health=dns
@@ -4980,6 +5016,20 @@ Generated: 2026-12-07T12:21:34Z
   PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
   PASS    with the health reason
   PASS    rpcd's rollback ran, no confirm
+  PASS  dns_host health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (stop): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
+  PASS  dns_host health: applied
+  PASS    the state carries health=dns
+  PASS    healthy: confirmed
+  PASS    the inverse action carries health=dns too
+  PASS    dnsmasq failing (mute): exit 1, ROLLED BACK
+  PASS    with the health reason
+  PASS    rpcd's rollback ran, no confirm
   PASS  dns_alias health: applied
   PASS    the state carries health=dns
   PASS    healthy: confirmed
@@ -4988,5 +5038,5 @@ Generated: 2026-12-07T12:21:34Z
   PASS    with the health reason
   PASS    rpcd's rollback ran, no confirm
 
-Results: 4567 passed, 0 failed, 0 skipped
+Results: 4617 passed, 0 failed, 0 skipped
 VERDICT: PASS

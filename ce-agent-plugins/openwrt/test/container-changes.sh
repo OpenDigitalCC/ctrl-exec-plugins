@@ -183,9 +183,14 @@ check "dns-host add --preview exits 10" 10 "$RC"
 same base "dns-host add --preview changed nothing"
 r openwrt-dns-host-change add --name nas.lan --address 2001:db8::20
 check "dns-host add (IPv6) exits 0" 0 "$RC"
+has "  applied with rollback, confirm dns_host" "$OUT" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_host"
+r openwrt-network-confirm confirm dns_host
+check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
 check "committed: name and address" "nas.lan 2001:db8::20 openwrt-dns-host" "$(uci -q get dhcp.cedns_nas_lan.name) $(uci -q get dhcp.cedns_nas_lan.ip) $(uci -q get dhcp.cedns_nas_lan.ce_managed)"
 r openwrt-dns-host-change add --name nas.lan --address 192.0.2.20
 check "an IPv4 record beside it exits 0" 0 "$RC"
+r openwrt-network-confirm confirm dns_host
+check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
 check "  in the next free section" 192.0.2.20 "$(uci -q get dhcp.cedns_nas_lan_2.ip)"
 r openwrt-dns-host-change add --name nas.lan --address 192.0.2.20
 check "the same again: NO CHANGE" "0 NO CHANGE - nas.lan has address 192.0.2.20 already (section cedns_nas_lan_2)" "$RC $OUT"
@@ -195,9 +200,13 @@ r openwrt-dns-host-list list --json
 check "dns-host list --json parses: three records" 3 "$(jsonfilter -s "$OUT" -e '@.records[*].section' | wc -l)"
 r openwrt-dns-host-change remove --name printer
 check "remove the hand-made record exits 0" 0 "$RC"
+r openwrt-network-confirm confirm dns_host
+check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
 check "  it is gone" "" "$(uci -q show dhcp | grep "name='printer'")"
 r openwrt-dns-host-change remove --name nas.lan
 check "remove both of ours exits 0" 0 "$RC"
+r openwrt-network-confirm confirm dns_host
+check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
 check "  both gone" "" "$(uci -q show dhcp | grep cedns_)"
 r openwrt-dns-host-change remove --name nas.lan
 check "remove again: not found (exit 4)" 4 "$RC"
