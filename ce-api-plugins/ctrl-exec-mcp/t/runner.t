@@ -265,4 +265,30 @@ sub sync_ctx {
     like $err, qr/unknown tool: nope/, 'async: unknown tool reported as an error';
 }
 
+# --- call_async progress: reported from the first poll, each time it rises ---
+{
+    my $st = sub { my %h = @_; { ok => 1, data => { complete => ($h{c} ? JSON::PP::true : JSON::PP::false),
+        hosts => { map { $_ => { status => $h{$_} } } grep { /^web/ } keys %h } } } };
+    my $api = FakeApi->new(run => $ACCEPT, status => [
+        $st->('web-01' => 'running', 'web-02' => 'running'),
+        $st->('web-01' => 'running', 'web-02' => 'running'),
+        $st->('web-01' => 'done',    'web-02' => 'running'),
+        $st->('web-01' => 'done',    'web-02' => 'error', c => 1),
+    ]);
+    my $r = runner(tools => { 'check-disk' => $TYPED }, api => $api);
+    my @progress;
+    my $ctx = sync_ctx([]);
+    $ctx->{progress} = sub { my %p = @_; push @progress, "$p{done}/$p{total} $p{reqid}" };
+    my $res;
+    $r->call_async('check-disk', {}, $ctx, sub { $res = shift });
+    is_deeply \@progress, ['0/2 r1', '1/2 r1', '2/2 r1'], 'progress at first poll, then on each rise';
+    ok $res, 'call completed';
+
+    my @none;
+    $api = FakeApi->new(run => $ACCEPT);
+    $r = runner(tools => { 'check-disk' => $TYPED }, api => $api);
+    $r->call_async('check-disk', {}, sync_ctx([]), sub { push @none, 1 });
+    is scalar @none, 1, 'no progress hook: completes the same';
+}
+
 done_testing;

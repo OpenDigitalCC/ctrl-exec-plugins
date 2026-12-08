@@ -104,7 +104,7 @@ isnt $sid_a, $sid_b, 'distinct session ids';
     is rpc($port, $sid_c, 33, 'tools/list', undef, 8)->{status}, 404, 'deleted session -> 404';
 
     my $get = http($port, 'GET', { 'Mcp-Session-Id' => $sid_a }, undef, 8);
-    is $get->{status}, 405, 'GET -> 405 as before';
+    is $get->{status}, 406, 'GET without Accept: text/event-stream -> 406';
     my $bad = http($port, 'POST', { 'Mcp-Session-Id' => $sid_a }, 'not json', 8);
     is $bad->{status}, 400, 'malformed body -> 400';
 

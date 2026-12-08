@@ -190,4 +190,111 @@ sub post {
     is $r->{status}, 405, 'async: GET -> 405';
 }
 
+# --- streams: a ctx that can stream gets GET streams and progress ---
+{
+    package StreamFakeServer;
+    our @ISA = ('FakeServer');
+    sub handle_async {
+        my ($self, $msg, $ctx, $done) = @_;
+        if (($msg->{method} // '') eq 'tools/call' && $ctx->{progress}) {
+            $ctx->{progress}->(done => 0, total => 2, reqid => 'r9');
+            $ctx->{progress}->(done => 2, total => 2, reqid => 'r9');
+        }
+        $done->($self->handle($msg));
+    }
+    sub poll_list_changed_async {
+        my ($self, $io, $cb) = @_;
+        $self->{polled}++;
+        $cb->($self->{changed} ? { jsonrpc => '2.0', method => 'notifications/tools/list_changed' } : undef);
+    }
+}
+
+{
+    my @created;
+    my $ids = ['st-1', 'st-2'];
+    my $t = CtrlExecMCP::Transport::Http->new(
+        make_server => sub { my $s = StreamFakeServer->new($_[0]); push @created, $s; $s },
+        idgen       => sub { shift @$ids },
+    );
+    # A fake connection: records what the transport does with it.
+    my $conn = sub {
+        my $c = { events => [], closed => 0, hooks => [] };
+        $c->{ctx} = {
+            respond  => sub { $c->{response} = $_[0] },
+            stream   => sub { $c->{stream} = [@_] },
+            event    => sub { push @{ $c->{events} }, decode_json($_[0]) },
+            end      => sub { $c->{ended}++; $_->() for @{ $c->{hooks} } },
+            on_close => sub { push @{ $c->{hooks} }, $_[0] },
+            io => sub { }, timer => sub { },
+        };
+        return $c;
+    };
+    my $req = sub {
+        my ($method, $headers, $body) = @_;
+        my $c = $conn->();
+        $t->handle_request_async(method => $method, path => '/', headers => $headers,
+                                 body => $body // '', ctx => $c->{ctx});
+        return $c;
+    };
+    my $sse = 'application/json, text/event-stream';
+
+    my $init = $req->('POST', {}, encode_json({ jsonrpc => '2.0', id => 1, method => 'initialize' }));
+    is $init->{response}{headers}{'Mcp-Session-Id'}, 'st-1', 'stream: session minted';
+
+    my $g0 = $req->('GET', { accept => 'text/event-stream' });
+    is $g0->{response}{status}, 404, 'GET without a session -> 404';
+    my $g1 = $req->('GET', { 'mcp-session-id' => 'st-1' });
+    is $g1->{response}{status}, 406, 'GET without Accept: text/event-stream -> 406';
+
+    my $s1 = $req->('GET', { 'mcp-session-id' => 'st-1', accept => 'text/event-stream' });
+    ok !$s1->{response}, 'GET stream: no ordinary response';
+    is $s1->{stream}[0], 200, 'GET stream opened with 200';
+    is $s1->{stream}[1]{'Content-Type'}, 'text/event-stream', 'as text/event-stream';
+    my $s2 = $req->('GET', { 'mcp-session-id' => 'st-1', accept => 'text/event-stream' });
+    ok $s2->{stream}, 'a second stream on the session';
+    my $s3 = $req->('GET', { 'mcp-session-id' => 'st-1', accept => 'text/event-stream' });
+    is $s3->{response}{status}, 429, 'a third -> 429 (two per session)';
+
+    ok $t->notify('st-1', { jsonrpc => '2.0', method => 'notifications/x' }), 'notify delivered';
+    is scalar @{ $s1->{events} } + scalar @{ $s2->{events} }, 1, 'on exactly one stream';
+
+    $_->() for @{ $s1->{hooks} };                     # the first stream's client goes away
+    my $s4 = $req->('GET', { 'mcp-session-id' => 'st-1', accept => 'text/event-stream' });
+    ok $s4->{stream}, 'a closed stream frees its slot';
+
+    $created[0]{changed} = 1;
+    is $t->check_list_changed(sub { }), 1, 'check_list_changed polls the session with a stream';
+    my @lc = grep { $_->{method} eq 'notifications/tools/list_changed' }
+             map { @{ $_->{events} } } $s2, $s4;
+    is scalar @lc, 1, 'list_changed pushed once';
+
+    my $init2 = $req->('POST', {}, encode_json({ jsonrpc => '2.0', id => 1, method => 'initialize' }));
+    is $t->check_list_changed(sub { }), 1, 'a session without a stream is not polled';
+    ok !$created[1]{polled}, 'second session never queried';
+
+    # progress: SSE response with progress events, then the result
+    my $call = encode_json({ jsonrpc => '2.0', id => 7, method => 'tools/call',
+        params => { name => 'x', _meta => { progressToken => 'tok-7' } } });
+    my $p = $req->('POST', { 'mcp-session-id' => 'st-1', accept => $sse }, $call);
+    is $p->{stream}[1]{'Content-Type'}, 'text/event-stream', 'progress: answered as SSE';
+    my @ev = @{ $p->{events} };
+    is scalar @ev, 3, 'two progress events and the response';
+    is $ev[0]{method}, 'notifications/progress', 'progress notification';
+    is $ev[0]{params}{progressToken}, 'tok-7', 'carries the request token';
+    is_deeply [ map { $_->{params}{progress} } @ev[0, 1] ], [0, 2], 'progress values';
+    is $ev[1]{params}{total}, 2, 'total hosts';
+    is $ev[2]{id}, 7, 'the response is the last event';
+    ok $p->{ended}, 'stream ended after the response';
+
+    my $pj = $req->('POST', { 'mcp-session-id' => 'st-1', accept => 'application/json' }, $call);
+    is $pj->{response}{status}, 200, 'progress without SSE in Accept: plain JSON';
+    ok !$pj->{stream}, 'no stream';
+    my $np = $req->('POST', { 'mcp-session-id' => 'st-1', accept => $sse },
+        encode_json({ jsonrpc => '2.0', id => 8, method => 'tools/call', params => { name => 'x' } }));
+    is $np->{response}{status}, 200, 'no progress token: plain JSON';
+
+    my $del = $req->('DELETE', { 'mcp-session-id' => 'st-1' });
+    ok $s2->{ended} && $s4->{ended}, 'DELETE ends the session streams';
+}
+
 done_testing;

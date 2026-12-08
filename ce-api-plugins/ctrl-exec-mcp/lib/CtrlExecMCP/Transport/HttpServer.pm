@@ -27,11 +27,20 @@ use CtrlExecMCP::JsonRpc qw(rpc_error JR_INVALID_REQUEST JR_INTERNAL_ERROR);
 # A client that closes its connection while its request is in flight cancels
 # it: pending API calls are killed and no further polls are made (a dispatched
 # job keeps running on the agents, as with any ctrl-exec async run).
+#
+# SSE streams (a GET stream, or a POST answered with progress): the response
+# has no Content-Length and ends when the connection closes; each message is
+# an `event: message` with the JSON-RPC message as its data. While open:
+#   keepalive         seconds between `: keepalive` comment lines   default 15
+#   max_stream_buffer bytes queued for a client not reading (then
+#                     closed)                                       default 1 MiB
+#   refresh           seconds between list_changed checks of the
+#                     sessions holding a GET stream (0 = none)      default 0
 
 my %TEXT = (
     200 => 'OK', 202 => 'Accepted',
     400 => 'Bad Request', 404 => 'Not Found', 405 => 'Method Not Allowed',
-    408 => 'Request Timeout', 413 => 'Payload Too Large',
+    406 => 'Not Acceptable', 408 => 'Request Timeout', 413 => 'Payload Too Large',
     429 => 'Too Many Requests', 431 => 'Request Header Fields Too Large',
     500 => 'Internal Server Error', 503 => 'Service Unavailable',
 );
@@ -42,16 +51,19 @@ sub new {
         die "$k required" unless $o{$k};
     }
     return bless {
-        listener         => $o{listener},
-        loop             => $o{loop},
-        transport        => $o{transport},
-        max_conns        => $o{max_conns}        // 64,
-        max_header       => $o{max_header}       // 16384,
-        max_header_lines => $o{max_header_lines} // 100,
-        max_body         => $o{max_body}         // 1_048_576,
-        idle_timeout     => $o{idle_timeout}     // 30,
-        api_timeout      => $o{api_timeout}      // 30,
-        conns            => {},
+        listener          => $o{listener},
+        loop              => $o{loop},
+        transport         => $o{transport},
+        max_conns         => $o{max_conns}        // 64,
+        max_header        => $o{max_header}       // 16384,
+        max_header_lines  => $o{max_header_lines} // 100,
+        max_body          => $o{max_body}         // 1_048_576,
+        idle_timeout      => $o{idle_timeout}     // 30,
+        api_timeout       => $o{api_timeout}      // 30,
+        keepalive         => $o{keepalive}        // 15,
+        max_stream_buffer => $o{max_stream_buffer} // 1_048_576,
+        refresh           => $o{refresh}          // 0,
+        conns             => {},
     }, $class;
 }
 
@@ -61,6 +73,19 @@ sub start {
     my ($self) = @_;
     $self->{listener}->blocking(0);
     $self->{loop}->watch_read($self->{listener}, sub { $self->_accept });
+    $self->{loop}->timer($self->{refresh}, sub { $self->_refresh_tick })
+        if $self->{refresh} > 0 && $self->{transport}->can('check_list_changed');
+}
+
+# Periodic list_changed check, re-armed after each round.
+sub _refresh_tick {
+    my ($self) = @_;
+    my $loop = $self->{loop};
+    $self->{transport}->check_list_changed(sub {
+        my ($code, $cb) = @_;
+        $loop->work($code, $self->{api_timeout}, $cb);
+    });
+    $loop->timer($self->{refresh}, sub { $self->_refresh_tick });
 }
 
 sub run {
@@ -209,7 +234,39 @@ sub _ctx {
             $c->{state} = 'write';
             $self->_send($c, _format($resp), 1);
         },
+        # Start an SSE response: status and headers now, events as they come.
+        stream => sub {
+            my ($status, $headers) = @_;
+            return if $c->{closed} || $c->{responded}++;
+            $c->{state} = 'stream';
+            $self->_send($c, _head($status, $headers) . "\r\n");
+            $self->_arm_keepalive($c);
+        },
+        event => sub {
+            my ($json) = @_;
+            return if $c->{closed} || $c->{state} ne 'stream';
+            $self->_send($c, "event: message\ndata: $json\n\n");
+            $self->_close($c) if !$c->{closed}
+                && length $c->{wbuf} > $self->{max_stream_buffer};
+        },
+        end => sub {
+            return if $c->{closed} || $c->{state} ne 'stream';
+            $loop->cancel_timer(delete $c->{ka});
+            $c->{state} = 'write';
+            $self->_send($c, '', 1);
+        },
+        on_close => sub { push @{ $c->{on_close} }, $_[0] },
     };
+}
+
+sub _arm_keepalive {
+    my ($self, $c) = @_;
+    $c->{ka} = $self->{loop}->timer($self->{keepalive}, sub {
+        delete $c->{ka};
+        return if $c->{closed} || $c->{state} ne 'stream';
+        $self->_send($c, ": keepalive\n\n");
+        $self->_arm_keepalive($c) unless $c->{closed};
+    });
 }
 
 # Run request code; a failure answers 500 rather than leaving the client hanging.
@@ -298,6 +355,7 @@ sub _close {
     $loop->unwatch_write($fh);
     $loop->cancel_timer(delete $c->{idle});
     $loop->cancel_timer(delete $c->{wtimer});
+    $loop->cancel_timer(delete $c->{ka});
     $loop->cancel_timer($_) for keys %{ $c->{timers} };
     for my $job (values %{ $c->{jobs} }) {
         $loop->cancel_work($job);
@@ -324,15 +382,21 @@ sub _error {
 
 sub _format {
     my ($resp) = @_;
-    my $code = $resp->{status} // 200;
-    my $body = $resp->{body}   // '';
-    my $out  = "HTTP/1.1 $code " . ($TEXT{$code} // 'OK') . "\r\n";
+    my $body = $resp->{body} // '';
+    return _head($resp->{status}, $resp->{headers})
+         . "Content-Length: " . length($body) . "\r\n\r\n" . $body;
+}
+
+# Status line, Connection: close and the given headers (no blank line).
+sub _head {
+    my ($code, $headers) = @_;
+    $code //= 200;
+    my $out = "HTTP/1.1 $code " . ($TEXT{$code} // 'OK') . "\r\n";
     $out .= "Connection: close\r\n";
-    for my $k (sort keys %{ $resp->{headers} || {} }) {
-        $out .= "$k: $resp->{headers}{$k}\r\n";
+    for my $k (sort keys %{ $headers || {} }) {
+        $out .= "$k: $headers->{$k}\r\n";
     }
-    $out .= "Content-Length: " . length($body) . "\r\n\r\n";
-    return $out . $body;
+    return $out;
 }
 
 1;

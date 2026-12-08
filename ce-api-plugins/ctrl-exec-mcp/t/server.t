@@ -268,4 +268,39 @@ sub run_async {
     is $r->{result}{content}[0]{text}, 'ran check-disk', 'async: then runs the call';
 }
 
+# --- poll_list_changed_async ---
+{
+    my $io = sub { my ($code, $cb) = @_; $cb->($code->()) };
+    package ChangingCatalog;
+    sub new { bless { built => $_[1], changed => $_[2] }, $_[0] }
+    sub built { $_[0]{built} }
+    sub refresh_async { my ($self, $io, $cb) = @_; $self->{refreshed}++; $io->(sub { 1 }, sub { $self->{built} = 1; $cb->($self->{changed}) }) }
+    package main;
+
+    my $note;
+    my $s = CtrlExecMCP::Server->new(catalog => ChangingCatalog->new(1, 1),
+                                     runner => FakeRunner->new, list_changed => 1);
+    $s->poll_list_changed_async($io, sub { $note = shift });
+    is $note->{method}, 'notifications/tools/list_changed', 'async poll: change -> notification';
+
+    $note = 'unset';
+    $s = CtrlExecMCP::Server->new(catalog => ChangingCatalog->new(1, 0),
+                                  runner => FakeRunner->new, list_changed => 1);
+    $s->poll_list_changed_async($io, sub { $note = shift });
+    is $note, undef, 'async poll: no change -> nothing';
+
+    $note = 'unset';
+    $s = CtrlExecMCP::Server->new(catalog => ChangingCatalog->new(0, 1),
+                                  runner => FakeRunner->new, list_changed => 1);
+    $s->poll_list_changed_async($io, sub { $note = shift });
+    is $note, undef, 'async poll: first build only primes the baseline';
+
+    my $cat = ChangingCatalog->new(1, 1);
+    $note = 'unset';
+    $s = CtrlExecMCP::Server->new(catalog => $cat, runner => FakeRunner->new);
+    $s->poll_list_changed_async($io, sub { $note = shift });
+    is $note, undef, 'async poll: not advertised -> nothing';
+    ok !$cat->{refreshed}, 'and discovery is not queried';
+}
+
 done_testing;

@@ -49,6 +49,10 @@ sub call {
 #   io    => sub { my ($code, $cb) = @_ }   run a blocking API call off the loop;
 #                                           $cb->($value) or $cb->(undef, $error)
 #   timer => sub { my ($secs, $cb) = @_ }   call $cb after $secs
+#   progress => sub { my (%p) = @_ }        optional: called while polling with
+#                                           done (hosts finished), total and
+#                                           reqid, each time done goes up (the
+#                                           first poll reports, from 0)
 # $done->($result) receives the MCP tool result, or $done->(undef, $error) when
 # the call dies (an unknown tool) - the same outcomes as call(). A failed or
 # timed-out API call is treated like an HTTP failure from the API.
@@ -65,7 +69,7 @@ sub call_async {
         my ($failed, $reqid) = _dispatched($sub // _io_failure($err));
         return $done->($failed) if $failed;
         my $deadline = $self->{now}->() + $self->{timeout};
-        $self->_poll_step($reqid, $deadline, $ctx, $done);
+        $self->_poll_step($reqid, $deadline, $ctx, $done, -1);
     });
 }
 
@@ -220,20 +224,39 @@ sub _poll {
 }
 
 # One loop-driven poll: fetch the status off the loop, then finish or arm a
-# timer for the next poll. The same stopping rule as _poll.
+# timer for the next poll. The same stopping rule as _poll. $seen is the
+# finished-host count last reported as progress (-1 before the first).
 sub _poll_step {
-    my ($self, $reqid, $deadline, $ctx, $done) = @_;
+    my ($self, $reqid, $deadline, $ctx, $done, $seen) = @_;
     my $api = $self->{api};
     $ctx->{io}->(sub { _bare($api->status($reqid)) }, sub {
         my ($st) = @_;
         my $rec = ($st && $st->{ok}) ? $st->{data} : undef;
+        $seen = _report_progress($ctx, $reqid, $rec, $seen);
         return $done->(_shape_result($rec, $reqid))
             if (ref $rec eq 'HASH' && $rec->{complete})
             || $self->{now}->() >= $deadline;
         $ctx->{timer}->($self->{poll_interval}, sub {
-            $self->_poll_step($reqid, $deadline, $ctx, $done);
+            $self->_poll_step($reqid, $deadline, $ctx, $done, $seen);
         });
     });
+}
+
+# Report per-host progress (hosts finished out of hosts targeted) when the
+# transport asked for it and the count has gone up; returns the count reported.
+# A host is finished once its status is final (done, busy, error, expired).
+sub _report_progress {
+    my ($ctx, $reqid, $rec, $seen) = @_;
+    return $seen unless $ctx->{progress} && ref $rec eq 'HASH' && ref $rec->{hosts} eq 'HASH';
+    my $hosts = $rec->{hosts};
+    my $total = scalar keys %$hosts;
+    my $done  = grep {
+        my $st = ref $hosts->{$_} eq 'HASH' ? ($hosts->{$_}{status} // '') : '';
+        $st eq 'done' || $st eq 'busy' || $st eq 'error' || $st eq 'expired';
+    } keys %$hosts;
+    return $seen unless $done > $seen;
+    $ctx->{progress}->(done => $done, total => $total, reqid => $reqid);
+    return $done;
 }
 
 # An API response without the raw HTTP::Tiny response, for passing back from a

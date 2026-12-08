@@ -31,13 +31,16 @@ our $VERSION = '0.0.0-dev';  # stamped with the package version by make-release.
 #   CTRLEXEC_TOKEN      auth token for stdio (the operator's identity)
 #   CTRLEXEC_TIMEOUT    seconds to poll an async run before giving up (default 300)
 #   CTRLEXEC_MCP_HTTP   if set, serve Streamable HTTP on [host:]port instead of stdio
-#   CTRLEXEC_MCP_REFRESH  stdio only: poll discovery every N seconds and push a
+#   CTRLEXEC_MCP_REFRESH  poll discovery every N seconds and push a
 #                         tools/list_changed notification when the tool set
-#                         changes (0/unset = disabled, the default)
+#                         changes (0/unset = disabled, the default). On HTTP
+#                         it is pushed on the session's GET stream, only
+#                         sessions holding one are polled, and N is at least 30
 #   CTRLEXEC_MCP_POLL_INTERVAL  seconds between /status polls of a run (default 2)
 #   HTTP only (see run_http): CTRLEXEC_MCP_MAX_CONNS (64), CTRLEXEC_MCP_IDLE_TIMEOUT
 #   (30 s), CTRLEXEC_MCP_API_TIMEOUT (30 s per ctrl-exec API call),
-#   CTRLEXEC_MCP_MAX_WORKERS (8 API calls at once)
+#   CTRLEXEC_MCP_MAX_WORKERS (8 API calls at once), CTRLEXEC_MCP_KEEPALIVE (15 s
+#   between keep-alive comments on an open SSE stream)
 
 my $API_URL = $ENV{CTRLEXEC_API_URL} // 'http://localhost:7445';
 my $TIMEOUT = $ENV{CTRLEXEC_TIMEOUT} // 300;
@@ -47,7 +50,7 @@ my $POLL    = _env_num('CTRLEXEC_MCP_POLL_INTERVAL', 2);
 # Build a fully-wired MCP server for a given identity (token). Each call yields
 # its own catalogue/runner bound to that token, so the token flows through to
 # ctrl-exec's auth hook on every discovery and run. $list_changed advertises the
-# tools/list_changed capability (only the stdio transport can push it).
+# tools/list_changed capability (when the transport will push it).
 sub build_server {
     my ($token, $list_changed) = @_;
     $token //= '';
@@ -149,7 +152,17 @@ sub run_http {
     # A client that goes away mid-write must not kill the process.
     $SIG{PIPE} = 'IGNORE';
 
-    my $transport = CtrlExecMCP::Transport::Http->new(make_server => \&build_server);
+    # tools/list_changed over HTTP: checked every CTRLEXEC_MCP_REFRESH seconds
+    # (at least 30) for the sessions holding a GET stream.
+    my $refresh = $REFRESH > 0 ? $REFRESH : 0;
+    if ($refresh > 0 && $refresh < 30) {
+        warn "ctrl-exec-mcp: CTRLEXEC_MCP_REFRESH=$refresh raised to 30 s on HTTP (the minimum)\n";
+        $refresh = 30;
+    }
+
+    my $transport = CtrlExecMCP::Transport::Http->new(
+        make_server => sub { build_server($_[0], $refresh > 0) },
+    );
     my $loop      = CtrlExecMCP::Loop->new(max_workers => _env_num('CTRLEXEC_MCP_MAX_WORKERS', 8));
     my $httpd     = CtrlExecMCP::Transport::HttpServer->new(
         listener     => $srv,
@@ -158,6 +171,8 @@ sub run_http {
         max_conns    => _env_num('CTRLEXEC_MCP_MAX_CONNS', 64),
         idle_timeout => _env_num('CTRLEXEC_MCP_IDLE_TIMEOUT', 30),
         api_timeout  => _env_num('CTRLEXEC_MCP_API_TIMEOUT', 30),
+        keepalive    => _env_num('CTRLEXEC_MCP_KEEPALIVE', 15),
+        refresh      => $refresh,
     );
     warn "ctrl-exec-mcp: Streamable HTTP on $host:" . $srv->sockport . "\n";
     $httpd->run;

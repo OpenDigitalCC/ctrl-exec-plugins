@@ -30,8 +30,9 @@ sub new {
         version          => $opts{version} // '0.0.0',
         protocol_version => $opts{protocol_version} // $PROTOCOL_VERSION,
         # Whether this server will push tools/list_changed - advertised in the
-        # initialize capabilities and gating poll_list_changed. Set only on a
-        # transport that can deliver server-initiated messages (stdio).
+        # initialize capabilities and gating poll_list_changed. Set only when
+        # the transport will deliver it (stdio, or HTTP on the GET stream, each
+        # with CTRLEXEC_MCP_REFRESH on).
         list_changed     => $opts{list_changed} ? 1 : 0,
         initialized      => 0,
     };
@@ -51,6 +52,22 @@ sub poll_list_changed {
     my $changed = eval { $self->{catalog}->refresh };
     return undef unless $changed;
     return { jsonrpc => '2.0', method => 'notifications/tools/list_changed' };
+}
+
+# The same for an event-loop transport: the discovery fetch runs through
+# $io (see Catalog::refresh_async) and $cb->($note_or_undef) gets the result. A
+# catalogue never built before has no baseline, so its first build primes it
+# without notifying.
+sub poll_list_changed_async {
+    my ($self, $io, $cb) = @_;
+    return $cb->(undef) unless $self->{list_changed};
+    my $catalog = $self->{catalog};
+    my $primed  = $catalog->built;
+    $catalog->refresh_async($io, sub {
+        my ($changed) = @_;
+        return $cb->(undef) unless $changed && $primed;
+        $cb->({ jsonrpc => '2.0', method => 'notifications/tools/list_changed' });
+    });
 }
 
 # Handle one decoded JSON-RPC message. Returns a response object to send, or

@@ -81,7 +81,8 @@ Configuration is by environment variable; no credentials are committed.
 | `CTRLEXEC_TOKEN` | (none) | Auth token for the **stdio** transport (the operator's identity). |
 | `CTRLEXEC_TIMEOUT` | `300` | Seconds to poll an async run before giving up. |
 | `CTRLEXEC_MCP_HTTP` | (unset) | If set to `[host:]port`, serve Streamable HTTP instead of stdio. |
-| `CTRLEXEC_MCP_REFRESH` | `0` | stdio only: poll discovery every N seconds and push `tools/list_changed` when the tool set changes (`0` = off). |
+| `CTRLEXEC_MCP_REFRESH` | `0` | Poll discovery every N seconds and push `tools/list_changed` when the tool set changes (`0` = off). On HTTP, pushed on the session's `GET` stream, only sessions holding one are polled, and N is at least 30. |
+| `CTRLEXEC_MCP_KEEPALIVE` | `15` | HTTP: seconds between keep-alive comment lines on an open SSE stream. |
 | `CTRLEXEC_MCP_POLL_INTERVAL` | `2` | Seconds between `GET /status` polls of a running job (both transports). |
 | `CTRLEXEC_MCP_MAX_CONNS` | `64` | HTTP: open connections at once; one more is answered `503`. |
 | `CTRLEXEC_MCP_IDLE_TIMEOUT` | `30` | HTTP: seconds a connection may go without sending a byte of its request (then `408`), or without reading its response (then closed). |
@@ -209,6 +210,40 @@ curl -s -X POST http://127.0.0.1:7446/ \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 ```
 
+**Progress over HTTP.** A `tools/call` that carries a `progressToken`, from a
+client that accepts `text/event-stream`, is answered as an SSE stream: a
+`notifications/progress` event each time more of the targeted hosts finish
+(from 0 at the first poll), then the response as the last event. Without the
+token, or without `text/event-stream` in `Accept`, the response is plain JSON as
+before.
+
+```bash
+curl -sN -X POST http://127.0.0.1:7446/ \
+  -H 'Mcp-Session-Id: <id>' -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check-disk","arguments":{},"_meta":{"progressToken":"p1"}}}'
+# event: message
+# data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"p1","progress":0,"total":2,"message":"request a1b2...: 0 of 2 hosts finished"}}
+#
+# event: message
+# data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"p1","progress":2,"total":2,"message":"request a1b2...: 2 of 2 hosts finished"}}
+#
+# event: message
+# data: {"jsonrpc":"2.0","id":3,"result":{...}}
+```
+
+**The GET stream.** With `CTRLEXEC_MCP_REFRESH` set, a session that holds a
+`GET` stream receives `notifications/tools/list_changed` when its tool set
+changes; keep-alive comments (`: keepalive`) arrive meanwhile.
+
+```bash
+CTRLEXEC_MCP_REFRESH=60 CTRLEXEC_MCP_HTTP=127.0.0.1:7446 ./ctrl-exec-mcp &
+
+curl -sN http://127.0.0.1:7446/ -H 'Mcp-Session-Id: <id>' -H 'Accept: text/event-stream'
+# event: message
+# data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}
+```
+
 ## Troubleshooting
 
 - **No tools listed.** The bridge surfaces whatever `GET /discovery` returns.
@@ -222,6 +257,9 @@ curl -s -X POST http://127.0.0.1:7446/ \
   lists each problem. Fix the arguments and retry.
 - **HTTP request returns 404.** The session expired or the `Mcp-Session-Id`
   header is missing; send `initialize` again to mint a new session.
+- **`GET` returns 406 or 429.** A `GET` opens the server-to-client SSE stream:
+  it needs `Accept: text/event-stream` (406 without it) and a session holds at
+  most two (429 beyond); close one first.
 - **HTTP request returns 408, 413, 431 or 503.** The request was refused by a
   transport limit (see *HTTP concurrency and limits*): it was not completed
   within `CTRLEXEC_MCP_IDLE_TIMEOUT`, its body is over 1 MiB, its header over
@@ -252,7 +290,7 @@ the protocol is testable in isolation and the backends are swappable.
 | `CtrlExecMCP::Api` | Client for async dispatch (`POST /run`) and polling (`GET /status`). |
 | `CtrlExecMCP::Runner` | `tools/call` execution: validate, render `argv`, dispatch, poll, shape the per-host result. |
 | `CtrlExecMCP::Validate` | The pragmatic JSON Schema subset validator. |
-| `CtrlExecMCP::Transport::Http` | Streamable HTTP sessions and the per-client `Authorization: Bearer` → token identity mapping. |
+| `CtrlExecMCP::Transport::Http` | Streamable HTTP sessions and the per-client `Authorization: Bearer` → token identity mapping; the per-session `GET` streams, progress on a `tools/call` response, and the `tools/list_changed` check. |
 
 **Request lifecycle.** A transport reads a JSON-RPC message and calls
 `Server->handle($msg)`. `tools/list` asks the catalogue (which re-queries
@@ -290,15 +328,28 @@ prove -Ilib t/
 
 - **Scope: MCP tools only.** Resources, prompts, and sampling are not exposed.
 - **`tools/list_changed`.** `tools/list` always re-queries discovery, so it is
-  current on demand. Proactive `tools/list_changed` push is supported on the
-  **stdio** transport only, and is opt-in via `CTRLEXEC_MCP_REFRESH=<seconds>`:
-  the server then polls discovery on that interval and notifies the client when
-  the synthesised tool set actually changes (a version-label change that does not
-  alter the tools is not a change). It is off by default to avoid imposing
-  periodic fleet-wide discovery load. The **HTTP** transport does not push
-  (it would need the optional server->client SSE stream, which this transport
-  does not implement); HTTP clients should re-list as needed. The advertised
-  `listChanged` capability reflects this per transport.
+  current on demand. Proactive `tools/list_changed` push is opt-in via
+  `CTRLEXEC_MCP_REFRESH=<seconds>`: the server then polls discovery on that
+  interval and notifies the client when the synthesised tool set actually
+  changes (a version-label change that does not alter the tools is not a
+  change); each `tools/list` also moves the baseline. It is off by default to
+  avoid imposing periodic fleet-wide discovery load, and `listChanged` is
+  advertised only when it is on. On **stdio** the notification is written to
+  stdout. On **HTTP** it goes on the session's `GET` stream: only sessions
+  holding a stream are polled (each at most once per interval), the interval is
+  at least 30 seconds (a lower value is raised, with a warning), a session's
+  first poll only sets its baseline if it has never listed, and a change found
+  while no stream is open is not queued - a client that reconnects should
+  re-list.
+- **HTTP server-initiated messages.** `notifications/progress` goes on the
+  `POST` response of a `tools/call` that asked for it, and
+  `notifications/tools/list_changed` on the `GET` stream; there are no other
+  server-to-client messages. Streams carry no event ids, so a dropped stream is
+  not resumed and `Last-Event-ID` is ignored. At most two `GET` streams per
+  session (`429` beyond); each message goes on one of them. A stream ends when
+  its client disconnects, when the session is deleted (`DELETE`) or evicted, or
+  when the client stops reading (`CTRLEXEC_MCP_IDLE_TIMEOUT` without write
+  progress, or over 1 MiB queued).
 - **HTTP concurrency and limits.** The HTTP transport is a single-process event
   loop: sessions live in its memory, and it serves many clients at once - a
   long `tools/call` waits on the loop while it polls, and other clients are
