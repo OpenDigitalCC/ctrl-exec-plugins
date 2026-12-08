@@ -3,7 +3,7 @@ package CtrlExecMCP::Transport::Http;
 use strict;
 use warnings;
 use JSON::PP qw(encode_json decode_json);
-use CtrlExecMCP::JsonRpc qw(rpc_error JR_PARSE_ERROR JR_INVALID_REQUEST);
+use CtrlExecMCP::JsonRpc qw(rpc_error JR_PARSE_ERROR JR_INVALID_REQUEST JR_INTERNAL_ERROR);
 
 # The MCP Streamable HTTP transport. A single endpoint accepts POSTed JSON-RPC
 # messages and returns the JSON-RPC response (application/json); notifications
@@ -18,6 +18,16 @@ use CtrlExecMCP::JsonRpc qw(rpc_error JR_PARSE_ERROR JR_INVALID_REQUEST);
 #     SSE stream (at most max_streams per session, default 2), which carries
 #     notifications/tools/list_changed when check_list_changed finds the
 #     session's tool set changed. Each message goes on one stream only.
+# Origin: a request carrying an Origin header (a browser) is refused with 403
+# before anything else - session lookup, initialize, GET, DELETE - unless the
+# origin is in allowed_origins (exact scheme://host[:port], host compared
+# case-insensitively). With none allowed, every request with an Origin is
+# refused; a request without one (a non-browser client) is unaffected. This is
+# the DNS-rebinding guard the Streamable HTTP transport requires.
+#
+# Session ids are 16 bytes from the random source (/dev/urandom); if it cannot
+# supply them the initialize is refused with 500 and no session is created.
+#
 # There are no event ids, so a dropped stream is not replayed (Last-Event-ID is
 # not honoured); a client re-lists instead. The synchronous handle_request has
 # no streams and answers GET with 405.
@@ -38,12 +48,15 @@ sub new {
     my ($class, %opts) = @_;
     die "make_server required" unless ref $opts{make_server} eq 'CODE';
     return bless {
-        make_server  => $opts{make_server},
-        idgen        => $opts{idgen} // \&_random_id,
-        max_sessions => $opts{max_sessions} // 256,
-        max_streams  => $opts{max_streams}  // 2,
-        sessions     => {},          # id => { server => $srv, seq => $n, streams => [] }
-        seq          => 0,
+        make_server     => $opts{make_server},
+        idgen           => $opts{idgen},     # tests; default: _random_id(random)
+        random          => $opts{random} // \&_urandom,
+        allowed_origins => { map { $_ => 1 } grep { defined }
+                             map { _norm_origin($_) } @{ $opts{allowed_origins} || [] } },
+        max_sessions    => $opts{max_sessions} // 256,
+        max_streams     => $opts{max_streams}  // 2,
+        sessions        => {},      # id => { server => $srv, seq => $n, streams => [] }
+        seq             => 0,
     }, $class;
 }
 
@@ -51,6 +64,7 @@ sub new {
 # lowercase keys), body (string). Returns { status, headers, body }.
 sub handle_request {
     my ($self, %r) = @_;
+    if (my $refused = $self->_check_origin($r{headers})) { return $refused }
     my ($resp, $server, $msg, $hdr) = $self->_route_request(%r);
     return $resp if $resp;
     return _reply($server->handle($msg), $hdr);
@@ -66,6 +80,9 @@ sub handle_request {
 sub handle_request_async {
     my ($self, %r) = @_;
     my $ctx = $r{ctx};
+    if (my $refused = $self->_check_origin($r{headers})) {
+        return $ctx->{respond}->($refused);
+    }
     return $self->_open_stream(%r)
         if uc($r{method} // '') eq 'GET' && $ctx->{stream};
     my ($resp, $server, $msg, $hdr) = $self->_route_request(%r, streams => $ctx->{stream});
@@ -192,6 +209,12 @@ sub _route_request {
     if (ref $msg eq 'HASH' && ($msg->{method} // '') eq 'initialize') {
         my $token = _bearer_token($headers);
         ($new_sid, $server) = $self->_new_session($token);
+        unless (defined $new_sid) {
+            warn "ctrl-exec-mcp: initialize refused: no secure random source for a session id\n";
+            return _resp(500, { 'Content-Type' => 'application/json' },
+                encode_json(rpc_error($id, JR_INTERNAL_ERROR,
+                    'cannot create a session: no secure random source')));
+        }
     }
     else {
         my $sess = defined $sid ? $self->{sessions}{$sid} : undef;
@@ -221,6 +244,9 @@ sub _reply {
 
 sub _new_session {
     my ($self, $token) = @_;
+    # The id first: without one no session is made and none is evicted.
+    my $id = $self->{idgen} ? $self->{idgen}->() : _random_id($self->{random});
+    return unless defined $id;
     # Bound the session table; evict the oldest when full.
     if (keys %{ $self->{sessions} } >= $self->{max_sessions}) {
         my ($oldest) = sort {
@@ -228,7 +254,6 @@ sub _new_session {
         } keys %{ $self->{sessions} };
         $self->_end_session($oldest);
     }
-    my $id  = $self->{idgen}->();
     my $srv = $self->{make_server}->($token);
     $self->{sessions}{$id} = { server => $srv, seq => ++$self->{seq}, streams => [] };
     return ($id, $srv);
@@ -276,14 +301,60 @@ sub _resp {
     return { status => $status, headers => $headers // {}, body => $body // '' };
 }
 
+# A session id: 16 bytes from $random (a reader returning up to n bytes) as
+# hex, or undef when it cannot supply them - there is no weaker fallback.
 sub _random_id {
-    my $buf;
-    if (open my $fh, '<:raw', '/dev/urandom') {
-        sysread $fh, $buf, 16;
-        close $fh;
-    }
+    my ($random) = @_;
+    my $buf = eval { $random->(16) };
     return unpack('H*', $buf) if defined $buf && length $buf == 16;
-    return join '', map { sprintf '%08x', int(rand(0xffffffff)) } 1 .. 4;
+    return undef;
+}
+
+sub _urandom {
+    my ($n) = @_;
+    open my $fh, '<:raw', '/dev/urandom' or return undef;
+    my $buf;
+    my $got = sysread $fh, $buf, $n;
+    close $fh;
+    return $got ? $buf : undef;
+}
+
+# --- origin ---
+
+# Number of origins allowed (for the startup line).
+sub allowed_origins { return scalar keys %{ $_[0]{allowed_origins} } }
+
+# Split CTRLEXEC_MCP_ALLOWED_ORIGINS: (\@valid, \@rejected) - a rejected entry
+# is not of the scheme://host[:port] shape and allows nothing.
+sub parse_origins {
+    my ($spec) = @_;
+    my (@ok, @bad);
+    for my $o (grep { length } map { s/^\s+|\s+\z//gr } split /,/, $spec // '') {
+        if (defined _norm_origin($o)) { push @ok, $o } else { push @bad, $o }
+    }
+    return (\@ok, \@bad);
+}
+
+# undef when the request may proceed, else the 403 response.
+sub _check_origin {
+    my ($self, $headers) = @_;
+    my $origin = ($headers // {})->{origin};
+    return undef unless defined $origin;
+    my $norm = _norm_origin($origin);
+    return undef if defined $norm && $self->{allowed_origins}{$norm};
+    (my $shown = substr $origin, 0, 200) =~ s/[^\x20-\x7e]/?/g;
+    warn "ctrl-exec-mcp: refused request from Origin $shown (not in CTRLEXEC_MCP_ALLOWED_ORIGINS)\n";
+    return _json_error(403, 'origin not allowed');
+}
+
+# scheme://host[:port] with scheme and host lower-cased, or undef if the value
+# is not of that shape (a path, user info or 'null' never matches).
+sub _norm_origin {
+    my ($o) = @_;
+    return undef unless defined $o;
+    $o =~ s/^\s+|\s+\z//g;
+    return undef unless $o =~ m{^([A-Za-z][A-Za-z0-9+.\-]*)://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.\-]+)(?::(\d+))?\z};
+    return lc($1) . '://' . lc($2) . (defined $3 ? ":$3" : '');
 }
 
 1;

@@ -83,6 +83,7 @@ Configuration is by environment variable; no credentials are committed.
 | `CTRLEXEC_MCP_HTTP` | (unset) | If set to `[host:]port`, serve Streamable HTTP instead of stdio. |
 | `CTRLEXEC_MCP_REFRESH` | `0` | Poll discovery every N seconds and push `tools/list_changed` when the tool set changes (`0` = off). On HTTP, pushed on the session's `GET` stream, only sessions holding one are polled, and N is at least 30. |
 | `CTRLEXEC_MCP_KEEPALIVE` | `15` | HTTP: seconds between keep-alive comment lines on an open SSE stream. |
+| `CTRLEXEC_MCP_ALLOWED_ORIGINS` | (none) | HTTP: comma-separated browser origins (`scheme://host[:port]`, exact match, host case-insensitive) allowed to reach the bridge. A request carrying any other `Origin` is refused with `403`; with none listed, every request that carries an `Origin` is refused. Requests without `Origin` (non-browser clients) are unaffected. |
 | `CTRLEXEC_MCP_POLL_INTERVAL` | `2` | Seconds between `GET /status` polls of a running job (both transports). |
 | `CTRLEXEC_MCP_MAX_CONNS` | `64` | HTTP: open connections at once; one more is answered `503`. |
 | `CTRLEXEC_MCP_IDLE_TIMEOUT` | `30` | HTTP: seconds a connection may go without sending a byte of its request (then `408`), or without reading its response (then closed). |
@@ -257,6 +258,12 @@ curl -sN http://127.0.0.1:7446/ -H 'Mcp-Session-Id: <id>' -H 'Accept: text/event
   lists each problem. Fix the arguments and retry.
 - **HTTP request returns 404.** The session expired or the `Mcp-Session-Id`
   header is missing; send `initialize` again to mint a new session.
+- **HTTP request returns 403.** It carried an `Origin` header (it came from a
+  browser) that is not in `CTRLEXEC_MCP_ALLOWED_ORIGINS`; the bridge logs one
+  `refused request from Origin ...` line per refusal. Add the page's exact
+  origin if a browser client is meant to reach the bridge. The startup line
+  says how many origins are allowed, and a malformed entry is reported and
+  ignored.
 - **`GET` returns 406 or 429.** A `GET` opens the server-to-client SSE stream:
   it needs `Accept: text/event-stream` (406 without it) and a session holds at
   most two (429 beyond); close one first.
@@ -376,6 +383,19 @@ prove -Ilib t/
   objects) before dispatch, failing fast with a clear message. This is a
   pragmatic JSON Schema subset, not a full validator; the agent's allowlist and
   auth hook remain the authoritative controls regardless.
+- **Browser origins.** The Streamable HTTP transport requires the server to
+  validate `Origin`, because a web page can otherwise reach a bridge on
+  `127.0.0.1` through DNS rebinding (the attacker's name re-resolves to the
+  local address, so the browser's request carries the attacker's `Origin` but
+  arrives at the bridge). The bridge refuses with `403` - before any session
+  lookup, `initialize`, `GET` stream or `DELETE` - every request whose `Origin`
+  is not listed in `CTRLEXEC_MCP_ALLOWED_ORIGINS`, and by default lists none.
+  Requests without `Origin` are not affected, so non-browser clients behave as
+  before. Binding to `127.0.0.1` remains the first protection.
+- **Session ids.** A session id is 16 bytes from `/dev/urandom`. If it cannot
+  supply them, `initialize` fails with a `500` JSON-RPC error and a line on
+  stderr; no session is created and none is evicted. There is no weaker
+  fallback.
 - **Identity.** The bridge performs no access control of its own; an
   unauthenticated transport (e.g. stdio on a shared host) inherits whatever the
   operator's `CTRLEXEC_TOKEN` permits. Protect the API and the token accordingly.

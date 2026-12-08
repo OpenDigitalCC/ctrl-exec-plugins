@@ -39,7 +39,7 @@ use CtrlExecMCP::JsonRpc qw(rpc_error JR_INVALID_REQUEST JR_INTERNAL_ERROR);
 
 my %TEXT = (
     200 => 'OK', 202 => 'Accepted',
-    400 => 'Bad Request', 404 => 'Not Found', 405 => 'Method Not Allowed',
+    400 => 'Bad Request', 403 => 'Forbidden', 404 => 'Not Found', 405 => 'Method Not Allowed',
     406 => 'Not Acceptable', 408 => 'Request Timeout', 413 => 'Payload Too Large',
     429 => 'Too Many Requests', 431 => 'Request Header Fields Too Large',
     500 => 'Internal Server Error', 503 => 'Service Unavailable',

@@ -297,4 +297,90 @@ sub post {
     ok $s2->{ended} && $s4->{ended}, 'DELETE ends the session streams';
 }
 
+# --- session ids come only from the random source; no weaker fallback ---
+{
+    my @warn;
+    local $SIG{__WARN__} = sub { push @warn, @_ };
+    for my $case ([ 'nothing', sub { undef } ], [ 'a short read', sub { 'x' x 8 } ],
+                  [ 'a dying reader', sub { die "no device\n" } ]) {
+        my ($label, $reader) = @$case;
+        my $built = 0;
+        my $t = CtrlExecMCP::Transport::Http->new(
+            make_server => sub { $built++; FakeServer->new($_[0]) }, random => $reader);
+        my $r = post($t, {}, { jsonrpc => '2.0', id => 4, method => 'initialize' });
+        is $r->{status}, 500, "random source gives $label -> initialize 500";
+        my $body = decode_json($r->{body});
+        is $body->{error}{code}, CtrlExecMCP::JsonRpc::JR_INTERNAL_ERROR(), "$label: JSON-RPC internal error";
+        is $body->{id}, 4, "$label: error echoes the id";
+        ok !exists $r->{headers}{'Mcp-Session-Id'}, "$label: no session id returned";
+        is $built, 0, "$label: no server built";
+        is scalar keys %{ $t->{sessions} }, 0, "$label: no session created";
+    }
+    is scalar(grep { /initialize refused: no secure random source/ } @warn), 3, 'one stderr line per refusal';
+
+    # A failed initialize does not evict a live session from a full table.
+    my $fail = 0;
+    my $t = CtrlExecMCP::Transport::Http->new(make_server => sub { FakeServer->new($_[0]) },
+        random => sub { $fail ? undef : 'k' x 16 }, max_sessions => 1);
+    my $ok = post($t, {}, { jsonrpc => '2.0', id => 1, method => 'initialize' });
+    my $sid = $ok->{headers}{'Mcp-Session-Id'};
+    is $sid, unpack('H*', 'k' x 16), 'session id is the 16 random bytes as hex';
+    $fail = 1;
+    post($t, {}, { jsonrpc => '2.0', id => 2, method => 'initialize' });
+    is post($t, { 'mcp-session-id' => $sid }, { jsonrpc => '2.0', id => 3, method => 'tools/list' })->{status},
+        200, 'a refused initialize evicts nothing';
+
+    my $real = CtrlExecMCP::Transport::Http->new(make_server => sub { FakeServer->new($_[0]) });
+    like post($real, {}, { jsonrpc => '2.0', id => 1, method => 'initialize' })->{headers}{'Mcp-Session-Id'},
+        qr/^[0-9a-f]{32}$/, 'default reader: 32 hex digits from /dev/urandom';
+}
+
+# --- Origin: refused (403) unless allowed, before anything else ---
+{
+    my @warn;
+    local $SIG{__WARN__} = sub { push @warn, @_ };
+    my @created;
+    my $ids = ['o-1', 'o-2', 'o-3'];
+    my $t = CtrlExecMCP::Transport::Http->new(
+        make_server => sub { my $s = FakeServer->new($_[0]); push @created, $s; $s },
+        idgen => sub { shift @$ids },
+        allowed_origins => ['https://App.Example.com', 'http://127.0.0.1:8080', 'not an origin'],
+    );
+    my $init = { jsonrpc => '2.0', id => 1, method => 'initialize' };
+
+    my $r = post($t, { origin => 'http://evil.example' }, $init);
+    is $r->{status}, 403, 'disallowed Origin: initialize -> 403';
+    is decode_json($r->{body})->{error}{code}, CtrlExecMCP::JsonRpc::JR_INVALID_REQUEST(), 'JSON-RPC error body';
+    is scalar @created, 0, 'no session made for it';
+
+    is post($t, {}, $init)->{status}, 200, 'no Origin: as before';
+    is post($t, { origin => 'https://app.EXAMPLE.com' }, $init)->{status}, 200,
+        'allowed origin passes (host case-insensitive)';
+    is post($t, { origin => 'HTTPS://app.example.com' }, $init)->{status}, 200, 'scheme case-insensitive';
+
+    for my $o ('https://app.example.com:8443', 'http://app.example.com', 'https://app.example.com/x',
+               'null', 'http://127.0.0.1:9090', 'https://app.example.com.evil.example') {
+        is post($t, { origin => $o }, $init)->{status}, 403, "not an exact match: $o -> 403";
+    }
+
+    my $list = { jsonrpc => '2.0', id => 2, method => 'tools/list' };
+    is post($t, { 'mcp-session-id' => 'o-1', origin => 'http://evil.example' }, $list)->{status},
+        403, 'disallowed Origin with a valid session -> 403';
+    is $t->handle_request(method => 'DELETE', path => '/',
+        headers => { 'mcp-session-id' => 'o-1', origin => 'http://evil.example' }, body => '')->{status},
+        403, 'disallowed Origin: DELETE -> 403';
+    is post($t, { 'mcp-session-id' => 'o-1' }, $list)->{status}, 200, 'and the session was not ended';
+
+    my $resp;
+    $t->handle_request_async(method => 'GET', path => '/',
+        headers => { 'mcp-session-id' => 'o-1', origin => 'http://evil.example', accept => 'text/event-stream' },
+        body => '', ctx => { respond => sub { $resp = $_[0] }, stream => sub { $resp = 'streamed' },
+                             event => sub { }, end => sub { }, on_close => sub { } });
+    is ref $resp && $resp->{status}, 403, 'disallowed Origin: GET stream -> 403';
+
+    ok scalar(grep { /refused request from Origin http:\/\/evil\.example/ } @warn), 'refusal logged';
+    my $n = grep { /refused request from Origin/ } @warn;
+    is $n, 10, 'one stderr line per refusal';
+}
+
 done_testing;

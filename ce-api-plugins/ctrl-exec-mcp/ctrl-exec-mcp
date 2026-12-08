@@ -40,7 +40,9 @@ our $VERSION = '0.0.0-dev';  # stamped with the package version by make-release.
 #   HTTP only (see run_http): CTRLEXEC_MCP_MAX_CONNS (64), CTRLEXEC_MCP_IDLE_TIMEOUT
 #   (30 s), CTRLEXEC_MCP_API_TIMEOUT (30 s per ctrl-exec API call),
 #   CTRLEXEC_MCP_MAX_WORKERS (8 API calls at once), CTRLEXEC_MCP_KEEPALIVE (15 s
-#   between keep-alive comments on an open SSE stream)
+#   between keep-alive comments on an open SSE stream), CTRLEXEC_MCP_ALLOWED_ORIGINS
+#   (comma-separated scheme://host[:port]; a request with any other Origin is
+#   refused with 403 - default none)
 
 my $API_URL = $ENV{CTRLEXEC_API_URL} // 'http://localhost:7445';
 my $TIMEOUT = $ENV{CTRLEXEC_TIMEOUT} // 300;
@@ -160,8 +162,16 @@ sub run_http {
         $refresh = 30;
     }
 
+    # Browsers send Origin; only the listed origins may reach the bridge (the
+    # DNS-rebinding guard). Unset or empty: every request with an Origin is
+    # refused.
+    my ($origins, $bad) = CtrlExecMCP::Transport::Http::parse_origins($ENV{CTRLEXEC_MCP_ALLOWED_ORIGINS});
+    warn "ctrl-exec-mcp: CTRLEXEC_MCP_ALLOWED_ORIGINS: ignoring '$_' (not scheme://host[:port])\n"
+        for @$bad;
+
     my $transport = CtrlExecMCP::Transport::Http->new(
-        make_server => sub { build_server($_[0], $refresh > 0) },
+        make_server     => sub { build_server($_[0], $refresh > 0) },
+        allowed_origins => $origins,
     );
     my $loop      = CtrlExecMCP::Loop->new(max_workers => _env_num('CTRLEXEC_MCP_MAX_WORKERS', 8));
     my $httpd     = CtrlExecMCP::Transport::HttpServer->new(
@@ -174,7 +184,8 @@ sub run_http {
         keepalive    => _env_num('CTRLEXEC_MCP_KEEPALIVE', 15),
         refresh      => $refresh,
     );
-    warn "ctrl-exec-mcp: Streamable HTTP on $host:" . $srv->sockport . "\n";
+    warn "ctrl-exec-mcp: Streamable HTTP on $host:" . $srv->sockport
+       . ', ' . $transport->allowed_origins . " browser origin(s) allowed\n";
     $httpd->run;
 }
 
