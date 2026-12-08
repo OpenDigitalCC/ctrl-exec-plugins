@@ -34,10 +34,15 @@ our $VERSION = '0.0.0-dev';  # stamped with the package version by make-release.
 #   CTRLEXEC_MCP_REFRESH  stdio only: poll discovery every N seconds and push a
 #                         tools/list_changed notification when the tool set
 #                         changes (0/unset = disabled, the default)
+#   CTRLEXEC_MCP_POLL_INTERVAL  seconds between /status polls of a run (default 2)
+#   HTTP only (see run_http): CTRLEXEC_MCP_MAX_CONNS (64), CTRLEXEC_MCP_IDLE_TIMEOUT
+#   (30 s), CTRLEXEC_MCP_API_TIMEOUT (30 s per ctrl-exec API call),
+#   CTRLEXEC_MCP_MAX_WORKERS (8 API calls at once)
 
 my $API_URL = $ENV{CTRLEXEC_API_URL} // 'http://localhost:7445';
 my $TIMEOUT = $ENV{CTRLEXEC_TIMEOUT} // 300;
 my $REFRESH = ($ENV{CTRLEXEC_MCP_REFRESH} // 0) + 0;
+my $POLL    = _env_num('CTRLEXEC_MCP_POLL_INTERVAL', 2);
 
 # Build a fully-wired MCP server for a given identity (token). Each call yields
 # its own catalogue/runner bound to that token, so the token flows through to
@@ -50,7 +55,7 @@ sub build_server {
     my $catalog   = CtrlExecMCP::Catalog->new(source => sub { $discovery->hosts });
     my $api       = CtrlExecMCP::Api->new(url => $API_URL, token => $token);
     my $runner    = CtrlExecMCP::Runner->new(
-        catalog => $catalog, api => $api, timeout => $TIMEOUT,
+        catalog => $catalog, api => $api, timeout => $TIMEOUT, poll_interval => $POLL,
     );
     return CtrlExecMCP::Server->new(
         catalog => $catalog, runner => $runner,
@@ -119,70 +124,49 @@ sub run_stdio {
 
 # --- Streamable HTTP transport ---
 #
-# Single-process, sequential accept loop: sessions live in this process's
-# memory (so we must not fork), which means a long-running tools/call blocks
-# other requests while it polls. Suitable for one or a few clients; front with
-# a reverse proxy for TLS. The per-session identity is the Authorization:
-# Bearer token, forwarded to ctrl-exec via build_server.
+# A single-process event loop (CtrlExecMCP::Loop): sessions live in this
+# process's memory, and every wait - accepting, reading and writing sockets,
+# the ctrl-exec API calls and the pause between /status polls - is driven by
+# the loop, so many clients are served at once and a long tools/call does not
+# hold up the others. Each ctrl-exec API call runs in a short-lived worker
+# process (bounded in number and in time) whose result comes back over a pipe.
+# Front with a reverse proxy for TLS. The per-session identity is the
+# Authorization: Bearer token, forwarded to ctrl-exec via build_server.
 
 sub run_http {
     my ($bind) = @_;
     require IO::Socket::INET;
+    require CtrlExecMCP::Loop;
     require CtrlExecMCP::Transport::Http;
+    require CtrlExecMCP::Transport::HttpServer;
 
     my ($host, $port) = $bind =~ /^(.+):(\d+)$/ ? ($1, $2) : ('127.0.0.1', $bind);
     my $srv = IO::Socket::INET->new(
         LocalAddr => $host, LocalPort => $port,
-        Listen => 16, ReuseAddr => 1, Proto => 'tcp',
+        Listen => 128, ReuseAddr => 1, Proto => 'tcp',
     ) or die "ctrl-exec-mcp: cannot bind $host:$port: $!\n";
 
+    # A client that goes away mid-write must not kill the process.
+    $SIG{PIPE} = 'IGNORE';
+
     my $transport = CtrlExecMCP::Transport::Http->new(make_server => \&build_server);
-    warn "ctrl-exec-mcp: Streamable HTTP on $host:$port\n";
-
-    while (my $conn = $srv->accept) {
-        my $req = _read_http($conn);
-        _write_http($conn, $transport->handle_request(%$req)) if $req;
-        close $conn;
-    }
-}
-
-sub _read_http {
-    my ($conn) = @_;
-    my $line = <$conn>;
-    return undef unless defined $line;
-    $line =~ s/\r?\n\z//;
-    my ($method, $path) = split /\s+/, $line;
-
-    my %headers;
-    my $count = 0;
-    while (my $h = <$conn>) {
-        $h =~ s/\r?\n\z//;
-        last if $h eq '';
-        return undef if ++$count > 100;   # header flood guard
-        $headers{ lc $1 } = $2 if $h =~ /^([^:]+):\s*(.*)$/;
-    }
-
-    my $body = '';
-    if (my $len = $headers{'content-length'}) {
-        $len = 1_048_576 if $len > 1_048_576;   # cap
-        read $conn, $body, $len;
-    }
-    return { method => $method, path => $path, headers => \%headers, body => $body };
-}
-
-sub _write_http {
-    my ($conn, $resp) = @_;
-    my %text = (
-        200 => 'OK', 202 => 'Accepted',
-        400 => 'Bad Request', 404 => 'Not Found', 405 => 'Method Not Allowed',
+    my $loop      = CtrlExecMCP::Loop->new(max_workers => _env_num('CTRLEXEC_MCP_MAX_WORKERS', 8));
+    my $httpd     = CtrlExecMCP::Transport::HttpServer->new(
+        listener     => $srv,
+        loop         => $loop,
+        transport    => $transport,
+        max_conns    => _env_num('CTRLEXEC_MCP_MAX_CONNS', 64),
+        idle_timeout => _env_num('CTRLEXEC_MCP_IDLE_TIMEOUT', 30),
+        api_timeout  => _env_num('CTRLEXEC_MCP_API_TIMEOUT', 30),
     );
-    my $code = $resp->{status} // 200;
-    my $body = $resp->{body}   // '';
-    print $conn "HTTP/1.1 $code " . ($text{$code} // 'OK') . "\r\n";
-    print $conn "Connection: close\r\n";
-    for my $k (sort keys %{ $resp->{headers} || {} }) {
-        print $conn "$k: $resp->{headers}{$k}\r\n";
-    }
-    print $conn "Content-Length: " . length($body) . "\r\n\r\n";
-    print $conn $body;
+    warn "ctrl-exec-mcp: Streamable HTTP on $host:" . $srv->sockport . "\n";
+    $httpd->run;
+}
+
+# A positive number from the environment, else the default.
+sub _env_num {
+    my ($name, $default) = @_;
+    my $v = $ENV{$name};
+    return $default unless defined $v && $v =~ /^\d+(?:\.\d+)?$/ && $v > 0;
+    return $v + 0;
 }

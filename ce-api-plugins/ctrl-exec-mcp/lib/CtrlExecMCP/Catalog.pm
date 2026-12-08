@@ -51,13 +51,40 @@ sub tool {
 # Re-fetch and rebuild; returns 1 if the tool set changed since last build.
 sub refresh { return $_[0]->_build }
 
+# The same, for an event-loop transport: $io->($code, $cb) runs the blocking
+# discovery fetch off the loop and calls back with its result (undef on a
+# failed or timed-out fetch, which - like a failed fetch on the synchronous
+# path - yields an empty tool set). $cb->($changed) runs once the catalogue
+# is rebuilt.
+sub refresh_async {
+    my ($self, $io, $cb) = @_;
+    my $source = $self->{source};
+    $io->(sub { $source->() }, sub {
+        my ($hosts) = @_;
+        $cb->($self->_apply($hosts));
+    });
+}
+
+# The tool set from the last build (undef before the first), without
+# re-querying discovery.
+sub tools { return $_[0]{tools} }
+
+# True once the catalogue has been built at least once.
+sub built { return defined $_[0]{tools} ? 1 : 0 }
+
 # --- build ---
 
 sub _ensure_built { $_[0]->_build unless defined $_[0]->{tools} }
 
 sub _build {
     my ($self) = @_;
-    my $hosts = $self->{source}->() // {};
+    return $self->_apply($self->{source}->());
+}
+
+# Rebuild from a fetched hosts map; returns 1 if the tool set changed.
+sub _apply {
+    my ($self, $hosts) = @_;
+    $hosts = {} unless ref $hosts eq 'HASH';
     my ($tools, $index) = _synthesize($hosts);
     my $sig = JSON::PP->new->canonical->encode($tools);
     my $changed = (!defined $self->{signature} || $self->{signature} ne $sig) ? 1 : 0;

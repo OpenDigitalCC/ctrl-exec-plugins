@@ -140,4 +140,54 @@ sub post {
     is $r2->{status}, 200, 'newest session still valid';
 }
 
+# --- handle_request_async: the same sessions and answers, via ctx->{respond} ---
+{
+    package AsyncFakeServer;
+    our @ISA = ('FakeServer');
+    sub handle_async {
+        my ($self, $msg, $ctx, $done) = @_;
+        $self->{ctx} = $ctx;
+        $done->($self->handle($msg));
+    }
+}
+
+{
+    my @created;
+    my $ids = ['as-1'];
+    my $t = CtrlExecMCP::Transport::Http->new(
+        make_server => sub { my $s = AsyncFakeServer->new($_[0]); push @created, $s; $s },
+        idgen       => sub { shift @$ids },
+    );
+    my $req = sub {
+        my ($method, $headers, $body) = @_;
+        my @resp;
+        my $ctx = { respond => sub { push @resp, @_ }, io => sub { }, timer => sub { } };
+        $t->handle_request_async(method => $method, path => '/', headers => $headers,
+                                 body => $body, ctx => $ctx);
+        is scalar @resp, 1, "async $method: exactly one response";
+        return $resp[0];
+    };
+
+    my $r = $req->('POST', { authorization => 'Bearer tok-x' },
+        encode_json({ jsonrpc => '2.0', id => 1, method => 'initialize' }));
+    is $r->{status}, 200,                         'async: initialize -> 200';
+    is $r->{headers}{'Mcp-Session-Id'}, 'as-1',   'async: session id returned';
+    is $created[0]{token}, 'tok-x',               'async: bearer token bound to the session server';
+    ok $created[0]{ctx}{io},                      'async: server handed the io context';
+
+    $r = $req->('POST', { 'mcp-session-id' => 'as-1' },
+        encode_json({ jsonrpc => '2.0', method => 'notifications/initialized' }));
+    is $r->{status}, 202, 'async: notification -> 202';
+
+    $r = $req->('POST', { 'mcp-session-id' => 'nope' },
+        encode_json({ jsonrpc => '2.0', id => 3, method => 'tools/list' }));
+    is $r->{status}, 404, 'async: unknown session -> 404';
+
+    $r = $req->('POST', {}, 'not json');
+    is $r->{status}, 400, 'async: bad body -> 400';
+
+    $r = $req->('GET', {}, '');
+    is $r->{status}, 405, 'async: GET -> 405';
+}
+
 done_testing;

@@ -3,6 +3,7 @@ package CtrlExecMCP::Runner;
 use strict;
 use warnings;
 use JSON::PP ();
+use Time::HiRes ();
 use CtrlExecMCP::Validate ();
 
 # Executes an MCP tools/call against the ctrl-exec API. It resolves the tool to
@@ -25,7 +26,7 @@ sub new {
         poll_interval => $opts{poll_interval} // 2,
         timeout       => $opts{timeout}       // 300,
         # injectable clock/sleep so the poll loop is testable without waiting
-        sleeper       => $opts{sleeper} // sub { sleep $_[0] },
+        sleeper       => $opts{sleeper} // sub { Time::HiRes::sleep($_[0]) },
         now           => $opts{now}     // sub { time },
     }, $class;
 }
@@ -34,19 +35,64 @@ sub new {
 # Argument/host errors die and are surfaced as an isError result by the server.
 sub call {
     my ($self, $name, $args) = @_;
+    my $plan = $self->_plan($name, $args);
+    return $plan->{result} if $plan->{result};
+
+    my ($failed, $reqid) = _dispatched($self->{api}->run(%{ $plan->{run} }));
+    return $failed if $failed;
+
+    my $record = $self->_poll($reqid);
+    return _shape_result($record, $reqid);
+}
+
+# The same call for an event-loop transport, which supplies in $ctx:
+#   io    => sub { my ($code, $cb) = @_ }   run a blocking API call off the loop;
+#                                           $cb->($value) or $cb->(undef, $error)
+#   timer => sub { my ($secs, $cb) = @_ }   call $cb after $secs
+# $done->($result) receives the MCP tool result, or $done->(undef, $error) when
+# the call dies (an unknown tool) - the same outcomes as call(). A failed or
+# timed-out API call is treated like an HTTP failure from the API.
+sub call_async {
+    my ($self, $name, $args, $ctx, $done) = @_;
+    my $plan = eval { $self->_plan($name, $args) };
+    return $done->(undef, $@) unless $plan;
+    return $done->($plan->{result}) if $plan->{result};
+
+    my $api = $self->{api};
+    my $run = $plan->{run};
+    $ctx->{io}->(sub { _bare($api->run(%$run)) }, sub {
+        my ($sub, $err) = @_;
+        my ($failed, $reqid) = _dispatched($sub // _io_failure($err));
+        return $done->($failed) if $failed;
+        my $deadline = $self->{now}->() + $self->{timeout};
+        $self->_poll_step($reqid, $deadline, $ctx, $done);
+    });
+}
+
+# Validate and resolve a call: { result => $error_result } when the arguments
+# are rejected, else { run => { hosts, script, args } } for the API. Dies on an
+# unknown tool.
+sub _plan {
+    my ($self, $name, $args) = @_;
     my $tool = $self->{catalog}->tool($name) or die "unknown tool: $name\n";
 
     # Validate the call arguments against the tool before dispatching anything,
     # so bad input fails fast with a message the model can act on.
     my @errors = _validate_args($tool, $args);
-    return _error_result("Invalid arguments for $name: " . join('; ', @errors)) if @errors;
+    return { result => _error_result("Invalid arguments for $name: " . join('; ', @errors)) }
+        if @errors;
 
     my $hosts    = _resolve_hosts($tool, $args);
     my $run_args = defined $tool->{argv}
         ? _render_argv($tool->{argv}, $args, _defaults($tool))
         : _generic_args($args);
 
-    my $sub = $self->{api}->run(hosts => $hosts, script => $tool->{script}, args => $run_args);
+    return { run => { hosts => $hosts, script => $tool->{script}, args => $run_args } };
+}
+
+# From the dispatch response: (error result) or (undef, reqid).
+sub _dispatched {
+    my ($sub) = @_;
     unless ($sub->{ok}) {
         return _error_result(
             "dispatch failed (HTTP $sub->{status})" .
@@ -54,9 +100,7 @@ sub call {
     }
     my $reqid = ref $sub->{data} eq 'HASH' ? $sub->{data}{reqid} : undef;
     return _error_result('dispatch returned no reqid') unless defined $reqid;
-
-    my $record = $self->_poll($reqid);
-    return _shape_result($record, $reqid);
+    return (undef, $reqid);
 }
 
 # --- argument validation ---
@@ -173,6 +217,42 @@ sub _poll {
         return $rec if $self->{now}->() >= $deadline;
         $self->{sleeper}->($self->{poll_interval});
     }
+}
+
+# One loop-driven poll: fetch the status off the loop, then finish or arm a
+# timer for the next poll. The same stopping rule as _poll.
+sub _poll_step {
+    my ($self, $reqid, $deadline, $ctx, $done) = @_;
+    my $api = $self->{api};
+    $ctx->{io}->(sub { _bare($api->status($reqid)) }, sub {
+        my ($st) = @_;
+        my $rec = ($st && $st->{ok}) ? $st->{data} : undef;
+        return $done->(_shape_result($rec, $reqid))
+            if (ref $rec eq 'HASH' && $rec->{complete})
+            || $self->{now}->() >= $deadline;
+        $ctx->{timer}->($self->{poll_interval}, sub {
+            $self->_poll_step($reqid, $deadline, $ctx, $done);
+        });
+    });
+}
+
+# An API response without the raw HTTP::Tiny response, for passing back from a
+# worker process.
+sub _bare {
+    my ($r) = @_;
+    return $r unless ref $r eq 'HASH';
+    my %c = %$r;
+    delete $c{raw};
+    return \%c;
+}
+
+# A worker that failed or timed out, shaped like an HTTP::Tiny transport
+# failure (status 599) with the reason as the error.
+sub _io_failure {
+    my ($err) = @_;
+    $err //= 'API call failed';
+    chomp $err;
+    return { ok => 0, status => 599, data => { error => "ctrl-exec API call: $err" } };
 }
 
 # --- result shaping ---

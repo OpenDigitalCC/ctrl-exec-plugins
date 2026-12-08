@@ -33,8 +33,9 @@ script is not bound by the API read timeout.
 
 ## Dependencies
 
-- Perl 5 with core modules only: `JSON::PP`, `HTTP::Tiny`, `FindBin`, `POSIX`.
-  No CPAN modules.
+- Perl 5 with core modules only: `JSON::PP`, `HTTP::Tiny`, `FindBin`, `POSIX`,
+  and for the HTTP transport `IO::Select`, `IO::Socket::INET` and
+  `Time::HiRes`. No CPAN modules.
 - A reachable `ctrl-exec-api` (default `http://localhost:7445`) with at least one
   paired agent that has scripts in its allowlist - the tools the bridge exposes
   are exactly those scripts. With no reachable API or no allowlisted scripts, the
@@ -81,6 +82,11 @@ Configuration is by environment variable; no credentials are committed.
 | `CTRLEXEC_TIMEOUT` | `300` | Seconds to poll an async run before giving up. |
 | `CTRLEXEC_MCP_HTTP` | (unset) | If set to `[host:]port`, serve Streamable HTTP instead of stdio. |
 | `CTRLEXEC_MCP_REFRESH` | `0` | stdio only: poll discovery every N seconds and push `tools/list_changed` when the tool set changes (`0` = off). |
+| `CTRLEXEC_MCP_POLL_INTERVAL` | `2` | Seconds between `GET /status` polls of a running job (both transports). |
+| `CTRLEXEC_MCP_MAX_CONNS` | `64` | HTTP: open connections at once; one more is answered `503`. |
+| `CTRLEXEC_MCP_IDLE_TIMEOUT` | `30` | HTTP: seconds a connection may go without sending a byte of its request (then `408`), or without reading its response (then closed). |
+| `CTRLEXEC_MCP_API_TIMEOUT` | `30` | HTTP: seconds each ctrl-exec API call (discovery, dispatch, one status poll) may take; past it the call fails. |
+| `CTRLEXEC_MCP_MAX_WORKERS` | `8` | HTTP: ctrl-exec API calls in flight at once; more wait their turn (within their `CTRLEXEC_MCP_API_TIMEOUT`). |
 
 Host lists and script names are never hardcoded; they are discovered at runtime.
 **Identity flows from the transport to the API:** on stdio the bridge forwards
@@ -216,6 +222,14 @@ curl -s -X POST http://127.0.0.1:7446/ \
   lists each problem. Fix the arguments and retry.
 - **HTTP request returns 404.** The session expired or the `Mcp-Session-Id`
   header is missing; send `initialize` again to mint a new session.
+- **HTTP request returns 408, 413, 431 or 503.** The request was refused by a
+  transport limit (see *HTTP concurrency and limits*): it was not completed
+  within `CTRLEXEC_MCP_IDLE_TIMEOUT`, its body is over 1 MiB, its header over
+  16 KiB or 100 lines, or `CTRLEXEC_MCP_MAX_CONNS` connections are already open.
+- **`tools/call` returns `dispatch failed (HTTP 599): ctrl-exec API call: timed
+  out after 30s`.** The API did not answer the dispatch within
+  `CTRLEXEC_MCP_API_TIMEOUT` (HTTP transport). Check the API is up and
+  answering; raise the timeout if it is slow under load.
 - **A long run never returns.** It exceeded `CTRLEXEC_TIMEOUT`; raise it, or run
   the script faster. The agent keeps running the job regardless (ctrl-exec async).
 
@@ -228,7 +242,9 @@ the protocol is testable in isolation and the backends are swappable.
 
 | Component | Responsibility |
 | --- | --- |
-| `ctrl-exec-mcp` | Entry point. Selects the transport (stdio vs HTTP), holds the `build_server($token)` factory, and runs the loops: the stdio `select`/`sysread` loop and the HTTP socket accept loop with minimal HTTP parsing. |
+| `ctrl-exec-mcp` | Entry point. Selects the transport (stdio vs HTTP), holds the `build_server($token)` factory, runs the stdio `select`/`sysread` loop, and wires the HTTP listener, event loop and transport together. |
+| `CtrlExecMCP::Loop` | The HTTP transport's single-process event loop: `IO::Select` readiness, timers, and workers - each ctrl-exec API call runs in a short-lived child process whose result returns over a pipe. |
+| `CtrlExecMCP::Transport::HttpServer` | HTTP on the loop: accept, incremental request reading with the size and idle limits, incremental response writing, cancellation when a client goes away. |
 | `CtrlExecMCP::JsonRpc` | JSON-RPC 2.0 framing and the standard error codes. Pure data. |
 | `CtrlExecMCP::Server` | The MCP dispatcher: `initialize`, `ping`, `tools/list`, `tools/call`, gated on initialize. Holds an injected catalogue + runner; `poll_list_changed` drives the optional notification. Knows nothing about HTTP or sockets. |
 | `CtrlExecMCP::Discovery` | Client for `GET /discovery` → the hosts map. |
@@ -244,7 +260,10 @@ discovery and synthesises tools); `tools/call` hands off to the runner, which
 validates the arguments, renders the script's `argv`, dispatches via the API
 async path, polls `/status`, and shapes the result. The transport writes the
 response back. On HTTP, each session gets its own `Server` (and thus its own
-catalogue/runner) wired to that client's token by `build_server`.
+catalogue/runner) wired to that client's token by `build_server`, and the same
+steps run through `Server->handle_async`: each discovery, dispatch and status
+call goes to a loop worker and the pause between polls is a loop timer, so the
+response is written when the last step calls back.
 
 **Seams for extension.**
 
@@ -258,7 +277,10 @@ catalogue/runner) wired to that client's token by `build_server`.
   without networking or waiting.
 
 **Tests.** `t/` mirrors `lib/`, one file per module, each using fakes for the
-injected collaborators. Run them with:
+injected collaborators. `t/http-concurrency.t` and `t/stdio.t` run the entry
+point itself on an ephemeral `127.0.0.1` port (or stdio) in front of a fake
+ctrl-exec API (`t/lib/`), with a handful of clients and delays of a few
+seconds. Run them with:
 
 ```bash
 prove -Ilib t/
@@ -277,10 +299,26 @@ prove -Ilib t/
   (it would need the optional server->client SSE stream, which this transport
   does not implement); HTTP clients should re-list as needed. The advertised
   `listChanged` capability reflects this per transport.
-- **HTTP concurrency.** The HTTP transport is single-process and sequential
-  (sessions live in memory, so it must not fork); a long-running `tools/call`
-  blocks other requests while it polls. Suitable for one or a few clients. There
-  is no built-in TLS - terminate TLS at a reverse proxy.
+- **HTTP concurrency and limits.** The HTTP transport is a single-process event
+  loop: sessions live in its memory, and it serves many clients at once - a
+  long `tools/call` waits on the loop while it polls, and other clients are
+  answered meanwhile. Each ctrl-exec API call (discovery, the dispatch, each
+  `/status` poll) runs in a short-lived worker process, so a slow or hung API
+  never stalls the loop; at most `CTRLEXEC_MCP_MAX_WORKERS` run at once, and
+  each is killed and reported as failed after `CTRLEXEC_MCP_API_TIMEOUT`
+  seconds (timed from when it was asked for). A failed discovery yields an
+  empty tool list, a failed dispatch a `dispatch failed (HTTP 599)` tool error,
+  a failed poll is retried at the next interval - as when the API is
+  unreachable. One request per connection (`Connection: close`). Limits: a
+  request header of at most 16 KiB and 100 lines (`431`), a body of at most
+  1 MiB (`413`), `CTRLEXEC_MCP_MAX_CONNS` connections (`503`), and
+  `CTRLEXEC_MCP_IDLE_TIMEOUT` seconds to send the request (`408`) or to keep
+  reading the response (closed). A client that closes its connection while its
+  request is in flight cancels it: no further polls are made (the job itself
+  keeps running on the agents, as any ctrl-exec async run does). This applies
+  as well to a client that half-closes its side after sending. Work on the
+  bridge host grows with concurrency: one worker process per API call, so one
+  per running `tools/call` every `CTRLEXEC_MCP_POLL_INTERVAL` seconds. There is no built-in TLS - terminate TLS at a reverse proxy.
 - **Argument validation.** `tools/call` checks the requested hosts against the
   tool's host set and validates the named arguments against the tool's schema
   (types, enum/const, required, numeric and length bounds, array items, closed

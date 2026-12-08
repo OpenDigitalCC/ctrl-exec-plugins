@@ -57,6 +57,30 @@ sub poll_list_changed {
 # undef when nothing should be sent (notifications).
 sub handle {
     my ($self, $msg) = @_;
+    my ($response, $op, $id, $params) = $self->_route($msg);
+    return $response unless $op;
+    return $self->_tools_list($id, $params) if $op eq 'tools/list';
+    return $self->_tools_call($id, $params);
+}
+
+# The same for an event-loop transport: the reply goes to $done->($response)
+# (undef for a notification), and the discovery and ctrl-exec API calls behind
+# tools/list and tools/call run through $ctx (io and timer - see
+# Runner::call_async) instead of blocking. Everything else - validation, the
+# initialize gate, error mapping - is shared with handle().
+sub handle_async {
+    my ($self, $msg, $ctx, $done) = @_;
+    my ($response, $op, $id, $params) = $self->_route($msg);
+    return $done->($response) unless $op;
+    return $self->_tools_list_async($id, $params, $ctx, $done) if $op eq 'tools/list';
+    return $self->_tools_call_async($id, $params, $ctx, $done);
+}
+
+# Validate and route one message. Returns ($response) when it is answered
+# without touching the backends (undef for a notification), or
+# (undef, $method, $id, $params) for tools/list and tools/call.
+sub _route {
+    my ($self, $msg) = @_;
 
     unless (valid_message($msg)) {
         my $id = (ref $msg eq 'HASH') ? $msg->{id} : undef;
@@ -80,8 +104,7 @@ sub handle {
     if ($method eq 'tools/list' || $method eq 'tools/call') {
         return rpc_error($id, JR_INVALID_REQUEST, 'received before initialize')
             unless $self->{initialized};
-        return $self->_tools_list($id, $params) if $method eq 'tools/list';
-        return $self->_tools_call($id, $params);
+        return (undef, $method, $id, $params);
     }
 
     return rpc_error($id, JR_METHOD_NOT_FOUND, "method not found: $method");
@@ -112,17 +135,58 @@ sub _tools_list {
 sub _tools_call {
     my ($self, $id, $params) = @_;
 
-    my $name = $params->{name};
-    return rpc_error($id, JR_INVALID_PARAMS, 'tools/call requires a string "name"')
-        unless defined $name && !ref $name;
-
-    my $args = ref $params->{arguments} eq 'HASH' ? $params->{arguments} : {};
+    my ($bad, $name, $args) = _call_params($id, $params);
+    return $bad if $bad;
 
     return rpc_error($id, JR_INVALID_PARAMS, "unknown tool: $name")
         unless $self->{catalog}->has_tool($name);
 
     my $result = eval { $self->{runner}->call($name, $args) };
-    if (my $err = $@) {
+    return _call_result($id, $result, $@);
+}
+
+sub _tools_list_async {
+    my ($self, $id, $params, $ctx, $done) = @_;
+    my $catalog = $self->{catalog};
+    $catalog->refresh_async($ctx->{io}, sub {
+        $done->(rpc_result($id, { tools => $catalog->tools // [] }));
+    });
+}
+
+sub _tools_call_async {
+    my ($self, $id, $params, $ctx, $done) = @_;
+
+    my ($bad, $name, $args) = _call_params($id, $params);
+    return $done->($bad) if $bad;
+
+    my $catalog = $self->{catalog};
+    my $go = sub {
+        return $done->(rpc_error($id, JR_INVALID_PARAMS, "unknown tool: $name"))
+            unless $catalog->has_tool($name);
+        $self->{runner}->call_async($name, $args, $ctx, sub {
+            my ($result, $err) = @_;
+            $done->(_call_result($id, $result, $err));
+        });
+    };
+    # has_tool builds the catalogue on first use; on the loop that first build
+    # is fetched off the loop instead.
+    return $go->() if $catalog->built;
+    $catalog->refresh_async($ctx->{io}, sub { $go->() });
+}
+
+# (error response) or (undef, name, arguments) from tools/call params.
+sub _call_params {
+    my ($id, $params) = @_;
+    my $name = $params->{name};
+    return rpc_error($id, JR_INVALID_PARAMS, 'tools/call requires a string "name"')
+        unless defined $name && !ref $name;
+    my $args = ref $params->{arguments} eq 'HASH' ? $params->{arguments} : {};
+    return (undef, $name, $args);
+}
+
+sub _call_result {
+    my ($id, $result, $err) = @_;
+    if ($err) {
         chomp $err;
         # A tool-execution failure is reported as a tool result with isError,
         # not as a JSON-RPC protocol error (per the MCP tools spec).

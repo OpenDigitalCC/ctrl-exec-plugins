@@ -130,4 +130,23 @@ sub by_name {
     ok by_name($cat->list_tools)->{'restart-svc'}, 'new tool appears after refresh';
 }
 
+# --- refresh_async: fetch through io, rebuild, report change ---
+{
+    my $hosts = { 'web-01' => { status => 'ok', scripts => [ { name => 'env-dump' } ] } };
+    my $cat = CtrlExecMCP::Catalog->new(source => sub { $hosts });
+    ok !$cat->built, 'not built before the first fetch';
+    my $io = sub { my ($code, $cb) = @_; $cb->($code->()) };
+    my $changed;
+    $cat->refresh_async($io, sub { $changed = shift });
+    is $changed, 1, 'first async build is a change';
+    ok $cat->built, 'built after it';
+    is_deeply [ map { $_->{name} } @{ $cat->tools } ], ['env-dump'], 'tools from the fetched hosts';
+    $cat->refresh_async($io, sub { $changed = shift });
+    is $changed, 0, 'same fleet -> no change';
+
+    $cat->refresh_async(sub { $_[1]->(undef, 'timed out after 30s') }, sub { $changed = shift });
+    is $changed, 1, 'a failed fetch empties the set, like a failed synchronous fetch';
+    is_deeply $cat->tools, [], 'empty tool set';
+}
+
 done_testing;

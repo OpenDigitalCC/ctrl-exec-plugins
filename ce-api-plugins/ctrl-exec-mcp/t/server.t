@@ -181,4 +181,91 @@ sub init { $_[0]->handle({ jsonrpc => '2.0', id => 0, method => 'initialize', pa
     is $disabled->poll_list_changed, undef, 'not advertised -> never notifies';
 }
 
+# --- handle_async: the same routing and answers, backends through $ctx ---
+{
+    package AsyncCatalog;
+    our @ISA = ('FakeCatalog');
+    sub refresh_async {
+        my ($self, $io, $cb) = @_;
+        $self->{fetches}++;
+        $io->(sub { 1 }, sub { $self->{built} = 1; $cb->(0) });
+    }
+    sub tools { $_[0]{tools} }
+    sub built { $_[0]{built} ? 1 : 0 }
+
+    package AsyncRunner;
+    our @ISA = ('FakeRunner');
+    sub call_async {
+        my ($self, $name, $args, $ctx, $done) = @_;
+        return $done->(undef, "boom\n") if $name eq 'explode';
+        $ctx->{io}->(sub { 1 }, sub { $done->({ content => [ { type => 'text', text => "ran $name" } ] }) });
+    }
+}
+
+sub async_server {
+    my ($tools) = @_;
+    my $cat = AsyncCatalog->new($tools // [
+        { name => 'check-disk', inputSchema => { type => 'object' } },
+        { name => 'explode',    inputSchema => { type => 'object' } },
+    ]);
+    return (CtrlExecMCP::Server->new(catalog => $cat, runner => AsyncRunner->new), $cat);
+}
+
+sub run_async {
+    my ($s, $msg) = @_;
+    my ($ios, @out) = (0);
+    my $ctx = { io => sub { my ($code, $cb) = @_; $ios++; $cb->($code->()) },
+                timer => sub { $_[1]->() } };
+    my $called = 0;
+    $s->handle_async($msg, $ctx, sub { $called++; @out = @_ });
+    return ($out[0], $ios, $called);
+}
+
+{
+    my ($s, $cat) = async_server();
+    my ($r, $ios, $called) = run_async($s, { jsonrpc => '2.0', id => 1, method => 'tools/list' });
+    is $r->{error}{code}, CtrlExecMCP::JsonRpc::JR_INVALID_REQUEST(), 'async: tools/list gated on initialize';
+    is $ios, 0, 'async: gate answered without a backend call';
+
+    ($r) = run_async($s, { jsonrpc => '2.0', id => 0, method => 'initialize', params => {} });
+    is $r->{result}{serverInfo}{name}, 'ctrl-exec-mcp', 'async: initialize';
+
+    ($r, undef, $called) = run_async($s, { jsonrpc => '2.0', method => 'notifications/initialized' });
+    ok $called && !defined $r, 'async: notification -> done(undef)';
+
+    ($r) = run_async($s, { jsonrpc => '2.0', id => 2, method => 'ping' });
+    is_deeply $r->{result}, {}, 'async: ping';
+
+    ($r, $ios) = run_async($s, { jsonrpc => '2.0', id => 3, method => 'tools/list' });
+    is scalar @{ $r->{result}{tools} }, 2, 'async: tools/list from the refreshed catalogue';
+    is $ios, 1, 'async: tools/list re-queries discovery through io';
+
+    ($r, $ios) = run_async($s, { jsonrpc => '2.0', id => 4, method => 'tools/call',
+        params => { name => 'check-disk' } });
+    is $r->{result}{content}[0]{text}, 'ran check-disk', 'async: tools/call result';
+    is $cat->{fetches}, 1, 'async: a built catalogue is not re-fetched for a call';
+
+    ($r) = run_async($s, { jsonrpc => '2.0', id => 5, method => 'tools/call', params => { name => 'nope' } });
+    is $r->{error}{code}, CtrlExecMCP::JsonRpc::JR_INVALID_PARAMS(), 'async: unknown tool -> -32602';
+
+    ($r) = run_async($s, { jsonrpc => '2.0', id => 6, method => 'tools/call', params => {} });
+    is $r->{error}{code}, CtrlExecMCP::JsonRpc::JR_INVALID_PARAMS(), 'async: missing name -> -32602';
+
+    ($r) = run_async($s, { jsonrpc => '2.0', id => 7, method => 'tools/call', params => { name => 'explode' } });
+    ok $r->{result}{isError} && $r->{result}{content}[0]{text} =~ /tool execution failed: boom/,
+        'async: runner failure -> isError result';
+
+    ($r) = run_async($s, { jsonrpc => '2.0', id => 8, method => 'resources/list' });
+    is $r->{error}{code}, CtrlExecMCP::JsonRpc::JR_METHOD_NOT_FOUND(), 'async: unknown method -> -32601';
+}
+
+{
+    my ($s, $cat) = async_server();
+    run_async($s, { jsonrpc => '2.0', id => 0, method => 'initialize' });
+    my ($r, $ios) = run_async($s, { jsonrpc => '2.0', id => 1, method => 'tools/call',
+        params => { name => 'check-disk' } });
+    is $cat->{fetches}, 1, 'async: first tools/call builds the catalogue through io';
+    is $r->{result}{content}[0]{text}, 'ran check-disk', 'async: then runs the call';
+}
+
 done_testing;

@@ -18,8 +18,9 @@ use CtrlExecMCP::JsonRpc qw(rpc_error JR_PARSE_ERROR JR_INVALID_REQUEST);
 # client re-initialises.
 #
 # `make_server->($token)` builds a fully-wired MCP server for an identity.
-# Socket handling lives in the entry point; this module is pure request->response
-# and is unit-tested without networking.
+# Socket handling lives in CtrlExecMCP::Transport::HttpServer; this module is
+# pure request->response (handle_request, or handle_request_async on the event
+# loop) and is unit-tested without networking.
 
 sub new {
     my ($class, %opts) = @_;
@@ -36,6 +37,27 @@ sub new {
 # Handle one parsed HTTP request. Args: method, path, headers (hashref with
 # lowercase keys), body (string). Returns { status, headers, body }.
 sub handle_request {
+    my ($self, %r) = @_;
+    my ($resp, $server, $msg, $hdr) = $self->_route_request(%r);
+    return $resp if $resp;
+    return _reply($server->handle($msg), $hdr);
+}
+
+# The same for the event loop: the response goes to $ctx->{respond}->($resp)
+# and the MCP server runs with $ctx (io, timer) so its backend calls do not
+# block the loop. Sessions, the bearer-token identity mapping and the error
+# mapping are shared with handle_request.
+sub handle_request_async {
+    my ($self, %r) = @_;
+    my $ctx = $r{ctx};
+    my ($resp, $server, $msg, $hdr) = $self->_route_request(%r);
+    return $ctx->{respond}->($resp) if $resp;
+    $server->handle_async($msg, $ctx, sub { $ctx->{respond}->(_reply($_[0], $hdr)) });
+}
+
+# Session lookup and request validation. Returns ($response) when the request
+# is answered here, or (undef, $server, $msg, \%headers) to dispatch.
+sub _route_request {
     my ($self, %r) = @_;
     my $method  = uc($r{method} // '');
     my $headers = $r{headers} // {};
@@ -76,10 +98,14 @@ sub handle_request {
         $server = $sess->{server};
     }
 
-    my $response = $server->handle($msg);
-
     my %hdr;
     $hdr{'Mcp-Session-Id'} = $new_sid if defined $new_sid;
+    return (undef, $server, $msg, \%hdr);
+}
+
+sub _reply {
+    my ($response, $hdr) = @_;
+    my %hdr = %$hdr;
     return _resp(202, \%hdr, '') unless defined $response;   # notification
 
     $hdr{'Content-Type'} = 'application/json';

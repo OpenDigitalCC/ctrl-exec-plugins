@@ -189,4 +189,80 @@ my $ACCEPT = { ok => 1, status => 202, data => { reqid => 'r1' } };
         [], 'absent optional arg omitted';
 }
 
+# --- call_async: the same outcome as call, with each API call through io and
+#     the pause between polls through timer ---
+sub sync_ctx {
+    my ($log, %o) = @_;
+    return {
+        io    => $o{io} // sub { my ($code, $cb) = @_; push @$log, 'io'; $cb->($code->()) },
+        timer => sub { my ($secs, $cb) = @_; push @$log, "timer $secs"; $cb->() },
+    };
+}
+
+{
+    my $api = FakeApi->new(
+        run    => { %$ACCEPT, raw => { content => 'x' } },
+        status => [
+            { ok => 1, data => { complete => JSON::PP::false, hosts => { 'web-01' => { status => 'running' } } } },
+            { ok => 1, data => { complete => JSON::PP::true, hosts => {
+                'web-01' => { status => 'done', exit => 0, stdout => "disk ok\n", stderr => '' } } } },
+        ],
+    );
+    my $r = runner(tools => { 'check-disk' => $TYPED }, api => $api);
+    my (@log, $res, $err);
+    my $io = sub {
+        my ($code, $cb) = @_;
+        my $v = $code->();
+        push @log, exists $v->{raw} ? 'io+raw' : 'io';
+        $cb->($v);
+    };
+    $r->call_async('check-disk', { hosts => ['web-01'], threshold => 85 },
+        sync_ctx(\@log, io => $io), sub { ($res, $err) = @_ });
+    ok !$err,                                       'async: no error';
+    is_deeply $api->{runs}[0]{args}, ['85'],        'async: argv rendered';
+    like $res->{content}[0]{text}, qr/disk ok/,     'async: stdout surfaced';
+    ok !$res->{isError},                            'async: success';
+    is_deeply \@log, ['io', 'io', 'timer 2', 'io'], 'async: run, poll, pause, poll - raw response not passed back';
+}
+
+{
+    my $api = FakeApi->new(run => $ACCEPT);
+    my $r = runner(tools => { 'check-disk' => $TYPED }, api => $api);
+    my ($res, $err);
+    $r->call_async('check-disk', {}, sync_ctx([], io => sub { $_[1]->(undef, 'timed out after 30s') }),
+        sub { ($res, $err) = @_ });
+    ok $res->{isError}, 'async: a failed API call is a dispatch failure';
+    like $res->{content}[0]{text}, qr/dispatch failed \(HTTP 599\): ctrl-exec API call: timed out after 30s/,
+        'async: naming the reason';
+}
+
+{
+    my $t = 0;
+    my $api = FakeApi->new(run => $ACCEPT);
+    my $r = CtrlExecMCP::Runner->new(
+        catalog => FakeCatalog->new({ 'check-disk' => $TYPED }),
+        api => $api, timeout => 5, now => sub { ($t += 10) - 10 },
+    );
+    my $polls = 0;
+    my $io = sub {
+        my ($code, $cb) = @_;
+        return $cb->($code->()) unless $polls++;     # the dispatch succeeds
+        $cb->(undef, 'timed out after 30s');         # every status call fails
+    };
+    my ($res, $err);
+    $r->call_async('check-disk', {}, sync_ctx([], io => $io), sub { ($res, $err) = @_ });
+    ok $res->{isError}, 'async: status calls failing until the deadline -> isError';
+    like $res->{content}[0]{text}, qr/No result for request r1/, 'async: as the sync path reports it';
+}
+
+{
+    my $api = FakeApi->new(run => $ACCEPT);
+    my $r = runner(tools => { 'check-disk' => $TYPED }, api => $api);
+    my (@log, $res, $err);
+    $r->call_async('check-disk', { threshold => 'high' }, sync_ctx(\@log), sub { ($res, $err) = @_ });
+    ok $res->{isError} && !@log, 'async: invalid arguments rejected without any API call';
+    $r->call_async('nope', {}, sync_ctx(\@log), sub { ($res, $err) = @_ });
+    like $err, qr/unknown tool: nope/, 'async: unknown tool reported as an error';
+}
+
 done_testing;

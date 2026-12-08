@@ -15,7 +15,7 @@
       "type": "library",
       "name": "perl",
       "version": "5.38",
-      "description": "Perl interpreter and core modules (JSON::PP, HTTP::Tiny, FindBin)",
+      "description": "Perl interpreter and core modules (JSON::PP, HTTP::Tiny, FindBin, POSIX, IO::Select, IO::Socket::INET, Time::HiRes)",
       "purl": "pkg:deb/debian/perl"
     }
   ]
