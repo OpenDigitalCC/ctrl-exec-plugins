@@ -6,7 +6,7 @@
     "component": {
       "type": "application",
       "name": "agent-file-transfer",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "description": "Agent-to-agent and agent-to-dispatcher file transfer for ctrl-exec: a map-limited sender, a throwaway-TLS receiver and dispatcher-coordinated relay scripts"
     }
   },
@@ -50,7 +50,7 @@
       "type": "library",
       "name": "coreutils",
       "version": "9",
-      "description": "realpath, sha256sum, timeout and stat in the sender",
+      "description": "realpath, sha256sum, timeout, stat, readlink and head in the sender",
       "purl": "pkg:deb/debian/coreutils"
     }
   ]

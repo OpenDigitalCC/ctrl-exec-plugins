@@ -12,6 +12,12 @@
 # The listener closes after one transfer or after --timeout, and this tool
 # stops it if the transfer fails.
 #
+# With --raw the agent sends one regular file as it is (no tar, no gzip), and
+# checks it against <file>.sha256 beside it when there is one; the result
+# (sidecar: ok, absent, mismatch, invalid) is printed. A mismatch or an invalid
+# sidecar fails the collect: exit 1, and a file that landed is kept as
+# <output>.failed.<epoch>.
+#
 # Requires:
 #   - agent-file-transfer installed and allowlisted on the agent, and the
 #     agent's map (agent-file-transfer.conf) permitting --path
@@ -29,6 +35,8 @@
 #                       binds to it (required)
 #   --port <n>          Transfer port, reachable from the agent (required)
 #   --timeout <n>       Transfer timeout in seconds (default: 300)
+#   --raw               One regular file, sent unchanged and checked against its
+#                       .sha256 sidecar when present
 #   --receiver <path>   agent-file-receive.sh on this host (default: beside this
 #                       tool, else on PATH)
 #   --api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
@@ -60,6 +68,7 @@ Usage: ce-collect-blob --host <agent> --path <path> --output <file> --address <a
   --address <addr>    Address on this host the agent connects to; the listener binds to it (required)
   --port <n>          Transfer port, must be reachable from the agent (required)
   --timeout <n>       Transfer timeout in seconds (default: 300)
+  --raw               One regular file, sent unchanged (no tar); checked against <file>.sha256 if present
   --receiver <path>   agent-file-receive.sh on this host (default: beside this tool, else PATH)
   --api-url <url>     ctrl-exec API base URL
   --socket <path>     ctrl-exec API unix socket (not with --api-url)
@@ -79,6 +88,7 @@ ADDRESS=''
 TRANSFER_PORT=''
 TIMEOUT=300
 RECEIVER=''
+RAW=0
 API_URL=''
 API_SOCKET=''
 TOKEN="${CTRL_EXEC_TOKEN:-}"
@@ -93,6 +103,7 @@ while [[ $# -gt 0 ]]; do
         --port)      TRANSFER_PORT="${2:-}"; shift 2 ;;
         --timeout)   TIMEOUT="${2:-}"; shift 2 ;;
         --receiver)  RECEIVER="${2:-}"; shift 2 ;;
+        --raw)       RAW=1; shift ;;
         --api-url)   API_URL="${2:-}"; shift 2 ;;
         --socket)    API_SOCKET="${2:-}"; shift 2 ;;
         --token)     TOKEN="${2:-}"; shift 2 ;;
@@ -188,13 +199,62 @@ cleanup() {
 }
 trap cleanup EXIT
 
+WHAT=archive
+CONFIRM_LIMIT=30
+if (( RAW )); then
+    WHAT=file
+    # The receiver hashes what it holds once the stream ends; for a file of
+    # several GB that alone can take longer than 30 seconds.
+    (( TIMEOUT <= CONFIRM_LIMIT )) || CONFIRM_LIMIT=$TIMEOUT
+fi
+
+# confirm_received: poll the local receiver until it reports the transfer;
+# sets RECEIVED_SIZE and RECEIVED_SHA. Non-zero (with the reason on stderr)
+# when it failed or was not confirmed within CONFIRM_LIMIT seconds.
+RECEIVED_SIZE=''
+RECEIVED_SHA=''
+confirm_received() {
+    local start out rc
+    start=$(date +%s)
+    while :; do
+        set +e
+        out="$("$RECEIVER" --status "$TRANSFER_ID" --output "$OUTPUT" 2>&1)"
+        rc=$?
+        set -e
+        if [[ "$rc" != 0 ]]; then
+            echo "Error: the receiver reports: ${out:-no status}" >&2
+            return 1
+        fi
+        RECEIVED_SIZE=$(echo "$out" | sed -n 's/^received://p' | head -1)
+        RECEIVED_SHA=$(echo "$out" | sed -n 's/^sha256://p' | head -1)
+        [[ -z "$RECEIVED_SIZE" ]] || return 0
+        if (( $(date +%s) - start > CONFIRM_LIMIT )); then
+            echo "Error: the ${WHAT} was not confirmed within ${CONFIRM_LIMIT} seconds of the sender finishing" >&2
+            return 1
+        fi
+        sleep 1
+    done
+}
+
 # ---------------------------------------------------------------------------
 # Step 1: start the local listener
 # ---------------------------------------------------------------------------
 
 echo "==> Starting a receiver on ${ADDRESS}:${TRANSFER_PORT} ..."
 
-RECV_OUT="$("$RECEIVER" --port "$TRANSFER_PORT" --output "$OUTPUT" --timeout "$TIMEOUT" --bind "$ADDRESS" </dev/null)" || {
+RECV_RAW=()
+if (( RAW )); then
+    # An older receiver refuses --raw as an unknown argument (exit 2); ask it
+    # first, with no --output, so nothing is started.
+    RECV_PROBE="$("$RECEIVER" --raw </dev/null 2>&1 >/dev/null || true)"
+    if [[ "$RECV_PROBE" == *"Unknown argument: --raw"* ]]; then
+        echo "Error: the local agent-file-receive.sh ($RECEIVER) does not support --raw; upgrade the plugin" >&2
+        exit 1
+    fi
+    RECV_RAW=(--raw)
+fi
+RECV_OUT="$("$RECEIVER" --port "$TRANSFER_PORT" --output "$OUTPUT" --timeout "$TIMEOUT" --bind "$ADDRESS" \
+    ${RECV_RAW[@]+"${RECV_RAW[@]}"} </dev/null)" || {
     echo "Error: the local receiver did not start" >&2
     exit 1
 }
@@ -223,10 +283,12 @@ SEND_REQUEST=$(jq -n \
     --arg dest "${DEST_ADDR}:${TRANSFER_PORT}" \
     --arg fp "$FINGERPRINT" \
     --arg timeout "$TIMEOUT" \
+    --argjson raw "$RAW" \
     '{
         hosts:    [$host],
         script:   "agent-file-transfer",
-        args:     ["--path", $path, "--dest", $dest, "--cert-fingerprint", $fp, "--timeout", $timeout],
+        args:     (["--path", $path, "--dest", $dest, "--cert-fingerprint", $fp, "--timeout", $timeout]
+                   + (if $raw == 1 then ["--raw"] else [] end)),
         username: $username,
         token:    $token
     }')
@@ -248,7 +310,27 @@ SEND_STDOUT=$(echo "$SEND_RESPONSE" | jq -r '.results[0].stdout // ""')
 SEND_STDERR=$(echo "$SEND_RESPONSE" | jq -r '.results[0].stderr // ""')
 [[ -z "$SEND_STDERR" ]] || echo "$SEND_STDERR" >&2
 
+SIDECAR=''
+(( RAW == 0 )) || SIDECAR=$(echo "$SEND_STDOUT" | sed -n 's/^sidecar://p' | head -1)
+
 if [[ "$SEND_EXIT" != "0" ]]; then
+    if (( RAW )) && [[ "$SEND_EXIT" == 2 && "$SEND_STDERR" == *"Unknown argument: --raw"* ]]; then
+        echo "Error: the agent's agent-file-transfer does not support --raw; upgrade the plugin on $AGENT_HOST" >&2
+        exit 1
+    fi
+    if (( RAW )) && [[ "$SIDECAR" == mismatch || "$SIDECAR" == invalid ]]; then
+        echo "Error: the file on $AGENT_HOST failed its .sha256 sidecar check (sidecar: $SIDECAR)" >&2
+        # A mismatch is found after the file was sent: wait for the receiver
+        # to finish with it, then keep it aside as a failed transfer.
+        if [[ "$SIDECAR" == mismatch ]]; then
+            confirm_received >/dev/null 2>&1 || true
+            if [[ -e "$OUTPUT" ]]; then
+                FAILED="${OUTPUT}.failed.$(date +%s)"
+                mv -f -- "$OUTPUT" "$FAILED" 2>/dev/null && echo "  The file that arrived is kept as $FAILED" >&2
+            fi
+        fi
+        exit 1
+    fi
     echo "Error: Sender failed on $AGENT_HOST (exit $SEND_EXIT)" >&2
     exit 1
 fi
@@ -264,29 +346,9 @@ SENT_SHA=$(echo "$SEND_STDOUT" | sed -n 's/^sha256://p' | head -1)
 # Step 3: confirm what arrived
 # ---------------------------------------------------------------------------
 
-echo "==> Waiting for the archive to be confirmed ..."
+echo "==> Waiting for the ${WHAT} to be confirmed ..."
 
-RECEIVED_SIZE=''
-RECEIVED_SHA=''
-START=$(date +%s)
-while :; do
-    set +e
-    STATUS_OUT="$("$RECEIVER" --status "$TRANSFER_ID" --output "$OUTPUT" 2>&1)"
-    STATUS_RC=$?
-    set -e
-    if [[ "$STATUS_RC" != 0 ]]; then
-        echo "Error: the receiver reports: ${STATUS_OUT:-no status}" >&2
-        exit 1
-    fi
-    RECEIVED_SIZE=$(echo "$STATUS_OUT" | sed -n 's/^received://p' | head -1)
-    RECEIVED_SHA=$(echo "$STATUS_OUT" | sed -n 's/^sha256://p' | head -1)
-    [[ -z "$RECEIVED_SIZE" ]] || break
-    if (( $(date +%s) - START > 30 )); then
-        echo "Error: the archive was not confirmed within 30 seconds of the sender finishing" >&2
-        exit 1
-    fi
-    sleep 1
-done
+confirm_received || exit 1
 
 if [[ "$RECEIVED_SIZE" != "$SENT_SIZE" || "$RECEIVED_SHA" != "$SENT_SHA" ]]; then
     echo "Error: what arrived is not what the agent sent" >&2
@@ -305,6 +367,7 @@ echo "  From:    $AGENT_HOST:$REMOTE_PATH"
 echo "  To:      $OUTPUT"
 echo "  Size:    ${RECEIVED_SIZE} bytes"
 echo "  SHA-256: $RECEIVED_SHA"
+(( RAW == 0 )) || echo "  Sidecar: ${SIDECAR:-not reported}"
 [[ -z "$SEND_REQID" ]] || echo "  Send ID: $SEND_REQID"
 echo ""
 echo "================================================================"

@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-06T15:26:53Z
+Generated: 2026-12-16T10:44:10Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -11,6 +11,7 @@ Generated: 2026-12-06T15:26:53Z
   PASS  --status unknown transfer -> exit 1
   PASS  every schema argv flag is declared and parsed
   PASS  schema marks the receiver destructive
+  PASS  receiver schema: raw is a boolean flag --raw
   PASS  ce-file-transfer no args -> nonzero (usage)
   PASS  ce-push-blob no args -> nonzero (usage)
   PASS  receiver exits 0 once the listener is up
@@ -147,8 +148,65 @@ Generated: 2026-12-06T15:26:53Z
   PASS  sender: a link inside a permitted tree is archived as a link, not followed
   PASS  sender: a file listed in the map is sent
   PASS  sender -> real receiver: --status reports received
+  PASS  raw: a regular file is sent (exit 0)
+  PASS  raw: the receiver reports the file's size
+  PASS  raw: the receiver reports the file's sha256
+  PASS  raw: the bytes that land are the file's, unwrapped
+  PASS  raw: size:<bytes> is the file's size
+  PASS  raw: sha256:<hex> is the file's sha256
+  PASS  raw: a matching sha256sum sidecar -> sidecar:ok
+  PASS  raw: sidecar form 'star' is accepted (exit 0)
+  PASS  raw: sidecar form 'star' -> sidecar:ok
+  PASS  raw: sidecar form 'bare' is accepted (exit 0)
+  PASS  raw: sidecar form 'bare' -> sidecar:ok
+  PASS  raw: sidecar form 'path' is accepted (exit 0)
+  PASS  raw: sidecar form 'path' -> sidecar:ok
+  PASS  raw: no sidecar -> exit 0
+  PASS  raw: no sidecar -> sidecar:absent
+  PASS  raw: a sidecar that does not match -> exit 1
+  PASS  raw: a sidecar that does not match -> sidecar:mismatch
+  PASS  raw: the mismatch is named
+  PASS  raw: invalid sidecar 'hex' -> exit 1
+  PASS  raw: invalid sidecar 'hex' -> sidecar:invalid
+  PASS  raw: invalid sidecar 'hex' -> nothing sent
+  PASS  raw: invalid sidecar 'other' -> exit 1
+  PASS  raw: invalid sidecar 'other' -> sidecar:invalid
+  PASS  raw: invalid sidecar 'other' -> nothing sent
+  PASS  raw: invalid sidecar 'big' -> exit 1
+  PASS  raw: invalid sidecar 'big' -> sidecar:invalid
+  PASS  raw: invalid sidecar 'big' -> nothing sent
+  PASS  raw: invalid sidecar 'two' -> exit 1
+  PASS  raw: invalid sidecar 'two' -> sidecar:invalid
+  PASS  raw: invalid sidecar 'two' -> nothing sent
+  PASS  raw: invalid sidecar 'lnk' -> exit 1
+  PASS  raw: invalid sidecar 'lnk' -> sidecar:invalid
+  PASS  raw: invalid sidecar 'lnk' -> nothing sent
+  PASS  raw: invalid sidecar 'sdir' -> exit 1
+  PASS  raw: invalid sidecar 'sdir' -> sidecar:invalid
+  PASS  raw: invalid sidecar 'sdir' -> nothing sent
+  PASS  raw: the target of a linked sidecar is left alone
+  PASS  raw: a sidecar outside the map -> sidecar:invalid
+  PASS  raw: a symlink -> exit 1
+  PASS  raw: a symlink is refused as 'symbolic link'
+  PASS  raw: a symlink -> nothing sent
+  PASS  raw: a directory -> exit 1
+  PASS  raw: a directory is refused as 'not a regular file'
+  PASS  raw: a directory -> nothing sent
+  PASS  raw: an empty file -> exit 1
+  PASS  raw: an empty file is refused as 'empty'
+  PASS  raw: an empty file -> nothing sent
+  PASS  raw: a path outside the map -> exit 1
+  PASS  raw: a path outside the map is refused as 'not permitted'
+  PASS  raw: a path outside the map -> nothing sent
+  PASS  raw: a symlink pointing out of the map -> exit 1
+  PASS  raw: a symlink pointing out of the map is refused as 'not permitted'
+  PASS  raw: a symlink pointing out of the map -> nothing sent
+  PASS  receiver --raw: data that is no archive is received
+  PASS  no --raw: a single file is still sent as a one-member gzip tar
+  PASS  no --raw: the sender prints no sidecar line
   PASS  sender schema: every argv flag is declared and parsed
   PASS  sender schema: read_only, not destructive
+  PASS  sender schema: raw is a boolean flag --raw
   PASS  ce-collect-blob no args -> nonzero (usage)
   PASS  ce-collect-blob without --address -> exit 2
   PASS  ce-collect-blob completes against the stub API (sync)
@@ -177,6 +235,38 @@ Generated: 2026-12-06T15:26:53Z
   PASS  the refusal reaches the caller (async)
   PASS  the local listener is stopped after a failed collect (async)
   PASS  a failed collect leaves no output file (async)
+  PASS  ce-collect-blob --raw completes
+  PASS  ce-collect-blob --raw: the landed file is the agent's file, byte for byte
+  PASS  ce-collect-blob --raw: reports the file's sha256
+  PASS  ce-collect-blob --raw: reports the sidecar result
+  PASS  ce-collect-blob --raw: the agent is asked for --raw
+  PASS  ce-collect-blob --raw: no status file left behind
+  PASS  ce-collect-blob --raw: a sidecar mismatch fails (exit 1)
+  PASS  ce-collect-blob --raw: the mismatch is named
+  PASS  ce-collect-blob --raw: no file is left at --output after a mismatch
+  PASS  ce-collect-blob --raw: the landed file is kept as .failed.<epoch>
+  PASS  ce-collect-blob --raw: the listener is closed after a mismatch
+  PASS  ce-collect-blob --raw: an invalid sidecar fails (exit 1)
+  PASS  ce-collect-blob --raw: the invalid sidecar is named
+  PASS  ce-collect-blob --raw: an invalid sidecar leaves no file
+  PASS  ce-collect-blob --raw of a directory fails (exit 1)
+  PASS  ce-collect-blob --raw of a directory: the refusal reaches the caller
+  PASS  ce-file-transfer --raw completes
+  PASS  ce-file-transfer --raw: the file arrives unchanged
+  PASS  ce-file-transfer --raw: reports the sidecar result
+  PASS  ce-file-transfer --raw: both sides are asked for --raw
+  PASS  ce-file-transfer --raw: the sender is given --timeout
+  PASS  ce-file-transfer --raw: a sidecar mismatch fails (exit 1)
+  PASS  ce-file-transfer --raw: the mismatch is named
+  PASS  no --raw: ce-collect-blob of one file completes
+  PASS  no --raw: ce-collect-blob of one file lands a gzip tar
+  PASS  no --raw: no run is asked for --raw
+  PASS  old sender: ce-collect-blob --raw fails (exit 1)
+  PASS  old sender: ce-collect-blob says the agent's sender needs upgrading
+  PASS  old sender: the local listener is stopped
+  PASS  old sender: no output file
+  PASS  old sender: ce-file-transfer --raw fails (exit 1)
+  PASS  old sender: ce-file-transfer says the sender needs upgrading
   PASS  ce-collect-blob --socket: a path below a permitted root completes
   PASS  ce-collect-blob --api-url with --socket is refused (exit 2)
   PASS  sender handed another receiver's fingerprint fails against the real receiver
@@ -263,5 +353,5 @@ Generated: 2026-12-06T15:26:53Z
   PASS  restart/sigkill-group-while-waiting: a new receive on the port works
   PASS  teardown: no receiver listener or server of this test is left running
 
-Results: 261 passed, 0 failed
+Results: 351 passed, 0 failed
 VERDICT: PASS

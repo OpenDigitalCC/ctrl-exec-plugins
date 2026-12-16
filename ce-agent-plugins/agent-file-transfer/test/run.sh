@@ -5,7 +5,8 @@
 # coordinator CLIs, the detached receiver on loopback (returns at once, its
 # listener is detached, --status reports pending / received / timedout), and
 # end-to-end pushes through test/stub-api.py (a token-checking stand-in for
-# the ctrl-exec API that runs the real receiver). Loopback ports only.
+# the ctrl-exec API that runs the real receiver), and --raw (one file sent
+# unchanged, checked against its .sha256 sidecar). Loopback ports only.
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RECV="$DIR/agent-file-receive.sh"
@@ -46,6 +47,8 @@ PY
   ok "every schema argv flag is declared and parsed" "" "$drift"
   dest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("destructive"))' "$SCHEMA")"
   ok "schema marks the receiver destructive" "True" "$dest"
+  rw="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["arguments"]["properties"].get("raw",{}).get("type"), [a.get("flag") for a in d["argv"] if a["arg"]=="raw"])' "$SCHEMA")"
+  ok "receiver schema: raw is a boolean flag --raw" "boolean ['--raw']" "$rw"
 else
   echo "  SKIP  python3 unavailable - schema consistency checks skipped"
 fi
@@ -450,6 +453,118 @@ b'; do
   ok "sender -> real receiver: --status reports received" received "$r"
   printf '%s\n' "$W/s/tree" > "$W/s/map"
 
+  # === --raw: one regular file sent unchanged, checked against its sidecar (T-168)
+  R="$W/s/tree/out"; mkdir -p "$R/dir"
+  head -c 200000 /dev/urandom > "$R/dump.bin"
+  RSHA="$(sha256sum "$R/dump.bin" | cut -d' ' -f1)"
+  ( cd "$R" && sha256sum dump.bin > dump.bin.sha256 )
+  cp "$R/dump.bin" "$R/star.bin"; printf '%s *star.bin\n' "$RSHA" > "$R/star.bin.sha256"
+  cp "$R/dump.bin" "$R/bare.bin"; printf '%s\n' "$RSHA" | tr 'a-f' 'A-F' > "$R/bare.bin.sha256"
+  cp "$R/dump.bin" "$R/path.bin"; printf '%s  /elsewhere/out/path.bin\n' "$RSHA" > "$R/path.bin.sha256"
+  cp "$R/dump.bin" "$R/none.bin"
+  head -c 1000 /dev/urandom > "$R/bad.bin"; printf '%s  bad.bin\n' "$RSHA" > "$R/bad.bin.sha256"
+  cp "$R/dump.bin" "$R/hex.bin"; printf 'not-a-sha256  hex.bin\n' > "$R/hex.bin.sha256"
+  cp "$R/dump.bin" "$R/other.bin"; printf '%s  dump.bin\n' "$RSHA" > "$R/other.bin.sha256"
+  cp "$R/dump.bin" "$R/big.bin"; { printf '%s  big.bin\n' "$RSHA"; head -c 5000 /dev/zero | tr '\0' '#'; } > "$R/big.bin.sha256"
+  cp "$R/dump.bin" "$R/two.bin"; printf '%s  two.bin\n%s  two.bin\n' "$RSHA" "$RSHA" > "$R/two.bin.sha256"
+  cp "$R/dump.bin" "$R/lnk.bin"; printf '%s  lnk.bin\n' "$RSHA" > "$W/s/other/lnk.sha256"
+  ln -s "$W/s/other/lnk.sha256" "$R/lnk.bin.sha256"
+  cp "$R/dump.bin" "$R/sdir.bin"; mkdir "$R/sdir.bin.sha256"
+  ln -s "$R/dump.bin" "$R/link.bin"
+  : > "$R/empty.bin"
+  printf 'plain\n' > "$W/s/other/out.bin"
+
+  # raw_send <label> <path> [sender]: a real receiver with --raw, then the
+  # sender with --raw; sets rc, out (sender stdout), err, RID, RO (output)
+  RN=0
+  raw_send(){
+    RN=$((RN+1)); P="$(freeport)"; PORTS="$PORTS|$P"; RO="$W/raw/$RN/got.bin"
+    local o; o="$(timeout 30 "$RECV" --port "$P" --output "$RO" --timeout 30 --raw </dev/null 2>/dev/null)"
+    local fp; fp="$(echo "$o" | field fingerprint)"; RID="$(echo "$o" | field id)"
+    out="$(timeout 60 "${3:-$SEND}" --path "$2" --dest "127.0.0.1:$P" --cert-fingerprint "${fp:-$WRONG}" --raw </dev/null 2>"$W/err")"; rc=$?
+    err="$(cat "$W/err")"
+  }
+  raw_stop(){ [ -z "${RID:-}" ] || "$RECV" --stop "$RID" --output "$RO" >/dev/null 2>&1; }
+
+  raw_send ok "$R/dump.bin"
+  ok "raw: a regular file is sent (exit 0)" 0 "$rc"
+  st="$(await_state "$RID" "$RO" 20)"
+  ok "raw: the receiver reports the file's size" "received:200000" "$(echo "$st" | head -1)"
+  ok "raw: the receiver reports the file's sha256" "$RSHA" "$(echo "$st" | field sha256)"
+  cmp -s "$R/dump.bin" "$RO" && r=same || r=differs
+  ok "raw: the bytes that land are the file's, unwrapped" same "$r"
+  ok "raw: size:<bytes> is the file's size" 200000 "$(echo "$out" | field size)"
+  ok "raw: sha256:<hex> is the file's sha256" "$RSHA" "$(echo "$out" | field sha256)"
+  ok "raw: a matching sha256sum sidecar -> sidecar:ok" ok "$(echo "$out" | field sidecar)"
+
+  for c in star bare path; do
+    raw_send "$c" "$R/$c.bin"
+    ok "raw: sidecar form '$c' is accepted (exit 0)" 0 "$rc"
+    ok "raw: sidecar form '$c' -> sidecar:ok" ok "$(echo "$out" | field sidecar)"
+    await_state "$RID" "$RO" 20 >/dev/null
+  done
+
+  raw_send none "$R/none.bin"
+  ok "raw: no sidecar -> exit 0" 0 "$rc"
+  ok "raw: no sidecar -> sidecar:absent" absent "$(echo "$out" | field sidecar)"
+  await_state "$RID" "$RO" 20 >/dev/null
+
+  raw_send mismatch "$R/bad.bin"
+  ok "raw: a sidecar that does not match -> exit 1" 1 "$rc"
+  ok "raw: a sidecar that does not match -> sidecar:mismatch" mismatch "$(echo "$out" | field sidecar)"
+  case "$err" in *"does not match its sidecar"*) r=named;; *) r="$err";; esac
+  ok "raw: the mismatch is named" named "$r"
+  await_state "$RID" "$RO" 20 >/dev/null
+
+  # invalid sidecars: refused before the connection, so nothing is sent
+  for c in hex other big two lnk sdir; do
+    raw_send "$c" "$R/$c.bin"
+    ok "raw: invalid sidecar '$c' -> exit 1" 1 "$rc"
+    ok "raw: invalid sidecar '$c' -> sidecar:invalid" invalid "$(echo "$out" | field sidecar)"
+    ok "raw: invalid sidecar '$c' -> nothing sent" pending "$(status_of "$RID" "$RO")"
+    raw_stop
+  done
+  [ "$(cat "$W/s/other/lnk.sha256")" = "$RSHA  lnk.bin" ] && r=untouched || r=changed
+  ok "raw: the target of a linked sidecar is left alone" untouched "$r"
+
+  # a sidecar the map does not permit (the map lists the file alone) is invalid
+  printf '%s\n' "$R/dump.bin" > "$W/s/map-one"; chmod 644 "$W/s/map-one"
+  AGENT_FILE_TRANSFER_MAP="$W/s/map-one" raw_send maponly "$R/dump.bin"
+  ok "raw: a sidecar outside the map -> sidecar:invalid" invalid "$(echo "$out" | field sidecar)"
+  raw_stop
+
+  # refusals with --raw: nothing sent
+  for c in "a symlink:$R/link.bin:symbolic link" "a directory:$R/dir:not a regular file" \
+           "an empty file:$R/empty.bin:empty" "a path outside the map:$W/s/other/out.bin:not permitted" \
+           "a symlink pointing out of the map:$W/s/tree/link-out:not permitted"; do
+    lbl="${c%%:*}"; rest="${c#*:}"; pth="${rest%%:*}"; why="${rest#*:}"
+    raw_send "$lbl" "$pth"
+    ok "raw: $lbl -> exit 1" 1 "$rc"
+    case "$err" in *"$why"*) r=named;; *) r="$err";; esac
+    ok "raw: $lbl is refused as '$why'" named "$r"
+    ok "raw: $lbl -> nothing sent" pending "$(status_of "$RID" "$RO")"
+    raw_stop
+  done
+
+  # the receiver with --raw takes data that is no archive; without it, refuses it
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/raw/plain/got.bin"
+  out="$(timeout 30 "$RECV" --port "$P" --output "$O" --timeout 30 --raw </dev/null 2>/dev/null)"
+  ID="$(echo "$out" | field id)"
+  echo "not an archive" | openssl s_client -connect "127.0.0.1:$P" -quiet -no_ign_eof -nocommands >/dev/null 2>&1
+  st="$(await_state "$ID" "$O" 20)"
+  ok "receiver --raw: data that is no archive is received" "received:15" "$(echo "$st" | head -1)"
+
+  # without --raw a single file still goes as a gzip tar archive
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/raw/tar/got.tar.gz"
+  o="$(timeout 30 "$RECV" --port "$P" --output "$O" --timeout 30 </dev/null 2>/dev/null)"
+  ID="$(echo "$o" | field id)"
+  out="$("$SEND" --path "$R/dump.bin" --dest "127.0.0.1:$P" --cert-fingerprint "$(echo "$o" | field fingerprint)" </dev/null 2>/dev/null)"
+  await_state "$ID" "$O" 20 >/dev/null
+  [ "$(tar -tzf "$O" 2>/dev/null)" = dump.bin ] && r=archive || r=other
+  ok "no --raw: a single file is still sent as a one-member gzip tar" archive "$r"
+  case "$out" in *sidecar:*) r=reported;; *) r=none;; esac
+  ok "no --raw: the sender prints no sidecar line" none "$r"
+
   # --- schema sidecar of the sender ---
   if command -v python3 >/dev/null 2>&1; then
     drift="$(python3 - "$SSCHEMA" "$SEND" <<'PY'
@@ -471,6 +586,8 @@ PY
     ok "sender schema: every argv flag is declared and parsed" "" "$drift"
     ro="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("read_only"), d.get("destructive"))' "$SSCHEMA")"
     ok "sender schema: read_only, not destructive" "True False" "$ro"
+    rw="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["arguments"]["properties"].get("raw",{}).get("type"), [a.get("flag") for a in d["argv"] if a["arg"]=="raw"])' "$SSCHEMA")"
+    ok "sender schema: raw is a boolean flag --raw" "boolean ['--raw']" "$rw"
   fi
 
   # === ce-collect-blob and the real sender through the stub API ============
@@ -523,6 +640,110 @@ PY
     ok "a failed collect leaves no output file ($mode)" none "$r"
     stop_stub
   done
+
+  # === --raw through the coordinators (T-168) ================================
+  start_real sync
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/dump.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" --raw \
+      --host agent-01 --path "$R/dump.bin" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "ce-collect-blob --raw completes" 0 "$rc"
+  cmp -s "$R/dump.bin" "$O" && r=same || r=differs
+  ok "ce-collect-blob --raw: the landed file is the agent's file, byte for byte" same "$r"
+  case "$out" in *"SHA-256: $RSHA"*) r=verified;; *) r="$out";; esac
+  ok "ce-collect-blob --raw: reports the file's sha256" verified "$r"
+  case "$out" in *"Sidecar: ok"*) r=ok;; *) r="$out";; esac
+  ok "ce-collect-blob --raw: reports the sidecar result" ok "$r"
+  grep -q '"--raw"' "$W/log" && r=passed || r=missing
+  ok "ce-collect-blob --raw: the agent is asked for --raw" passed "$r"
+  ls -A "$W/craw" | grep -q 'agent-file-receive' && r=left || r=tidy
+  ok "ce-collect-blob --raw: no status file left behind" tidy "$r"
+
+  : > "$W/log"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/bad.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" --raw \
+      --host agent-01 --path "$R/bad.bin" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "ce-collect-blob --raw: a sidecar mismatch fails (exit 1)" 1 "$rc"
+  case "$out" in *"sidecar check (sidecar: mismatch)"*) r=named;; *) r="$out";; esac
+  ok "ce-collect-blob --raw: the mismatch is named" named "$r"
+  [ -e "$O" ] && r=left || r=none
+  ok "ce-collect-blob --raw: no file is left at --output after a mismatch" none "$r"
+  ls "$O".failed.* >/dev/null 2>&1 && r=kept || r=missing
+  ok "ce-collect-blob --raw: the landed file is kept as .failed.<epoch>" kept "$r"
+  sleep 1
+  ss -tlnH "sport = :$P" | grep -q . && r=open || r=closed
+  ok "ce-collect-blob --raw: the listener is closed after a mismatch" closed "$r"
+
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/hex.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" --raw \
+      --host agent-01 --path "$R/hex.bin" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "ce-collect-blob --raw: an invalid sidecar fails (exit 1)" 1 "$rc"
+  case "$out" in *"sidecar: invalid"*) r=named;; *) r="$out";; esac
+  ok "ce-collect-blob --raw: the invalid sidecar is named" named "$r"
+  sleep 1
+  ls "$O"* >/dev/null 2>&1 && r=left || r=none
+  ok "ce-collect-blob --raw: an invalid sidecar leaves no file" none "$r"
+
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/dir.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" --raw \
+      --host agent-01 --path "$R/dir" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "ce-collect-blob --raw of a directory fails (exit 1)" 1 "$rc"
+  case "$out" in *"not a regular file"*) r=named;; *) r="$out";; esac
+  ok "ce-collect-blob --raw of a directory: the refusal reaches the caller" named "$r"
+
+  # agent -> agent with --raw
+  : > "$W/log"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/a2a.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-file-transfer" --raw \
+      --from agent-01 --to 127.0.0.1 --path "$R/dump.bin" --output "$O" --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "ce-file-transfer --raw completes" 0 "$rc"
+  cmp -s "$R/dump.bin" "$O" && r=same || r=differs
+  ok "ce-file-transfer --raw: the file arrives unchanged" same "$r"
+  case "$out" in *"Sidecar: ok"*) r=ok;; *) r="$out";; esac
+  ok "ce-file-transfer --raw: reports the sidecar result" ok "$r"
+  [ "$(grep -c '"--raw"' "$W/log")" -ge 2 ] && r=both || r=missing
+  ok "ce-file-transfer --raw: both sides are asked for --raw" both "$r"
+  grep 'run script=agent-file-transfer ' "$W/log" | grep -q '"--timeout", "60"' && r=passed || r=missing
+  ok "ce-file-transfer --raw: the sender is given --timeout" passed "$r"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/a2a-bad.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-file-transfer" --raw \
+      --from agent-01 --to 127.0.0.1 --path "$R/bad.bin" --output "$O" --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "ce-file-transfer --raw: a sidecar mismatch fails (exit 1)" 1 "$rc"
+  case "$out" in *"sidecar check (sidecar: mismatch)"*) r=named;; *) r="$out";; esac
+  ok "ce-file-transfer --raw: the mismatch is named" named "$r"
+
+  # without --raw the coordinators ask for no raw mode
+  : > "$W/log"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/plain.tar.gz"
+  CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" \
+      --host agent-01 --path "$R/dump.bin" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 >/dev/null 2>&1
+  ok "no --raw: ce-collect-blob of one file completes" 0 $?
+  [ "$(tar -tzf "$O" 2>/dev/null)" = dump.bin ] && r=archive || r=other
+  ok "no --raw: ce-collect-blob of one file lands a gzip tar" archive "$r"
+  grep -q '"--raw"' "$W/log" && r=asked || r=none
+  ok "no --raw: no run is asked for --raw" none "$r"
+  stop_stub
+
+  # an agent whose sender predates --raw: a clear error, nothing left behind
+  sed '/^ *--raw) /d' "$SEND" > "$W/old-sender.sh"; chmod +x "$W/old-sender.sh"
+  export STUB_SENDER="$W/old-sender.sh"; start_stub sync; unset STUB_SENDER
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/old.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-collect-blob" --raw \
+      --host agent-01 --path "$R/dump.bin" --output "$O" --address 127.0.0.1 --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "old sender: ce-collect-blob --raw fails (exit 1)" 1 "$rc"
+  case "$out" in *"agent's agent-file-transfer does not support --raw; upgrade the plugin"*) r=named;; *) r="$out";; esac
+  ok "old sender: ce-collect-blob says the agent's sender needs upgrading" named "$r"
+  sleep 1
+  ss -tlnH "sport = :$P" | grep -q . && r=open || r=closed
+  ok "old sender: the local listener is stopped" closed "$r"
+  [ -e "$O" ] && r=left || r=none
+  ok "old sender: no output file" none "$r"
+  P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/craw/old-a2a.bin"
+  out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-file-transfer" --raw \
+      --from agent-01 --to 127.0.0.1 --path "$R/dump.bin" --output "$O" --port "$P" --timeout 60 2>&1)"; rc=$?
+  ok "old sender: ce-file-transfer --raw fails (exit 1)" 1 "$rc"
+  case "$out" in *"does not support --raw; upgrade the plugin"*) r=named;; *) r="$out";; esac
+  ok "old sender: ce-file-transfer says the sender needs upgrading" named "$r"
+  stop_stub
 
   start_real sock
   P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/c-sock/got.tar.gz"

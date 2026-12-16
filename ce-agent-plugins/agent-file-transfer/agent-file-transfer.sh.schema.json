@@ -1,6 +1,6 @@
 {
-  "version": "1",
-  "description": "Send a file or directory, as a gzip tar archive, to a one-shot throwaway-TLS receiver (agent-file-receive). Only paths this host's map (agent-file-transfer.conf) permits can be sent. The receiver's certificate fingerprint is checked on the connection before the first byte is sent; a mismatch sends nothing. Prints size:<bytes> and sha256:<hex> of the stream. Reads only; writes nothing on this host.",
+  "version": "2",
+  "description": "Send a file or directory, as a gzip tar archive, to a one-shot throwaway-TLS receiver (agent-file-receive); with raw, send one regular file unchanged and check it against <file>.sha256 beside it when present (prints sidecar:ok, mismatch, absent or invalid; mismatch and invalid exit 1). Only paths this host's map (agent-file-transfer.conf) permits can be sent. The receiver's certificate fingerprint is checked on the connection before the first byte is sent; a mismatch sends nothing. Prints size:<bytes> and sha256:<hex> of the stream. Reads only; writes nothing on this host.",
   "read_only": true,
   "destructive": false,
   "arguments": {
@@ -9,7 +9,8 @@
       "path":             { "type": "string", "description": "Absolute path of the file or directory to send; must be one of the paths in this host's map, or below one." },
       "dest":             { "type": "string", "description": "The receiver as host:port (an IPv6 address in brackets)." },
       "cert_fingerprint": { "type": "string", "pattern": "^[0-9A-Fa-f:]{64,95}$", "description": "SHA-256 fingerprint of the receiver's certificate, as printed by the receiver's receive call." },
-      "timeout":          { "type": "integer", "minimum": 1, "description": "Seconds for the whole transfer (default 300)." }
+      "timeout":          { "type": "integer", "minimum": 1, "description": "Seconds for the whole transfer (default 300)." },
+      "raw":              { "type": "boolean", "description": "Send one regular file as it is (no tar, no gzip); a symlink or a directory is refused. Its .sha256 sidecar, when present, is checked." }
     },
     "required": ["path", "dest", "cert_fingerprint"]
   },
@@ -17,6 +18,7 @@
     { "arg": "path",             "flag": "--path" },
     { "arg": "dest",             "flag": "--dest" },
     { "arg": "cert_fingerprint", "flag": "--cert-fingerprint" },
-    { "arg": "timeout",          "flag": "--timeout" }
+    { "arg": "timeout",          "flag": "--timeout" },
+    { "arg": "raw",              "flag": "--raw" }
   ]
 }

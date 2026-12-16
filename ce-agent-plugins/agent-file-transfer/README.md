@@ -14,8 +14,9 @@ Five components:
 
 `agent-file-transfer.sh`
 : The sender, on the sending agent. Archives a file or directory the agent's
-  own map permits (gzip tar), checks the receiver's certificate fingerprint on
-  the connection, and only then streams the archive to it.
+  own map permits (gzip tar), or with `--raw` takes one regular file as it is,
+  checks the receiver's certificate fingerprint on the connection, and only
+  then streams the data to it.
 
 `agent-file-receive.sh`
 : The receiver, on the receiving agent (or, for `ce-collect-blob`, on the
@@ -33,7 +34,8 @@ Five components:
 `ce-collect-blob`
 : Coordinator. Pulls a file or directory from an agent to the dispatcher host:
   it starts a receiver on the dispatcher host, has the agent send to it, and
-  checks size and sha256.
+  checks size and sha256. With `--raw` it pulls one file unchanged and checks
+  it against its `.sha256` sidecar (see "Pulling one file unchanged").
 
 The sender and the receiver must be installed and allowlisted on their
 respective agents.
@@ -57,13 +59,14 @@ file to the receiving host).
 
 `agent-file-receive.sh` is one allowlisted script with three calls.
 
-Receive (`--port <n> --output <file> [--timeout <s>]`)
+Receive (`--port <n> --output <file> [--timeout <s>] [--raw]`)
 : Generates a throwaway cert, starts a **detached listener** (its own session,
   stdin/stdout/stderr on `/dev/null`) and returns at once with exit 0 and two
   lines on stdout: `fingerprint:<hex>` and `id:<hex>`. The ctrl-exec run is
   finished by then, so the coordinator has the fingerprint straight away; no
   `async` run is needed. The listener keeps its own `--timeout`, writes the
-  data to `--output`, verifies it as a gzip tar archive, deletes its cert, and
+  data to `--output`, verifies it as a gzip tar archive (not with `--raw`,
+  which takes the data as it is), deletes its cert, and
   records the result in a status file beside the output
   (`<output dir>/.agent-file-receive.<id>.status`). Status files older than
   a day are removed by the next receive call in that directory.
@@ -175,7 +178,7 @@ and says so.
 ## How the sender works
 
 `agent-file-transfer.sh --path <p> --dest <host:port> --cert-fingerprint <hex>
-[--timeout <s>]` is the call `ce-file-transfer` and `ce-collect-blob` make.
+[--timeout <s>] [--raw]` is the call `ce-file-transfer` and `ce-collect-blob` make.
 
 1. The path is checked against the agent's map (below). A refused path ends
    the call before any connection is made.
@@ -193,7 +196,90 @@ and says so.
 The archive is streamed: nothing is written to the sending agent's disk, so
 the profile needs no `writable` list. The format is a gzip tar, as the
 receiver checks (`tar -tzf`) what it receives. A single file is sent the same
-way, as a one-member archive.
+way, as a one-member archive, unless `--raw` is given (below).
+
+## Pulling one file unchanged
+
+`--raw` (on `ce-collect-blob` and `ce-file-transfer`, which pass it to both
+the sender and the receiver) sends one regular file as it is: no tar, no
+gzip. What lands is the file itself, and the sha256 reported is the file's
+own, so it can be compared with a checksum made where the file was written.
+
+- `--path` must name a regular file. A path that is itself a symbolic link, a
+  directory or anything else is refused, and so is an empty file. The map
+  check is the one above, unchanged.
+- The file is read once: its size and sha256 are measured while it streams.
+- When `<file>.sha256` lies beside it, the sender checks the file against it.
+  The sidecar must be a regular file (a link is never read), permitted by the
+  map, at most 4 KiB, and hold one line: a `sha256sum` line (`<hex>  <name>`
+  or `<hex> *<name>`, where the last part of the name is the file's name) or
+  the 64 hex digits alone. The result is reported as `sidecar:ok`,
+  `sidecar:absent` (no sidecar), `sidecar:mismatch` or `sidecar:invalid`
+  (unreadable, too large, linked, outside the map, or naming another file).
+- An invalid sidecar is found before the connection is made, so nothing is
+  sent. A mismatch can only be found once the file has been read, so the file
+  has been sent by then: `ce-collect-blob` keeps what landed as
+  `<output>.failed.<epoch>`; `ce-file-transfer` reports it and the file on the
+  receiving agent stays at `--output`, to be removed there.
+- Either way the tool exits 1, and on success it prints the sidecar result
+  beside the size and sha256.
+- A map that lists the file alone does not permit its sidecar: list the
+  directory, or the sidecar as well.
+- An agent whose `agent-file-transfer` predates `--raw` refuses the call; the
+  tool then says the agent's sender does not support `--raw` and the plugin
+  must be upgraded there. Nothing is sent.
+
+Example: an application writes its exports, each with a `.sha256` beside it,
+to `/srv/app/transfer/out/` on `db-01`, whose map lists that directory:
+
+```
+# /etc/ctrl-exec-agent/agent-file-transfer.conf on db-01
+/srv/app/transfer/out
+```
+
+```
+/srv/app/transfer/out/db-2026-12-16.dump
+/srv/app/transfer/out/db-2026-12-16.dump.sha256
+/srv/app/transfer/out/filestore-2026-12-16.tar.zst
+/srv/app/transfer/out/filestore-2026-12-16.tar.zst.sha256
+/srv/app/transfer/out/manifest-2026-12-16.json
+/srv/app/transfer/out/manifest-2026-12-16.json.sha256
+```
+
+Each file is pulled on its own (192.0.2.10 is the dispatcher host as `db-01`
+reaches it):
+
+```bash
+ce-collect-blob --raw \
+  --host db-01 \
+  --path /srv/app/transfer/out/filestore-2026-12-16.tar.zst \
+  --address 192.0.2.10 \
+  --port 9100 \
+  --timeout 3600 \
+  --output /srv/inbox/db-01/filestore-2026-12-16.tar.zst
+```
+
+The output ends with the size, the sha256 and `Sidecar: ok`.
+
+### Large files: time and restarts
+
+- `--timeout` (default 300 seconds) bounds the whole transfer, on the sender
+  and on the listener. A file of several GB needs it raised to cover the
+  transfer at the slowest expected rate with a margin: for example 5 GB at
+  20 MB/s is about 250 seconds, so give at least 600; at 5 MB/s, at least
+  1800.
+- There is no resume. A transfer that fails or times out restarts from the
+  first byte when it is run again; the partial file is kept as
+  `<output>.failed.<epoch>` and can be removed.
+
+### The agent connects back to the dispatcher host
+
+With `ce-collect-blob` the data connection is made by the agent: it connects
+to `--address:--port` on the dispatcher host, where the listener waits. That
+port must be reachable from the agent (routing, firewalls and NAT on the way,
+and the dispatcher host's own firewall). A machine that the dispatcher can
+reach but that cannot connect back to the dispatcher host cannot be collected
+from this way.
 
 ### What the sender may read: the agent's map
 
@@ -291,7 +377,8 @@ the intermediate file, and doubles the transfer time. The direct method
 
 ## Dependencies
 
-Sending agent: `openssl`, `tar`, `realpath`, `sha256sum` and `timeout`
+Sending agent: `openssl`, `tar`, `realpath`, `sha256sum`, `timeout`, and for
+`--raw` `stat`, `readlink` and `head`
 (coreutils), bash 4.
 
 Receiving agent: bash, `openssl`, `tar`, `setsid`, `sha256sum`. The
@@ -408,6 +495,7 @@ dispatcher host, as the calling user, and needs no entry for that.
 --output <path>     Destination path on the receiving agent (required)
 --port <n>          Transfer port - must be reachable from sender to receiver (required)
 --timeout <n>       Transfer timeout in seconds (default: 300)
+--raw               One regular file, sent unchanged and checked against its .sha256 sidecar
 --api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
 --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET)
 --token <token>     Auth token (default: $CTRL_EXEC_TOKEN)
@@ -483,6 +571,7 @@ when the environment sets both. With neither, the URL defaults to
 --address <addr>    Address on the dispatcher host the agent connects to (required)
 --port <n>          Transfer port - must be reachable from the agent to --address (required)
 --timeout <n>       Transfer timeout in seconds (default: 300)
+--raw               One regular file, sent unchanged and checked against its .sha256 sidecar
 --receiver <path>   agent-file-receive.sh on this host (default: beside the tool, else PATH)
 --api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
 --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET)
@@ -499,6 +588,8 @@ created when missing); the tool then compares the size and sha256 the agent
 reports for the stream with those of the file, and on a difference exits 1 and
 keeps the file as `<output>.failed.<epoch>`. A transfer the agent's map refuses
 exits 1 with the agent's `path not permitted`, leaves no listener and no file.
+With `--raw` the file lands unchanged and the sidecar result is printed; see
+"Pulling one file unchanged".
 
 ### agent-file-transfer (on the sending agent)
 
@@ -507,10 +598,13 @@ exits 1 with the agent's `path not permitted`, leaves no listener and no file.
 --dest <host:port>          The receiver; an IPv6 address in brackets
 --cert-fingerprint <hex>    SHA-256 fingerprint of the receiver's certificate
 --timeout <s>               Seconds for the whole transfer (default 300)
+--raw                       Send one regular file as it is; check <file>.sha256 when present
 ```
 
-Stdout on success: `size:<bytes>` and `sha256:<hex>`. Exit 0 sent, 1 refused
-or failed, 2 bad usage. `--path` is one path, not a glob.
+Stdout on success: `size:<bytes>` and `sha256:<hex>`, and with `--raw`
+`sidecar:<ok|absent>` (`sidecar:mismatch` or `sidecar:invalid` come with exit
+1). Exit 0 sent, 1 refused or failed, 2 bad usage. `--path` is one path, not a
+glob.
 
 ### agent-file-receive (on the receiving agent)
 
@@ -519,6 +613,7 @@ or failed, 2 bad usage. `--path` is one path, not a glob.
 --output <file>     Output path for the archive (receive and status)
 --timeout <n>       Seconds the listener waits (receive, default 300)
 --bind <addr>       Listen on this address only (receive, default every address)
+--raw               Take the data as it is, no gzip-tar check (receive)
 --status <id>       Report the transfer <id> printed by the receive call
 --stop <id>         Close the listener of transfer <id> (a send that failed)
 ```
@@ -608,7 +703,10 @@ No data on dispatcher
 
 ## Limitations
 
-- The transfer port must be open from the sending agent to the receiving agent.
+- `--raw` sends one file per call; there is no resume, and a failed transfer
+  starts again from the first byte.
+- The transfer port must be open from the sending agent to the receiving agent
+  (for `ce-collect-blob`, from the agent to `--address` on the dispatcher host).
   This is the primary deployment constraint - agents on different networks or
   behind NAT may not have a direct path. Use the relay pattern (see above) when
   a direct path is not available.

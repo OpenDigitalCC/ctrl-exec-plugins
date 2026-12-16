@@ -28,6 +28,9 @@
 #   --output <path>     Destination path on the receiving agent (required)
 #   --port <n>          Transfer port - must be reachable from sender to receiver (required)
 #   --timeout <n>       Transfer timeout in seconds (default: 300)
+#   --raw               One regular file, sent unchanged (no tar) and checked
+#                       against its .sha256 sidecar on the sender when present;
+#                       a sidecar mismatch or an invalid sidecar fails (exit 1)
 #   --api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
 #   --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET);
 #                       mutually exclusive with --api-url. The peer uid is then
@@ -71,6 +74,7 @@ Usage: ce-file-transfer --from <agent> --to <agent> --path <path> --output <path
   --output <path>     Destination path on the receiving agent (required)
   --port <n>          Transfer port, must be reachable from sender to receiver (required)
   --timeout <n>       Transfer timeout in seconds (default: 300)
+  --raw               One regular file, sent unchanged (no tar); checked against <file>.sha256 if present
   --api-url <url>     ctrl-exec API base URL
   --socket <path>     ctrl-exec API unix socket (not with --api-url)
   --token <token>     Auth token
@@ -88,6 +92,7 @@ COLLECT_PATH=''
 OUTPUT=''
 TRANSFER_PORT=''
 TIMEOUT=300
+RAW=0
 API_URL=''
 API_SOCKET=''
 TOKEN="${CTRL_EXEC_TOKEN:-}"
@@ -101,6 +106,7 @@ while [[ $# -gt 0 ]]; do
         --output)    OUTPUT="${2:-}"; shift 2 ;;
         --port)      TRANSFER_PORT="${2:-}"; shift 2 ;;
         --timeout)   TIMEOUT="${2:-}"; shift 2 ;;
+        --raw)       RAW=1; shift ;;
         --api-url)   API_URL="${2:-}"; shift 2 ;;
         --socket)    API_SOCKET="${2:-}"; shift 2 ;;
         --token)     TOKEN="${2:-}"; shift 2 ;;
@@ -184,10 +190,12 @@ RECV_REQUEST=$(jq -n \
     --arg port "$TRANSFER_PORT" \
     --arg output "$OUTPUT" \
     --arg timeout "$TIMEOUT" \
+    --argjson raw "$RAW" \
     '{
         hosts:    [$host],
         script:   "agent-file-receive",
-        args:     ["--port", $port, "--output", $output, "--timeout", $timeout],
+        args:     (["--port", $port, "--output", $output, "--timeout", $timeout]
+                   + (if $raw == 1 then ["--raw"] else [] end)),
         username: $username,
         token:    $token
     }')
@@ -227,7 +235,11 @@ TRANSFER_ID=$(echo "$RECV_STDOUT" | grep '^id:' \
 
 if [[ "$RECV_EXIT" != "0" || -z "$FINGERPRINT" || -z "$TRANSFER_ID" ]]; then
     echo "Error: Receiver did not start on $TO_HOST (exit ${RECV_EXIT:-unknown})" >&2
-    echo "$RECV_RESPONSE" | jq -r '.results[0].stderr // ""' >&2
+    RECV_STDERR=$(echo "$RECV_RESPONSE" | jq -r '.results[0].stderr // ""')
+    echo "$RECV_STDERR" >&2
+    if (( RAW )) && [[ "$RECV_EXIT" == 2 && "$RECV_STDERR" == *"Unknown argument: --raw"* ]]; then
+        echo "Error: the agent-file-receive on $TO_HOST does not support --raw; upgrade the plugin there" >&2
+    fi
     exit 1
 fi
 
@@ -276,10 +288,13 @@ SEND_REQUEST=$(jq -n \
     --arg path "$COLLECT_PATH" \
     --arg dest "${TO_HOST}:${TRANSFER_PORT}" \
     --arg fp "$FINGERPRINT" \
+    --arg timeout "$TIMEOUT" \
+    --argjson raw "$RAW" \
     '{
         hosts:    [$host],
         script:   "agent-file-transfer",
-        args:     ["--path", $path, "--dest", $dest, "--cert-fingerprint", $fp],
+        args:     (["--path", $path, "--dest", $dest, "--cert-fingerprint", $fp]
+                   + (if $raw == 1 then ["--raw", "--timeout", $timeout] else [] end)),
         username: $username,
         token:    $token
     }')
@@ -304,7 +319,21 @@ SEND_STDERR=$(echo "$SEND_RESPONSE" | jq -r '.results[0].stderr // ""')
 
 [[ -n "$SEND_STDERR" ]] && echo "$SEND_STDERR" >&2
 
+SIDECAR=''
+(( RAW == 0 )) || SIDECAR=$(echo "$SEND_STDOUT" | sed -n 's/^sidecar://p' | head -1)
+
 if [[ "$SEND_EXIT" != "0" ]]; then
+    if (( RAW )) && [[ "$SEND_EXIT" == 2 && "$SEND_STDERR" == *"Unknown argument: --raw"* ]]; then
+        echo "Error: the agent's agent-file-transfer on $FROM_HOST does not support --raw; upgrade the plugin there" >&2
+        exit 1
+    fi
+    if (( RAW )) && [[ "$SIDECAR" == mismatch || "$SIDECAR" == invalid ]]; then
+        echo "Error: the file on $FROM_HOST failed its .sha256 sidecar check (sidecar: $SIDECAR)" >&2
+        if [[ "$SIDECAR" == mismatch ]]; then
+            echo "  The file was sent before the check could fail: on $TO_HOST, $OUTPUT is not to be used; remove it" >&2
+        fi
+        exit 1
+    fi
     echo "Error: Sender script failed on $FROM_HOST (exit $SEND_EXIT)" >&2
     exit 1
 fi
@@ -324,6 +353,9 @@ RECEIVED_SIZE=''
 RECEIVED_SHA=''
 CONFIRM_START=$(date +%s)
 CONFIRM_LIMIT=30
+# With --raw the file may be several GB, and the receiver hashes it once the
+# stream ends: allow it up to --timeout to confirm.
+(( RAW == 0 || TIMEOUT <= CONFIRM_LIMIT )) || CONFIRM_LIMIT=$TIMEOUT
 
 STATUS_REQUEST=$(jq -n \
     --arg host "$TO_HOST" \
@@ -389,6 +421,7 @@ echo "  Port:    $TRANSFER_PORT"
 [[ -n "$ARCHIVE_SIZE" ]]  && echo "  Sent:    ${ARCHIVE_SIZE} bytes"
 [[ -n "$RECEIVED_SIZE" ]] && echo "  Recvd:   ${RECEIVED_SIZE} bytes"
 [[ -n "$RECEIVED_SHA" ]]  && echo "  SHA-256: $RECEIVED_SHA"
+(( RAW == 0 ))            || echo "  Sidecar: ${SIDECAR:-not reported}"
 [[ -n "$SEND_REQID" ]]    && echo "  Send ID: $SEND_REQID"
 [[ -n "$RECV_REQID" ]]    && echo "  Recv ID: $RECV_REQID"
 echo ""

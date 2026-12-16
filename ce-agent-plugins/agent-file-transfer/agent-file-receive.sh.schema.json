@@ -1,6 +1,6 @@
 {
-  "version": "2",
-  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout. With stop (a transfer id) and the same output it closes that transfer's listener, or its server when the listener has died. A receive on a port already in use is refused with exit 2 and names the holder.",
+  "version": "3",
+  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With raw the data is taken as it is (no gzip-tar check), for a sender's raw single file. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout. With stop (a transfer id) and the same output it closes that transfer's listener, or its server when the listener has died. A receive on a port already in use is refused with exit 2 and names the holder.",
   "destructive": true,
   "arguments": {
     "type": "object",
@@ -10,7 +10,8 @@
       "timeout": { "type": "integer", "description": "Seconds the listener waits for the connection and transfer (receive call, default 300)." },
       "bind":    { "type": "string", "description": "Listen on this address only (receive call; default every address)." },
       "status":  { "type": "string", "description": "Transfer id returned by an earlier receive call; makes this a status call." },
-      "stop":    { "type": "string", "description": "Transfer id returned by an earlier receive call; closes its listener (a send that failed)." }
+      "stop":    { "type": "string", "description": "Transfer id returned by an earlier receive call; closes its listener (a send that failed)." },
+      "raw":     { "type": "boolean", "description": "Receive call: take the data as it is, without the gzip-tar check (a single file sent unchanged)." }
     },
     "required": ["output"]
   },
@@ -20,6 +21,7 @@
     { "arg": "timeout", "flag": "--timeout" },
     { "arg": "bind",    "flag": "--bind" },
     { "arg": "status",  "flag": "--status" },
-    { "arg": "stop",    "flag": "--stop" }
+    { "arg": "stop",    "flag": "--stop" },
+    { "arg": "raw",     "flag": "--raw" }
   ]
 }

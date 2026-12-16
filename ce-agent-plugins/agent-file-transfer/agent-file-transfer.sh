@@ -6,7 +6,19 @@
 # through ctrl-exec:
 #
 #   agent-file-transfer.sh --path <p> --dest <host:port> --cert-fingerprint <hex>
-#                          [--timeout <seconds>]
+#                          [--timeout <seconds>] [--raw]
+#
+# --raw sends one regular file as it is (no tar, no gzip): --path must name a
+# regular file, not a symlink and not a directory, and the map check is the
+# same. Its size and sha256 are measured while it streams (one read). When
+# <file>.sha256 lies beside it, that sidecar must be a regular file (not a
+# link) the map permits, at most 4 KiB, holding one line: a sha256sum line
+# ("<hex>  <name>" or "<hex> *<name>", the name's last component being the
+# file's name) or the 64 hex digits alone. After the stream the file's
+# sha256 is compared with it and the result is printed (sidecar:ok,
+# sidecar:mismatch, sidecar:absent, sidecar:invalid); mismatch and invalid exit
+# 1. An invalid sidecar is found before the connection is made, so nothing is
+# sent. An empty file is refused (the receiver waits for data).
 #
 # What may be read: only what this host's map allows. The map is
 #   /etc/ctrl-exec-agent/agent-file-transfer.conf   (or $AGENT_FILE_TRANSFER_MAP)
@@ -30,6 +42,7 @@
 # Output: on success, stdout carries
 #   size:<bytes>       size of the archive stream
 #   sha256:<hex>       SHA-256 of the archive stream
+#   sidecar:<result>   with --raw only: ok, mismatch, absent or invalid
 # Exit 0 sent, 1 refused or failed, 2 bad usage or missing tool.
 
 set -euo pipefail
@@ -42,12 +55,13 @@ PROTECTED=(/etc/ctrl-exec-agent /etc/ctrl-exec-dispatcher)
 
 usage() {
     cat >&2 <<EOF
-Usage: agent-file-transfer.sh --path <path> --dest <host:port> --cert-fingerprint <hex> [--timeout <s>]
+Usage: agent-file-transfer.sh --path <path> --dest <host:port> --cert-fingerprint <hex> [--timeout <s>] [--raw]
 
   --path <path>               File or directory to send (must be permitted by the host's map)
   --dest <host:port>          The receiver (an IPv6 address in brackets: [::1]:9000)
   --cert-fingerprint <hex>    SHA-256 fingerprint of the receiver's certificate
   --timeout <s>               Seconds for the whole transfer (default 300)
+  --raw                       Send one regular file as it is (no tar); check <file>.sha256 if present
 EOF
     exit 2
 }
@@ -65,6 +79,8 @@ SRC=''
 DEST=''
 WANT_FP=''
 TIMEOUT=300
+RAW=0
+SIDECAR_MAX=4096
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -72,6 +88,7 @@ while [[ $# -gt 0 ]]; do
         --dest)             DEST="${2:-}"; shift 2 ;;
         --cert-fingerprint) WANT_FP="${2:-}"; shift 2 ;;
         --timeout)          TIMEOUT="${2:-}"; shift 2 ;;
+        --raw)              RAW=1; shift ;;
         *) echo "Error: Unknown argument: $1" >&2; usage ;;
     esac
 done
@@ -152,6 +169,77 @@ PARENT="$(dirname "$REAL")"
 BASE="$(basename "$REAL")"
 
 # ---------------------------------------------------------------------------
+# --raw: one regular file, opened once, and its sidecar
+# ---------------------------------------------------------------------------
+
+# fd_is <fd> <real path>: the open descriptor is that path (so the file was
+# not swapped for a link or another file between the checks and the open)
+# and a regular file.
+fd_is() {
+    [[ "$(readlink "/proc/$$/fd/$1" 2>/dev/null)" == "$2" && -f "/proc/$$/fd/$1" ]]
+}
+
+SIDECAR=absent
+SIDE_SHA=''
+if (( RAW )); then
+    [[ ! -L "$SRC" ]] || fail "--raw: the path is a symbolic link; give the file itself"
+    [[ -f "$REAL" ]]  || fail "--raw: the path is not a regular file (a directory is sent without --raw)"
+    { exec {FILE_FD}<"$REAL"; } 2>/dev/null || fail "--raw: cannot read the file"
+    fd_is "$FILE_FD" "$REAL" || fail "--raw: the file changed while it was being opened"
+    [[ -s "/proc/$$/fd/$FILE_FD" ]] || fail "--raw: the file is empty; nothing to send"
+
+    # The sidecar is read only when it is a regular file in its own right (no
+    # link, and inside the map); anything else is invalid, never followed.
+    side="${REAL}.sha256"
+    side_bad() { echo "Error: --raw: sidecar ${side}: $*" >&2; SIDECAR=invalid; }
+    if [[ -L "$side" ]]; then
+        side_bad "is a symbolic link; it is not read"
+    elif [[ -e "$side" ]]; then
+        if [[ ! -f "$side" ]]; then
+            side_bad "is not a regular file"
+        elif ! permitted "$side"; then
+            side_bad "is not permitted by the map of this host (list the directory, or the sidecar too)"
+        elif ! { exec {SIDE_FD}<"$side"; } 2>/dev/null; then
+            side_bad "cannot be read"
+        elif ! fd_is "$SIDE_FD" "$side"; then
+            side_bad "changed while it was being opened"
+        else
+            side_size="$(stat -L -c '%s' "/proc/$$/fd/$SIDE_FD" 2>/dev/null)" || side_size=''
+            side_text=''
+            if [[ "$side_size" =~ ^[0-9]+$ ]] && (( side_size <= SIDECAR_MAX )); then
+                side_text="$(head -c "$SIDECAR_MAX" <&"$SIDE_FD" | tr -d '\r')" || side_text=''
+            fi
+            exec {SIDE_FD}<&-
+            side_lines=()
+            while IFS= read -r l; do
+                [[ "$l" =~ ^[[:space:]]*$ ]] || side_lines+=("$l")
+            done <<< "$side_text"
+            if ! [[ "$side_size" =~ ^[0-9]+$ ]] || (( side_size > SIDECAR_MAX )); then
+                side_bad "is larger than ${SIDECAR_MAX} bytes"
+            elif (( ${#side_lines[@]} != 1 )); then
+                side_bad "must hold exactly one line"
+            elif [[ "${side_lines[0]}" =~ ^[[:space:]]*([0-9A-Fa-f]{64})[[:space:]]*$ ]]; then
+                SIDE_SHA="${BASH_REMATCH[1],,}"
+            elif [[ "${side_lines[0]}" =~ ^([0-9A-Fa-f]{64})\ [\ *](.+)$ ]]; then
+                SIDE_SHA="${BASH_REMATCH[1],,}"
+                side_name="${BASH_REMATCH[2]}"
+                if [[ "${side_name##*/}" != "$BASE" ]]; then
+                    SIDE_SHA=''
+                    side_bad "names another file ('${side_name}', not '${BASE}')"
+                fi
+            else
+                side_bad "is not a sha256sum line or 64 hex digits"
+            fi
+            [[ "$SIDECAR" == invalid ]] || SIDECAR=present
+        fi
+    fi
+    if [[ "$SIDECAR" == invalid ]]; then
+        echo "sidecar:invalid"
+        exit 1
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # Connect, pin, stream
 # ---------------------------------------------------------------------------
 
@@ -206,13 +294,21 @@ fi
 cat <&"$SC_OUT" >/dev/null 2>&1 {SC_IN}>&- &
 DRAIN_PID=$!
 
-# Stream the archive; fd 3 (the capture pipe of the substitution) gets the
-# byte count and the sha256 of the stream. Nothing is written to disk.
+# Stream the archive (or, with --raw, the file's own bytes, read once); fd 3
+# (the capture pipe of the substitution) gets the byte count and the sha256 of
+# the stream. Nothing is written to disk.
 rc=0
-COUNTS="$( {
-    tar -czf - -C "$PARENT" -- "$BASE" \
-        | tee >(wc -c >&3) >(sha256sum >&3) >&"$SC_IN"
-} 3>&1 )" || rc=$?
+if (( RAW )); then
+    COUNTS="$( {
+        tee >(wc -c >&3) >(sha256sum >&3) <&"$FILE_FD" >&"$SC_IN"
+    } 3>&1 )" || rc=$?
+    exec {FILE_FD}<&-
+else
+    COUNTS="$( {
+        tar -czf - -C "$PARENT" -- "$BASE" \
+            | tee >(wc -c >&3) >(sha256sum >&3) >&"$SC_IN"
+    } 3>&1 )" || rc=$?
+fi
 
 # Close our side: s_client then ends the connection (-no_ign_eof).
 exec {SC_IN}>&-
@@ -228,3 +324,15 @@ SHA="$(echo "$COUNTS" | grep -E '^[0-9a-f]{64} ' | head -1 | cut -d' ' -f1)" || 
 
 echo "size:${SIZE}"
 echo "sha256:${SHA}"
+
+if (( RAW )); then
+    if [[ "$SIDECAR" == absent ]]; then
+        echo "sidecar:absent"
+    elif [[ "$SHA" == "$SIDE_SHA" ]]; then
+        echo "sidecar:ok"
+    else
+        echo "sidecar:mismatch"
+        echo "Error: --raw: the file does not match its sidecar ${REAL}.sha256 (sidecar ${SIDE_SHA}, file ${SHA})" >&2
+        exit 1
+    fi
+fi

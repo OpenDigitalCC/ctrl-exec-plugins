@@ -18,6 +18,9 @@
 #   --output <file>    Output path for received archive (required)
 #   --timeout <n>      Seconds to wait for connection and transfer (default: 300)
 #   --bind <addr>      Listen on this address only (default: every address)
+#   --raw              Take the data as it is: no gzip-tar check (the sender's
+#                      --raw, one file sent unchanged). Everything else is the
+#                      same: size and sha256 are reported by --status.
 #
 # Status:
 #   --status <id>      Report the transfer <id> started earlier (as printed by
@@ -43,7 +46,8 @@
 #
 # Stdout of a --status call:
 #   pending                 Listener running, transfer not finished
-#   received:<bytes>        Archive received and verified (size on disk)
+#   received:<bytes>        Archive received and verified (size on disk);
+#                           with --raw, the data received (no archive check)
 #   sha256:<hex>            SHA-256 of the received file (follows received:)
 #   failed:<reason>         Transfer or verification error (exit 1). Also
 #                           "failed:listener died (status left pending)": the
@@ -212,13 +216,14 @@ srv_id_of() {
 
 usage() {
     cat >&2 <<EOF
-Usage: agent-file-receive.sh --port <n> --output <file> [--timeout <seconds>]
+Usage: agent-file-receive.sh --port <n> --output <file> [--timeout <seconds>] [--raw]
        agent-file-receive.sh --status <id> --output <file>
 
   --port <n>        TCP port to listen on (required to receive)
   --output <file>   Output file path (required)
   --timeout <n>     Seconds to wait for connection and transfer (default: 300)
   --bind <addr>     Listen on this address only (default: every address)
+  --raw             Take the data as it is (no gzip-tar check)
   --status <id>     Report the transfer <id> started by an earlier receive call
   --stop <id>       Close the listener of transfer <id> (a send that failed)
 EOF
@@ -231,6 +236,8 @@ TIMEOUT=300
 STATUS_ID=''
 STOP_ID=''
 BIND=''
+RAW=0
+RAW_OPT=
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -240,6 +247,7 @@ while [[ $# -gt 0 ]]; do
         --status)  STATUS_ID="${2:-}"; shift 2 ;;
         --stop)    STOP_ID="${2:-}"; shift 2 ;;
         --bind)    BIND="${2:-}"; shift 2 ;;
+        --raw)     RAW=1; RAW_OPT=1; shift ;;
         *) echo "Error: Unknown argument: $1" >&2; usage ;;
     esac
 done
@@ -460,7 +468,7 @@ run_listener() {
     wait "$srv" 2>/dev/null || true
     srv=''
 
-    if ! tar -tzf "$OUTPUT" >/dev/null 2>&1; then
+    if (( ! RAW )) && ! tar -tzf "$OUTPUT" >/dev/null 2>&1; then
         finish failed "reason=received file failed archive verification"
         return 1
     fi
@@ -560,7 +568,7 @@ write_status "$SFILE" pending 2>/dev/null || {
 
 AGENT_FILE_RECEIVE_LISTENER_DIR="$TMPDIR_CERT" AGENT_FILE_RECEIVE_ID="$ID" \
     setsid "$BASH" "$0" --port "$PORT" --output "$OUTPUT" --timeout "$TIMEOUT" \
-    ${BIND:+--bind "$BIND"} </dev/null >/dev/null 2>&1 &
+    ${BIND:+--bind "$BIND"} ${RAW_OPT:+--raw} </dev/null >/dev/null 2>&1 &
 disown
 HANDED_OVER=1
 

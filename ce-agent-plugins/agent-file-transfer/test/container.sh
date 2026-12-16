@@ -32,7 +32,7 @@ for image in $IMAGES; do
     echo "## $image"
     docker image inspect "$image" > /dev/null 2>&1 || { echo "  SKIP  image not present"; continue; }
     ran=$((ran + 1))
-    out="$(docker run --rm --cpus 1 --memory 512m --network none \
+    out="$(docker run --rm --pull never --cpus 1 --memory 512m --network none \
         -v "$GL:$GL:ro" \
         -v "$GL/ld-linux-x86-64.so.2:/lib64/ld-linux-x86-64.so.2:ro" \
         -v /etc/ssl:/etc/ssl:ro -v /usr/lib/ssl:/usr/lib/ssl:ro \

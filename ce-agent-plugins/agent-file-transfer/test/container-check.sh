@@ -56,6 +56,22 @@ check "the received file is identical" same "$r"
 listening && r=open || r=closed
 check "the listener is closed after the transfer" closed "$r"
 
+# T-168: --raw takes one file as it is (no gzip-tar check); 1 MiB of random
+# data, which is no archive, lands unchanged and is reported with its sha256
+head -c 1048576 /dev/urandom > "$W/raw.bin"
+O="$W/raw-in.bin"
+out="$(bash "$RECV" --port "$PORT" --output "$O" --timeout 60 --raw < /dev/null 2> "$W/err")"
+check "the receiver starts with --raw" 0 $?
+id="$(echo "$out" | sed -n 's/^id://p')"
+openssl s_client -connect "127.0.0.1:$PORT" -quiet -no_ign_eof -nocommands < "$W/raw.bin" > /dev/null 2>&1
+check "--raw: a file that is no archive is received" "received:1048576" "$(await "$id" "$O" 30)"
+check "--raw: --status reports the file's sha256" "$(sha256sum "$W/raw.bin" | cut -d' ' -f1)" \
+    "$(bash "$RECV" --status "$id" --output "$O" 2> /dev/null | sed -n 's/^sha256://p')"
+cmp -s "$W/raw.bin" "$O" && r=same || r=differs
+check "--raw: the received file is identical" same "$r"
+listening && r=open || r=closed
+check "--raw: the listener is closed after the transfer" closed "$r"
+
 # --stop closes a listener nobody will send to
 O="$W/stop.tar.gz"
 out="$(bash "$RECV" --port "$PORT" --output "$O" --timeout 120 < /dev/null 2> /dev/null)"
