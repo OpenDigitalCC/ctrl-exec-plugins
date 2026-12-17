@@ -21,6 +21,10 @@
 #   --raw              Take the data as it is: no gzip-tar check (the sender's
 #                      --raw, one file sent unchanged). Everything else is the
 #                      same: size and sha256 are reported by --status.
+#   --hold             Keep the data in .agent-file-receive.<id>.part beside the
+#                      output. The output path is not touched until --commit;
+#                      --discard, or any failure, removes the part (there is no
+#                      .failed file).
 #
 # Status:
 #   --status <id>      Report the transfer <id> started earlier (as printed by
@@ -39,6 +43,17 @@
 #                      that transfer's server (recorded pid, an s_server
 #                      command line with the recorded -accept) - and marks a
 #                      status left pending as failed.
+#
+# Commit and discard (a transfer started with --hold):
+#   --commit <id> --sha256 <hex>
+#                      Put the received file in place: renames the part to the
+#                      output, replacing a file that is there. Only for a
+#                      received transfer whose sha256 is the one given. Prints
+#                      committed:<id>, and the same again when repeated.
+#   --discard <id>     Remove the part, and close the listener when it is still
+#                      open. Prints discarded:<id>, and the same again when
+#                      repeated. Refused once the transfer is committed.
+#   --output must be the receive call's path in both.
 #
 # Stdout of a receive call (consumed by coordinator):
 #   fingerprint:<hex>   SHA-256 fingerprint of the throwaway cert
@@ -67,11 +82,15 @@
 #   .agent-file-receive.<id>.status   state of the transfer
 #   .agent-file-receive.<id>.pid      the listener's pid
 #   .agent-file-receive.<id>.srv      the s_server's pid, then its -accept value
+#   .agent-file-receive.<id>.part     the data of a --hold transfer, until it is
+#                                     committed or discarded
+# A part whose caller never came back is removed by a later receive call in the
+# same directory, once it is a day old and its listener is gone.
 #
 # Exit codes:
 #   0   Receive: listener started. Status: pending or received.
 #   1   Receive: could not start the listener. Status: failed, timed out,
-#       or unknown transfer.
+#       or unknown transfer. Commit, discard: refused or failed.
 #   2   Argument or dependency error
 #
 # Needs bash, openssl, tar, setsid and sha256sum (busybox applets will do for
@@ -216,16 +235,22 @@ srv_id_of() {
 
 usage() {
     cat >&2 <<EOF
-Usage: agent-file-receive.sh --port <n> --output <file> [--timeout <seconds>] [--raw]
+Usage: agent-file-receive.sh --port <n> --output <file> [--timeout <seconds>] [--raw] [--hold]
        agent-file-receive.sh --status <id> --output <file>
+       agent-file-receive.sh --commit <id> --sha256 <hex> --output <file>
+       agent-file-receive.sh --discard <id> --output <file>
 
   --port <n>        TCP port to listen on (required to receive)
   --output <file>   Output file path (required)
   --timeout <n>     Seconds to wait for connection and transfer (default: 300)
   --bind <addr>     Listen on this address only (default: every address)
   --raw             Take the data as it is (no gzip-tar check)
+  --hold            Leave the output path alone until --commit
   --status <id>     Report the transfer <id> started by an earlier receive call
   --stop <id>       Close the listener of transfer <id> (a send that failed)
+  --commit <id>     Put a held, received file in place (needs its --sha256)
+  --sha256 <hex>    The sha256 the held file must have (with --commit)
+  --discard <id>    Remove a held file, closing its listener if still open
 EOF
     exit 2
 }
@@ -238,6 +263,19 @@ STOP_ID=''
 BIND=''
 RAW=0
 RAW_OPT=
+HOLD=0
+HOLD_OPT=
+MODE=''
+HELD_ID=''
+WANT_SHA=''
+
+# held_mode --commit|--discard <id> ...: one of them, with its id.
+held_mode() {
+    [[ $# -ge 2 && -z "$MODE" ]] \
+        || { echo "Error: one --commit or --discard, with a transfer id" >&2; exit 2; }
+    MODE="${1#--}"
+    HELD_ID="$2"
+}
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -248,6 +286,12 @@ while [[ $# -gt 0 ]]; do
         --stop)    STOP_ID="${2:-}"; shift 2 ;;
         --bind)    BIND="${2:-}"; shift 2 ;;
         --raw)     RAW=1; RAW_OPT=1; shift ;;
+        --hold)    HOLD=1; HOLD_OPT=1; shift ;;
+        --commit)  held_mode "$@"; shift 2 ;;
+        --discard) held_mode "$@"; shift 2 ;;
+        --sha256)
+            [[ $# -ge 2 ]] || { echo "Error: --sha256 needs a value" >&2; exit 2; }
+            WANT_SHA="$2"; shift 2 ;;
         *) echo "Error: Unknown argument: $1" >&2; usage ;;
     esac
 done
@@ -255,72 +299,69 @@ done
 [[ -n "$OUTPUT" ]] || { echo "Error: --output is required" >&2; usage; }
 [[ "$TIMEOUT" =~ ^[0-9]+$ ]] || { echo "Error: --timeout must be numeric" >&2; exit 2; }
 
+# The modes of a held transfer rename to --output, so it must name a file.
+if [[ -n "$MODE" ]] || (( HOLD )); then
+    if [[ -n "$STATUS_ID$STOP_ID" ]] || { [[ -n "$MODE" ]] && (( HOLD )); }; then
+        echo "Error: --hold, --commit, --discard, --status and --stop do not go together" >&2
+        exit 2
+    fi
+    [[ "$OUTPUT" == /* ]] || OUTPUT="./$OUTPUT"
+    case "${OUTPUT##*/}" in
+        ''|.|..|.agent-file-receive.*)
+            echo "Error: --output must name a file" >&2; exit 2 ;;
+        *[[:cntrl:]]*)
+            echo "Error: --output must not hold a control character" >&2; exit 2 ;;
+    esac
+fi
+[[ -z "$WANT_SHA" || "$MODE" == commit ]] \
+    || { echo "Error: --sha256 goes with --commit" >&2; exit 2; }
+
 OUTPUT_DIR="$(dirname "$OUTPUT")"
 
 status_path() { echo "${OUTPUT_DIR}/.agent-file-receive.$1.status"; }
+part_path()   { echo "${OUTPUT_DIR}/.agent-file-receive.$1.part"; }
+
+# The lines that mark a held transfer, kept in every state it is written in.
+HELD_LINES=()
+(( HOLD == 0 )) || HELD_LINES=("hold=1" "output=${OUTPUT##*/}")
 
 # Write the status file atomically: state=<state> plus any extra key=value
 # lines. Returns non-zero when the directory cannot be written.
 write_status() {
     local file="$1"; shift
     local tmp="${file}.tmp.$$"
-    { echo "state=$1"; shift; for kv in "$@"; do echo "$kv"; done; } > "$tmp" \
+    { echo "state=$1"; shift; for kv in "$@" ${HELD_LINES[@]+"${HELD_LINES[@]}"}; do echo "$kv"; done; } > "$tmp" \
         && mv -f "$tmp" "$file"
 }
 
-# ---------------------------------------------------------------------------
-# --status: read the status file and report
-# ---------------------------------------------------------------------------
-
-if [[ -n "$STATUS_ID" ]]; then
-    [[ "$STATUS_ID" =~ ^[0-9a-f]{8,64}$ ]] \
-        || { echo "Error: --status id must be a hex transfer id" >&2; exit 2; }
-    SFILE="$(status_path "$STATUS_ID")"
-    [[ -f "$SFILE" ]] || {
-        echo "Error: unknown transfer $STATUS_ID (no status file in $OUTPUT_DIR)" >&2
-        exit 1
-    }
-    s_state=''; s_bytes=''; s_sha=''; s_reason=''
-    while IFS='=' read -r k v; do
-        case "$k" in
+# read_status <file>: the fields of a status file, into s_state, s_bytes,
+# s_sha, s_reason, s_hold and s_output.
+read_status() {
+    local line v
+    s_state=''; s_bytes=''; s_sha=''; s_reason=''; s_hold=''; s_output=''
+    while IFS= read -r line; do
+        v="${line#*=}"
+        case "${line%%=*}" in
             state)  s_state="$v" ;;
             bytes)  s_bytes="$v" ;;
             sha256) s_sha="$v" ;;
             reason) s_reason="$v" ;;
+            hold)   s_hold="$v" ;;
+            output) s_output="$v" ;;
         esac
-    done < "$SFILE"
-    case "$s_state" in
-        pending)
-            # A listener that was killed outright (SIGKILL, the OOM killer)
-            # never writes its final state. Its pid file is still there, and
-            # the pid is no longer a listener.
-            lpid="$(cat "${OUTPUT_DIR}/.agent-file-receive.${STATUS_ID}.pid" 2>/dev/null || true)"
-            if [[ -n "$lpid" ]] && ! alive_listener "$lpid"; then
-                echo "failed:listener died (status left pending)"
-                exit 1
-            fi
-            echo "pending" ;;
-        received) echo "received:${s_bytes}"; echo "sha256:${s_sha}" ;;
-        failed)   echo "failed:${s_reason}"; exit 1 ;;
-        timedout) echo "timedout:${s_reason}"; exit 1 ;;
-        *) echo "Error: unreadable status file for $STATUS_ID" >&2; exit 1 ;;
-    esac
-    exit 0
-fi
+    done < "$1"
+    if [[ "$s_hold" == 1 ]]; then
+        HELD_LINES=("hold=1" "output=${s_output}")
+    fi
+}
 
-# ---------------------------------------------------------------------------
-# --stop: close the listener of a transfer that will not be completed
-# ---------------------------------------------------------------------------
-
-if [[ -n "$STOP_ID" ]]; then
-    [[ "$STOP_ID" =~ ^[0-9a-f]{8,64}$ ]] \
-        || { echo "Error: --stop id must be a hex transfer id" >&2; exit 2; }
-    [[ -f "$(status_path "$STOP_ID")" ]] || {
-        echo "Error: unknown transfer $STOP_ID (no status file in $OUTPUT_DIR)" >&2
-        exit 1
-    }
-    pidfile="${OUTPUT_DIR}/.agent-file-receive.${STOP_ID}.pid"
-    srvfile="${OUTPUT_DIR}/.agent-file-receive.${STOP_ID}.srv"
+# close_listener <id>: end the listener of a transfer, and its openssl server
+# when the listener died without it. Returns 1, with an error, when one of them
+# does not stop.
+close_listener() {
+    local id="$1" pidfile srvfile lpid spid saccept stop_deadline
+    pidfile="${OUTPUT_DIR}/.agent-file-receive.${id}.pid"
+    srvfile="${OUTPUT_DIR}/.agent-file-receive.${id}.srv"
     lpid="$(cat "$pidfile" 2>/dev/null || true)"
     # Signal only a process that is still this script's listener.
     if alive_listener "$lpid"; then
@@ -330,8 +371,8 @@ if [[ -n "$STOP_ID" ]]; then
             nap 0.1
         done
         if [[ -e "$pidfile" ]] && alive_listener "$lpid"; then
-            echo "Error: listener of $STOP_ID did not stop" >&2
-            exit 1
+            echo "Error: listener of $id did not stop" >&2
+            return 1
         fi
     fi
     # The listener is gone, or was killed without cleaning up: its pid file
@@ -350,17 +391,179 @@ if [[ -n "$STOP_ID" ]]; then
                 nap 0.1
             done
             if is_receiver_server "$spid" "$saccept"; then
-                echo "Error: server of $STOP_ID (pid $spid) did not stop" >&2
-                exit 1
+                echo "Error: server of $id (pid $spid) did not stop" >&2
+                return 1
             fi
         fi
         rm -f "$srvfile"
     fi
+}
+
+# ---------------------------------------------------------------------------
+# --status: read the status file and report
+# ---------------------------------------------------------------------------
+
+if [[ -n "$STATUS_ID" ]]; then
+    [[ "$STATUS_ID" =~ ^[0-9a-f]{8,64}$ ]] \
+        || { echo "Error: --status id must be a hex transfer id" >&2; exit 2; }
+    SFILE="$(status_path "$STATUS_ID")"
+    [[ -f "$SFILE" ]] || {
+        echo "Error: unknown transfer $STATUS_ID (no status file in $OUTPUT_DIR)" >&2
+        exit 1
+    }
+    read_status "$SFILE"
+    case "$s_state" in
+        pending)
+            # A listener that was killed outright (SIGKILL, the OOM killer)
+            # never writes its final state. Its pid file is still there, and
+            # the pid is no longer a listener.
+            lpid="$(cat "${OUTPUT_DIR}/.agent-file-receive.${STATUS_ID}.pid" 2>/dev/null || true)"
+            if [[ -n "$lpid" ]] && ! alive_listener "$lpid"; then
+                if [[ "$s_hold" == 1 ]]; then
+                    # It may have finished between the two reads; its result
+                    # is written before it ends, so it is there now.
+                    read_status "$SFILE"
+                    if [[ "$s_state" != pending ]]; then
+                        exec "$BASH" "$0" --status "$STATUS_ID" --output "$OUTPUT"
+                    fi
+                    # Dead with the data half received: nothing to keep.
+                    close_listener "$STATUS_ID" >&2 || true
+                    rm -f -- "$(part_path "$STATUS_ID")"
+                    write_status "$SFILE" failed "reason=listener died (status left pending)" || true
+                fi
+                echo "failed:listener died (status left pending)"
+                exit 1
+            fi
+            echo "pending" ;;
+        received|committing|committed) echo "received:${s_bytes}"; echo "sha256:${s_sha}" ;;
+        failed)   echo "failed:${s_reason}"; exit 1 ;;
+        timedout) echo "timedout:${s_reason}"; exit 1 ;;
+        *) echo "Error: unreadable status file for $STATUS_ID" >&2; exit 1 ;;
+    esac
+    exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# --stop: close the listener of a transfer that will not be completed
+# ---------------------------------------------------------------------------
+
+if [[ -n "$STOP_ID" ]]; then
+    [[ "$STOP_ID" =~ ^[0-9a-f]{8,64}$ ]] \
+        || { echo "Error: --stop id must be a hex transfer id" >&2; exit 2; }
+    [[ -f "$(status_path "$STOP_ID")" ]] || {
+        echo "Error: unknown transfer $STOP_ID (no status file in $OUTPUT_DIR)" >&2
+        exit 1
+    }
+    close_listener "$STOP_ID" || exit 1
     # A transfer whose listener died still reads pending: say so.
     if grep -q '^state=pending' "$(status_path "$STOP_ID")" 2>/dev/null; then
+        read_status "$(status_path "$STOP_ID")"
+        [[ "$s_hold" != 1 ]] || rm -f -- "$(part_path "$STOP_ID")"
         write_status "$(status_path "$STOP_ID")" failed "reason=stopped by --stop (listener had died)" || true
     fi
     echo "stopped:${STOP_ID}"
+    exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# --commit, --discard: the end of a held transfer
+# ---------------------------------------------------------------------------
+
+# in_place: the output is the file that was received. Asked only when the part
+# is gone while the status still reads "committing": the commit renamed it and
+# did not live to say so, or a discard removed it first.
+in_place() {
+    local sum
+    [[ -f "$OUTPUT" && ! -L "$OUTPUT" ]] || return 1
+    sum="$(sha256sum < "$OUTPUT" 2>/dev/null)" || return 1
+    [[ -n "$s_sha" && "${sum%% *}" == "$s_sha" ]]
+}
+
+# The part leaves its name exactly once: a commit renames it, a discard unlinks
+# it. Whichever succeeds decides, so a call that arrives twice, or both at the
+# same time, cannot disagree about what happened.
+if [[ -n "$MODE" ]]; then
+    [[ "$HELD_ID" =~ ^[0-9a-f]{8,64}$ ]] \
+        || { echo "Error: --$MODE id must be a hex transfer id" >&2; exit 2; }
+    if [[ "$MODE" == commit && ! "$WANT_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Error: --commit needs --sha256 with 64 lower-case hex digits" >&2
+        exit 2
+    fi
+    SFILE="$(status_path "$HELD_ID")"
+    PART="$(part_path "$HELD_ID")"
+    [[ -f "$SFILE" && ! -L "$SFILE" ]] || {
+        echo "Error: unknown transfer $HELD_ID (no status file in $OUTPUT_DIR)" >&2
+        exit 1
+    }
+    read_status "$SFILE"
+    [[ "$s_hold" == 1 ]] || {
+        echo "Error: transfer $HELD_ID was not started with --hold" >&2
+        exit 1
+    }
+    [[ "$s_output" == "${OUTPUT##*/}" ]] || {
+        echo "Error: --output is not the one transfer $HELD_ID was started with" >&2
+        exit 1
+    }
+
+    if [[ "$MODE" == discard ]]; then
+        if [[ "$s_state" == pending ]]; then
+            close_listener "$HELD_ID" || exit 1
+            read_status "$SFILE"
+        fi
+        if ! rm -- "$PART" 2>/dev/null; then
+            [[ ! -e "$PART" && ! -L "$PART" ]] || {
+                echo "Error: cannot remove the held file of $HELD_ID" >&2
+                exit 1
+            }
+            # Gone already: by an earlier discard, or by a commit.
+            read_status "$SFILE"
+            if [[ "$s_state" == committing ]] && in_place; then
+                s_state=committed
+            fi
+        fi
+        if [[ "$s_state" == committed ]]; then
+            echo "Error: transfer $HELD_ID is already committed; its file is in place" >&2
+            exit 1
+        fi
+        [[ "$s_state" == failed && "$s_reason" == discarded ]] \
+            || write_status "$SFILE" failed "reason=discarded" || {
+                echo "Error: cannot write the status file in $OUTPUT_DIR" >&2
+                exit 1
+            }
+        echo "discarded:${HELD_ID}"
+        exit 0
+    fi
+
+    case "$s_state" in
+        received|committing|committed) ;;
+        pending) echo "Error: transfer $HELD_ID is not received yet" >&2; exit 1 ;;
+        *)       echo "Error: transfer $HELD_ID was not received (${s_state}: ${s_reason})" >&2; exit 1 ;;
+    esac
+    [[ "$s_sha" == "$WANT_SHA" ]] || {
+        echo "Error: --sha256 is not the sha256 of what was received; nothing was put in place" >&2
+        echo "  Received: $s_sha" >&2
+        exit 1
+    }
+    if [[ "$s_state" == committing && ! -e "$PART" ]] && in_place; then
+        s_state=committed
+    fi
+    if [[ "$s_state" != committed ]]; then
+        [[ -f "$PART" && ! -L "$PART" ]] \
+            || { echo "Error: the held file of $HELD_ID is gone" >&2; exit 1; }
+        # mv would move the part into a directory of that name.
+        [[ ! -d "$OUTPUT" ]] \
+            || { echo "Error: --output is a directory; nothing was put in place" >&2; exit 1; }
+        write_status "$SFILE" committing "bytes=${s_bytes}" "sha256=${s_sha}" || {
+            echo "Error: cannot write the status file in $OUTPUT_DIR; nothing was put in place" >&2
+            exit 1
+        }
+        mv -f -- "$PART" "$OUTPUT" || {
+            echo "Error: cannot rename the held file of $HELD_ID to --output" >&2
+            exit 1
+        }
+    fi
+    write_status "$SFILE" committed "bytes=${s_bytes}" "sha256=${s_sha}" || true
+    echo "committed:${HELD_ID}"
     exit 0
 fi
 
@@ -387,7 +590,10 @@ run_listener() {
     local certdir="$AGENT_FILE_RECEIVE_LISTENER_DIR"
     local id="$AGENT_FILE_RECEIVE_ID"
     local sfile; sfile="$(status_path "$id")"
-    local srv='' finished=0 stop_reason=''
+    local srv='' hasher='' finished=0 stop_reason=''
+    # Where the data goes: the output, or with --hold the part beside it.
+    local data="$OUTPUT"
+    (( HOLD == 0 )) || data="$(part_path "$id")"
     local pidfile="${OUTPUT_DIR}/.agent-file-receive.${id}.pid"
     local srvfile="${OUTPUT_DIR}/.agent-file-receive.${id}.srv"
     echo "$$" > "$pidfile"
@@ -403,9 +609,16 @@ run_listener() {
             wait "$srv" 2>/dev/null || true
             srv=''
         fi
+        if [[ -n "$hasher" ]]; then
+            kill "$hasher" 2>/dev/null || true
+            wait "$hasher" 2>/dev/null || true
+            hasher=''
+        fi
         rm -rf "$certdir"
         rm -f "$pidfile" "$srvfile"
-        if [[ "$state" != received ]]; then
+        if [[ "$state" != received ]] && (( HOLD )); then
+            rm -f -- "$data"
+        elif [[ "$state" != received ]]; then
             if [[ -s "$OUTPUT" ]]; then
                 mv "$OUTPUT" "${OUTPUT}.failed.$(date +%s)" 2>/dev/null || true
             else
@@ -426,9 +639,9 @@ run_listener() {
 
     # Create the output first: the server's redirect is made in its own
     # process, and the size read below must not run before it.
-    : > "$OUTPUT"
+    : > "$data"
     openssl s_server -cert "$certdir/recv.crt" -key "$certdir/recv.key" \
-        -accept "$ACCEPT" -quiet <&3 2>/dev/null >"$OUTPUT" &
+        -accept "$ACCEPT" -quiet <&3 2>/dev/null >"$data" &
     srv=$!
     # Record the server (pid, then its -accept) so that --stop and the port
     # refusal can recognise it if this listener is ever killed outright.
@@ -449,7 +662,7 @@ run_listener() {
             finish failed "reason=listener could not serve on port ${PORT}"
             return 1
         fi
-        size=$(file_size "$OUTPUT" 2>/dev/null) || {
+        size=$(file_size "$data" 2>/dev/null) || {
             finish failed "reason=cannot read the size of ${OUTPUT}"
             return 1
         }
@@ -468,17 +681,31 @@ run_listener() {
     wait "$srv" 2>/dev/null || true
     srv=''
 
-    if (( ! RAW )) && ! tar -tzf "$OUTPUT" >/dev/null 2>&1; then
+    if (( ! RAW )) && ! tar -tzf "$data" >/dev/null 2>&1; then
         finish failed "reason=received file failed archive verification"
         return 1
     fi
 
     local bytes sha
-    bytes=$(file_size "$OUTPUT") || {
+    bytes=$(file_size "$data") || {
         finish failed "reason=cannot read the size of ${OUTPUT}"
         return 1
     }
-    sha=$(sha256sum "$OUTPUT" | cut -d' ' -f1)
+    if (( HOLD )); then
+        # In the background, so that a --discard or --stop ends it at once
+        # instead of waiting for a large file to be read.
+        sha256sum < "$data" > "$certdir/sha" &
+        hasher=$!
+        wait "$hasher" || {
+            hasher=''
+            finish failed "reason=cannot read what was received"
+            return 1
+        }
+        hasher=''
+        sha=$(cut -d' ' -f1 "$certdir/sha")
+    else
+        sha=$(sha256sum "$OUTPUT" | cut -d' ' -f1)
+    fi
     finish received "bytes=${bytes}" "sha256=${sha}"
 }
 
@@ -523,10 +750,30 @@ if tcp_has listen "$PORT"; then
 fi
 
 [[ -d "$OUTPUT_DIR" ]] || mkdir -p "$OUTPUT_DIR"
+if (( HOLD )) && [[ -d "$OUTPUT" ]]; then
+    echo "Error: --output is a directory" >&2
+    exit 2
+fi
+
+# Held data whose caller never came back: gone once it is a day old, unless its
+# listener is alive, whose own records are then kept as well (a transfer may be
+# given days).
+KEEP=()
+for f in "$OUTPUT_DIR"/.agent-file-receive.*.part; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    id="${f##*/.agent-file-receive.}"
+    id="${id%.part}"
+    [[ "$id" =~ ^[0-9a-f]{8,64}$ ]] || continue
+    if alive_listener "$(cat "${OUTPUT_DIR}/.agent-file-receive.${id}.pid" 2>/dev/null || true)"; then
+        KEEP+=(! -name ".agent-file-receive.${id}.*")
+    elif [[ -n "$(find "$f" -mtime +1 2>/dev/null)" ]]; then
+        rm -f -- "$f"
+    fi
+done
 
 # Drop status files left by transfers more than a day old.
 find "$OUTPUT_DIR" -maxdepth 1 \( -name '.agent-file-receive.*.status' \
-    -o -name '.agent-file-receive.*.pid' \) -mtime +1 -delete 2>/dev/null || true
+    -o -name '.agent-file-receive.*.pid' \) ${KEEP[@]+"${KEEP[@]}"} -mtime +1 -delete 2>/dev/null || true
 # ... and server records a day old whose server is gone (a live one is kept: it
 # is how --stop and the refusal find an orphan).
 for f in "$OUTPUT_DIR"/.agent-file-receive.*.srv; do
@@ -568,7 +815,7 @@ write_status "$SFILE" pending 2>/dev/null || {
 
 AGENT_FILE_RECEIVE_LISTENER_DIR="$TMPDIR_CERT" AGENT_FILE_RECEIVE_ID="$ID" \
     setsid "$BASH" "$0" --port "$PORT" --output "$OUTPUT" --timeout "$TIMEOUT" \
-    ${BIND:+--bind "$BIND"} ${RAW_OPT:+--raw} </dev/null >/dev/null 2>&1 &
+    ${BIND:+--bind "$BIND"} ${RAW_OPT:+--raw} ${HOLD_OPT:+--hold} </dev/null >/dev/null 2>&1 &
 disown
 HANDED_OVER=1
 

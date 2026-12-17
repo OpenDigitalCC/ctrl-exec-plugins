@@ -8,6 +8,12 @@
 # receipt by calling agent-file-receive --status on the receiving agent.
 # No file data passes through the dispatcher host.
 #
+# With --raw the receiver holds the data beside --output. The file is put under
+# its final name (agent-file-receive --commit) only when the sender succeeded,
+# its sidecar check did not fail, and both sides report the same sha256. In any
+# other case, and when this script is interrupted, what was received is removed
+# (--discard), the exit is 1, and a file already at --output is untouched.
+#
 # Both agents must have their respective scripts installed and allowlisted.
 # The receiving agent's profile must let the receiver write the output
 # directory (it also holds the status file).
@@ -152,6 +158,24 @@ api_run() {
         -d "$request"
 }
 
+# wait_run <request>: api_run for a run that may last long. The call goes in
+# the background so that INT and TERM are acted on at once, not when it ends.
+# The answer is left in RUN_RESPONSE.
+CALL_PID=''
+CALL_DIR=''
+wait_run() {
+    CALL_DIR="$(mktemp -d)"
+    # exec, so that the process that is stopped is curl itself.
+    { exec curl -s ${CURL_API[@]+"${CURL_API[@]}"} -X POST "${API_URL}/run" \
+        -H 'Content-Type: application/json' -d "$1"; } > "$CALL_DIR/response" &
+    CALL_PID=$!
+    wait "$CALL_PID" || true
+    CALL_PID=''
+    RUN_RESPONSE="$(cat "$CALL_DIR/response")"
+    rm -rf "$CALL_DIR"
+    CALL_DIR=''
+}
+
 api_status() {
     local reqid="$1"
     # The API reads the status token from the Authorization header, not the body.
@@ -177,9 +201,64 @@ await_result() {
     done
 }
 
+# say_error <response> <agent> <script> <stderr>: what ctrl-exec itself said about
+# a run (script not permitted, its read_timeout), unless stderr has it already.
+say_error() {
+    local err
+    err=$(echo "$1" | jq -r '.results[0].error // ""' 2>/dev/null) || err=''
+    [[ -z "$err" || "$4" == *"$err"* ]] || echo "Error: $3 on $2: $err" >&2
+}
+
+# is_locked <response>: ctrl-exec refused the call because that agent is already
+# running the script.
+is_locked() {
+    [[ "$(echo "$1" | jq -r '.error? // ""' 2>/dev/null)" == locked ]]
+}
+
+# receiver_call <limit> <arg...>: run agent-file-receive on the receiving agent
+# and leave its result in CALL_EXIT (empty when there is none), CALL_OUT and
+# CALL_ERR. ctrl-exec runs one script of an agent at a time; a call refused
+# because another is running is made again until <limit> seconds have passed.
+receiver_call() {
+    local limit="$1" start req resp refused
+    shift
+    start=$(date +%s)
+    req=$(jq -n \
+        --arg host "$TO_HOST" \
+        --arg username "$USERNAME" \
+        --arg token "$TOKEN" \
+        '{
+            hosts:    [$host],
+            script:   "agent-file-receive",
+            args:     $ARGS.positional,
+            username: $username,
+            token:    $token
+        }' --args -- "$@")
+    while :; do
+        resp=$(api_run "$req") || true
+        is_locked "$resp" || break
+        (( $(date +%s) - start < limit )) || break
+        sleep 1
+    done
+    refused=$(echo "$resp" | jq -r '.error? // ""' 2>/dev/null) || refused=''
+    resp=$(await_result "$resp" "$(echo "$resp" | jq -r '.reqid // ""' 2>/dev/null)" "$limit") || resp='{}'
+    CALL_EXIT=$(echo "$resp" | jq -r '.results[0].exit // ""' 2>/dev/null) || CALL_EXIT=''
+    CALL_OUT=$(echo "$resp" | jq -r '.results[0].stdout // ""' 2>/dev/null) || CALL_OUT=''
+    CALL_ERR=$(echo "$resp" | jq -r '.results[0].stderr // .results[0].error // ""' 2>/dev/null) || CALL_ERR=''
+    CALL_ERR="${CALL_ERR:-$refused}"
+}
+
 # ---------------------------------------------------------------------------
 # Step 1: Start receiver on TO agent
 # ---------------------------------------------------------------------------
+
+# With --raw, an interrupt before the transfer id is known waits until it is,
+# so that the receiver can be told to discard.
+INTERRUPTED=0
+if (( RAW )); then
+    trap 'INTERRUPTED=130' INT
+    trap 'INTERRUPTED=143' TERM
+fi
 
 echo "==> Starting receiver on $TO_HOST (port $TRANSFER_PORT) ..."
 
@@ -195,12 +274,20 @@ RECV_REQUEST=$(jq -n \
         hosts:    [$host],
         script:   "agent-file-receive",
         args:     (["--port", $port, "--output", $output, "--timeout", $timeout]
-                   + (if $raw == 1 then ["--raw"] else [] end)),
+                   + (if $raw == 1 then ["--raw", "--hold"] else [] end)),
         username: $username,
         token:    $token
     }')
 
 RECV_RESPONSE=$(api_run "$RECV_REQUEST")
+if (( RAW )); then
+    # Another transfer to this agent may be asking for its status just now.
+    for _ in {1..15}; do
+        if ! is_locked "$RECV_RESPONSE" || (( INTERRUPTED )); then break; fi
+        sleep 1
+        RECV_RESPONSE=$(api_run "$RECV_REQUEST")
+    done
+fi
 RECV_OK=$(echo "$RECV_RESPONSE" | jq -r '.ok' 2>/dev/null || echo "false")
 
 if [[ "$RECV_OK" != "true" ]]; then
@@ -237,8 +324,11 @@ if [[ "$RECV_EXIT" != "0" || -z "$FINGERPRINT" || -z "$TRANSFER_ID" ]]; then
     echo "Error: Receiver did not start on $TO_HOST (exit ${RECV_EXIT:-unknown})" >&2
     RECV_STDERR=$(echo "$RECV_RESPONSE" | jq -r '.results[0].stderr // ""')
     echo "$RECV_STDERR" >&2
+    (( RAW == 0 )) || say_error "$RECV_RESPONSE" "$TO_HOST" agent-file-receive "$RECV_STDERR"
     if (( RAW )) && [[ "$RECV_EXIT" == 2 && "$RECV_STDERR" == *"Unknown argument: --raw"* ]]; then
         echo "Error: the agent-file-receive on $TO_HOST does not support --raw; upgrade the plugin there" >&2
+    elif (( RAW )) && [[ "$RECV_EXIT" == 2 && "$RECV_STDERR" == *"Unknown argument: --hold"* ]]; then
+        echo "Error: the agent-file-receive on $TO_HOST does not support --hold, which --raw needs; upgrade the plugin there" >&2
     fi
     exit 1
 fi
@@ -272,8 +362,41 @@ stop_receiver() {
         echo "Warning: could not close the receiver on $TO_HOST; it ends at its timeout" >&2
     fi
 }
-RECV_OPEN=1
-trap '(( RECV_OPEN == 0 )) || stop_receiver' EXIT
+
+# With --raw: remove what the receiver holds, closing its listener if it is
+# still open. Never run once the file is in place.
+discard_held() {
+    receiver_call 15 --discard "$TRANSFER_ID" --output "$OUTPUT"
+    if [[ "$CALL_EXIT" == 0 && "$CALL_OUT" == "discarded:${TRANSFER_ID}"* ]]; then
+        echo "==> Discarded what $TO_HOST received; $OUTPUT there is as it was" >&2
+    else
+        echo "Warning: could not discard what $TO_HOST received (transfer $TRANSFER_ID): ${CALL_ERR:-no answer}" >&2
+    fi
+}
+
+# HELD: 1 while the receiver holds data that is not to be kept, 2 when a commit
+# was asked for and its outcome is not known.
+HELD=0
+on_exit() {
+    trap '' INT TERM
+    [[ -z "$CALL_PID" ]] || kill "$CALL_PID" 2>/dev/null || true
+    [[ -z "$CALL_DIR" ]] || rm -rf "$CALL_DIR"
+    (( RECV_OPEN == 0 )) || stop_receiver
+    case "$HELD" in
+        1) discard_held ;;
+        # The receiver removes held data only: a file that did get its final
+        # name stays, and this call is then refused.
+        2) receiver_call 15 --discard "$TRANSFER_ID" --output "$OUTPUT" ;;
+    esac
+}
+(( RAW )) || RECV_OPEN=1
+(( RAW == 0 )) || HELD=1
+trap on_exit EXIT
+if (( RAW )); then
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    (( INTERRUPTED == 0 )) || exit "$INTERRUPTED"
+fi
 
 # ---------------------------------------------------------------------------
 # Step 3: Dispatch sender on FROM agent
@@ -299,11 +422,20 @@ SEND_REQUEST=$(jq -n \
         token:    $token
     }')
 
-SEND_RESPONSE=$(api_run "$SEND_REQUEST")
+if (( RAW )); then
+    wait_run "$SEND_REQUEST"
+    SEND_RESPONSE="$RUN_RESPONSE"
+else
+    SEND_RESPONSE=$(api_run "$SEND_REQUEST")
+fi
 SEND_OK=$(echo "$SEND_RESPONSE" | jq -r '.ok' 2>/dev/null || echo "false")
 
 if [[ "$SEND_OK" != "true" ]]; then
     echo "Error: Failed to dispatch sender on $FROM_HOST" >&2
+    if (( RAW )) && is_locked "$SEND_RESPONSE"; then
+        echo "Error: agent-file-transfer is already running on $FROM_HOST; ctrl-exec runs a script once at a time on an agent" >&2
+        exit 1
+    fi
     echo "$SEND_RESPONSE" | jq . >&2 2>/dev/null || echo "$SEND_RESPONSE" >&2
     exit 1
 fi
@@ -329,10 +461,10 @@ if [[ "$SEND_EXIT" != "0" ]]; then
     fi
     if (( RAW )) && [[ "$SIDECAR" == mismatch || "$SIDECAR" == invalid ]]; then
         echo "Error: the file on $FROM_HOST failed its .sha256 sidecar check (sidecar: $SIDECAR)" >&2
-        if [[ "$SIDECAR" == mismatch ]]; then
-            echo "  The file was sent before the check could fail: on $TO_HOST, $OUTPUT is not to be used; remove it" >&2
-        fi
         exit 1
+    fi
+    if (( RAW )); then
+        say_error "$SEND_RESPONSE" "$FROM_HOST" agent-file-transfer "$SEND_STDERR"
     fi
     echo "Error: Sender script failed on $FROM_HOST (exit $SEND_EXIT)" >&2
     exit 1
@@ -341,6 +473,10 @@ fi
 ARCHIVE_SIZE=$(echo "$SEND_STDOUT" | grep '^size:' | sed 's/size://') || true
 SENT_SHA=$(echo "$SEND_STDOUT" | grep '^sha256:' | head -1 | sed 's/sha256://') || true
 RECV_OPEN=0
+if (( RAW )) && [[ "$SIDECAR" != ok && "$SIDECAR" != absent ]]; then
+    echo "Error: the sender on $FROM_HOST reported no usable sidecar result (${SIDECAR:-none})" >&2
+    exit 1
+fi
 [[ -n "$ARCHIVE_SIZE" ]] && echo "==> Archive size: $ARCHIVE_SIZE bytes"
 
 # ---------------------------------------------------------------------------
@@ -391,6 +527,10 @@ while :; do
     fi
 
     if (( $(date +%s) - CONFIRM_START > CONFIRM_LIMIT )); then
+        if (( RAW )); then
+            echo "Error: could not confirm receipt from $TO_HOST within ${CONFIRM_LIMIT}s" >&2
+            exit 1
+        fi
         echo "Warning: Could not confirm receipt from $TO_HOST" >&2
         break
     fi
@@ -404,6 +544,28 @@ if [[ -n "$SENT_SHA" && -n "$RECEIVED_SHA" && "$SENT_SHA" != "$RECEIVED_SHA" ]];
     echo "  Sent sha256:     $SENT_SHA" >&2
     echo "  Received sha256: $RECEIVED_SHA" >&2
     exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# Step 5 (--raw): put the held file under its final name
+# ---------------------------------------------------------------------------
+
+if (( RAW )); then
+    if [[ ! "$SENT_SHA" =~ ^[0-9a-f]{64}$ || ! "$RECEIVED_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Error: no sha256 from both sides to compare (sent: ${SENT_SHA:-none}, received: ${RECEIVED_SHA:-none})" >&2
+        exit 1
+    fi
+    # From here the file may get its final name: the call is not interrupted.
+    trap '' TERM INT
+    HELD=2
+    receiver_call 30 --commit "$TRANSFER_ID" --sha256 "$RECEIVED_SHA" --output "$OUTPUT"
+    if [[ "$CALL_EXIT" != 0 || "$CALL_OUT" != "committed:${TRANSFER_ID}"* ]]; then
+        echo "Error: $TO_HOST did not confirm that the file was put in place: ${CALL_ERR:-no answer}" >&2
+        echo "  The state of $OUTPUT on $TO_HOST is unknown; check it before using it" >&2
+        exit 1
+    fi
+    HELD=0
+    echo "==> In place on $TO_HOST: $OUTPUT"
 fi
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,8 @@
 # end-to-end pushes through test/stub-api.py (a token-checking stand-in for
 # the ctrl-exec API that runs the real receiver), and --raw (one file sent
 # unchanged, checked against its .sha256 sidecar), and agent-file-list.sh (what
-# it lists, its refusals, odd names). Loopback ports only.
+# it lists, its refusals, odd names), and a held transfer (--hold, --commit,
+# --discard) with what ce-file-transfer --raw does with it. Loopback ports only.
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RECV="$DIR/agent-file-receive.sh"
@@ -37,7 +38,7 @@ schema = json.load(open(sys.argv[1]))
 props = set(schema["arguments"]["properties"])
 flags = {a["arg"]: a.get("flag") for a in schema["argv"]}
 src = open(sys.argv[2]).read()
-case_flags = set(re.findall(r'^\s*(--[a-z-]+)\)', src, re.M))
+case_flags = set(re.findall(r'^\s*(--[a-z0-9-]+)\)', src, re.M))
 problems = []
 for arg, flag in flags.items():
     if arg not in props:            problems.append(f"{arg}:not-in-properties")
@@ -171,7 +172,7 @@ if command -v python3 >/dev/null 2>&1; then
 import json, re, sys
 d = json.load(open(sys.argv[1]))
 src = open(sys.argv[2]).read()
-parsed = set(re.findall(r'^\s*(--[a-z-]+)\)', src, re.M))
+parsed = set(re.findall(r'^\s*(--[a-z0-9-]+)\)', src, re.M))
 declared = {a["flag"] for a in d["argv"]}
 props = set(d["arguments"]["properties"])
 print(d["read_only"], d["destructive"], sorted(declared ^ parsed), sorted(props ^ {a["arg"] for a in d["argv"]}), d["arguments"]["required"])
@@ -701,7 +702,7 @@ schema = json.load(open(sys.argv[1]))
 props = set(schema["arguments"]["properties"])
 flags = {a["arg"]: a.get("flag") for a in schema["argv"]}
 src = open(sys.argv[2]).read()
-case_flags = set(re.findall(r'^\s*(--[a-z-]+)\)', src, re.M))
+case_flags = set(re.findall(r'^\s*(--[a-z0-9-]+)\)', src, re.M))
 problems = []
 for arg, flag in flags.items():
     if arg not in props:                problems.append(arg + ":not-in-properties")
@@ -850,6 +851,231 @@ PY
   grep -q '"--raw"' "$W/log" && r=asked || r=none
   ok "no --raw: no run is asked for --raw" none "$r"
   stop_stub
+
+  # === --hold, --commit, --discard on the receiver (T-172) ===================
+  # hold_start <dir> <name> <timeout>: a held --raw receive; sets HP, HO, HID, HPART
+  hold_start(){
+    HP="$(freeport)"; PORTS="$PORTS|$HP"; HO="$W/hold/$1/$2"; mkdir -p "$W/hold/$1"
+    HID="$(timeout 30 "$RECV" --port "$HP" --output "$HO" --timeout "$3" --raw --hold </dev/null 2>"$W/hold.err" | field id)"
+    HPART="$W/hold/$1/.agent-file-receive.$HID.part"
+  }
+  hold_send(){ openssl s_client -connect "127.0.0.1:$HP" -quiet -no_ign_eof -nocommands < "$1" >/dev/null 2>&1; }
+  rr(){ "$RECV" "$@" --output "$HO" </dev/null 2>"$W/hold.err"; }
+  has(){ [ -e "$1" ] || [ -L "$1" ] && echo there || echo absent; }
+  listening(){ ss -tlnH "sport = :$1" | grep -q . && echo open || echo closed; }
+  NOSHA="$(printf '%064d' 0)"
+
+  hold_start ok "new file.bin" 60
+  ok "hold: the receive starts" 16 "${#HID}"
+  ok "hold: pending reads as before" pending "$(rr --status "$HID")"
+  rr --commit "$HID" --sha256 "$RSHA" >/dev/null; ok "hold: a commit before anything is received -> exit 1" 1 $?
+  hold_send "$R/dump.bin"
+  st="$(await_state "$HID" "$HO" 20)"
+  ok "hold: --status reports received and the sha256 as before" "received:200000 sha256:$RSHA" "$(echo "$st" | tr '\n' ' ' | sed 's/ $//')"
+  ok "hold: the output path is not touched" absent "$(has "$HO")"
+  cmp -s "$R/dump.bin" "$HPART" && r=same || r=differs
+  ok "hold: the data is in the part file beside it" same "$r"
+  rr --commit "$HID" --sha256 "$NOSHA" >/dev/null; ok "commit: a wrong sha256 -> exit 1" 1 $?
+  ok "commit: a wrong sha256 puts nothing in place" "absent there" "$(has "$HO") $(has "$HPART")"
+  rr --commit "$HID" >/dev/null;                       ok "commit: without --sha256 -> exit 2" 2 $?
+  rr --commit ../x --sha256 "$RSHA" >/dev/null;        ok "commit: an id that is not hex -> exit 2" 2 $?
+  rr --commit 0123456789abcdef --sha256 "$RSHA" >/dev/null; ok "commit: an unknown id -> exit 1" 1 $?
+  "$RECV" --commit "$HID" --sha256 "$RSHA" --output "$W/hold/ok/other.bin" >/dev/null 2>&1; ok "commit: another --output than the receive call's -> exit 1" 1 $?
+  ok "commit: another --output gets no file" absent "$(has "$W/hold/ok/other.bin")"
+  ok "commit: prints committed:<id>" "committed:$HID" "$(rr --commit "$HID" --sha256 "$RSHA")"
+  cmp -s "$R/dump.bin" "$HO" && r=same || r=differs
+  ok "commit: the file is under its final name, and the part is gone" "same absent" "$r $(has "$HPART")"
+  ok "commit: twice prints the same" "committed:$HID" "$(rr --commit "$HID" --sha256 "$RSHA")"
+  rr --commit "$HID" --sha256 "$RSHA" >/dev/null;      ok "commit: twice exits 0" 0 $?
+  ok "commit: --status still reports received" "received:200000" "$(rr --status "$HID" | head -1)"
+  rr --discard "$HID" >/dev/null; ok "discard: after a commit -> exit 1" 1 $?
+  cmp -s "$R/dump.bin" "$HO" && r=same || r=gone
+  ok "discard: after a commit the file stays" same "$r"
+  # a commit that renamed and did not live to record it
+  sed -i 's/^state=.*/state=committing/' "$W/hold/ok/.agent-file-receive.$HID.status"
+  rr --discard "$HID" >/dev/null; ok "discard: after a half-recorded commit -> exit 1" 1 $?
+  ok "commit: completes a half-recorded commit" "committed:$HID" "$(rr --commit "$HID" --sha256 "$RSHA")"
+
+  for n in '-dash' "it's" 'q"uo\te' '*' '$(id)' 'ends=' '  lead'; do
+    hold_start names "$n" 60; hold_send "$R/dump.bin"; await_state "$HID" "$HO" 20 >/dev/null
+    r="$(rr --commit "$HID" --sha256 "$RSHA")"
+    cmp -s "$R/dump.bin" "$HO" && r="$r same"
+    ok "commit: an output named [$n]" "committed:$HID same" "$r"
+  done
+  for n in '' . .. .agent-file-receive.0011223344556677.status $'a\nb'; do
+    "$RECV" --port 9 --output "$W/hold/ok/$n" --raw --hold </dev/null >/dev/null 2>&1; rc=$?
+    ok "hold: an output named [$(printf %q "$n")] -> exit 2" 2 "$rc"
+  done
+
+  # an existing file: replaced on commit, untouched by a discard
+  printf 'old contents' > "$W/hold/ok/have.bin"
+  hold_start ok have.bin 60; hold_send "$R/dump.bin"; await_state "$HID" "$HO" 20 >/dev/null
+  ok "hold: an existing output is untouched while the data is held" "old contents" "$(cat "$HO" | tr -d '\0')"
+  ok "discard: prints discarded:<id>" "discarded:$HID" "$(rr --discard "$HID")"
+  ok "discard: the part is gone and the existing file is as it was" "absent old contents" "$(has "$HPART") $(cat "$HO" | tr -d '\0')"
+  ok "discard: twice prints the same" "discarded:$HID" "$(rr --discard "$HID")"
+  rr --commit "$HID" --sha256 "$RSHA" >/dev/null; ok "commit: after a discard -> exit 1" 1 $?
+  hold_start ok have.bin 60; hold_send "$R/dump.bin"; await_state "$HID" "$HO" 20 >/dev/null
+  rr --commit "$HID" --sha256 "$RSHA" >/dev/null
+  cmp -s "$R/dump.bin" "$HO" && r=same || r=differs
+  ok "commit: an existing file is replaced" same "$r"
+
+  # discard while listening, and while the received file is being hashed
+  hold_start open x.bin 60
+  ok "discard: the listener is open first" open "$(listening "$HP")"
+  ok "discard: while listening" "discarded:$HID" "$(rr --discard "$HID")"
+  ok "discard: while listening closes the port and leaves no part" "closed absent" "$(listening "$HP") $(has "$HPART")"
+  rr --status "$HID" >/dev/null; ok "discard: --status then fails" 1 $?
+  mkdir -p "$W/slowhash"; printf '#!/bin/sh\nexec sleep 25\n' > "$W/slowhash/sha256sum"; chmod +x "$W/slowhash/sha256sum"
+  OP="$PATH"; PATH="$W/slowhash:$PATH"; hold_start hash x.bin 60; PATH="$OP"
+  hold_send "$R/dump.bin"; sleep 2
+  t0=$SECONDS; r="$(rr --discard "$HID")"; [ $((SECONDS - t0)) -lt 5 ] && r="$r quick"
+  ok "discard: while the file is being hashed ends it at once" "discarded:$HID quick" "$r"
+  ok "discard: while the file is being hashed leaves no part" absent "$(has "$HPART")"
+
+  # every failure removes the part: timeout, stop, a dead listener
+  printf 'old contents' > "$W/hold/open/keep.bin"
+  hold_start open keep.bin 3
+  ( printf 'half a file'; sleep 8 ) | openssl s_client -connect "127.0.0.1:$HP" -quiet -no_ign_eof -nocommands >/dev/null 2>&1 &
+  HALF=$!
+  sleep 1; ok "hold: half received data is in the part" "half a file" "$(cat "$HPART" 2>/dev/null)"
+  case "$(await_state "$HID" "$HO" 15)" in timedout:*) r=timedout;; *) r=other;; esac
+  ok "hold: a timeout is reported as before" timedout "$r"
+  ok "hold: a timeout removes the part" absent "$(has "$HPART")"
+  kill "$HALF" 2>/dev/null; wait "$HALF" 2>/dev/null
+  hold_start open keep.bin 60; rr --stop "$HID" >/dev/null
+  ok "hold: --stop removes the part" absent "$(has "$HPART")"
+  hold_start open keep.bin 60
+  LP="$(cat "$W/hold/open/.agent-file-receive.$HID.pid")"; kill -9 "$LP"; sleep 1
+  ok "hold: a dead listener is reported as before" "failed:listener died (status left pending)" "$(rr --status "$HID")"
+  ok "hold: a dead listener's part is removed, its port closed" "absent closed" "$(has "$HPART") $(listening "$HP")"
+  ls "$W"/hold/*/*.failed.* >/dev/null 2>&1 && r=left || r=none
+  ok "hold: no .failed file after any failure" none "$r"
+  ok "hold: the existing file is untouched by every failure" "old contents" "$(cat "$W/hold/open/keep.bin")"
+  "$RECV" --discard "$RID" --output "$RO" >/dev/null 2>&1; ok "discard: a transfer that was not held -> exit 1" 1 $?
+
+  # parts whose caller vanished
+  hold_start old live.bin 60; LIVE="$HID"; LIVEP="$HPART"; LIVEO="$HO"
+  OLD="$W/hold/old/.agent-file-receive"
+  : > "$OLD.1111111111111111.part"; : > "$OLD.2222222222222222.part"; : > "$OLD.nothex.part"
+  touch -d '3 days ago' "$OLD.1111111111111111.part" "$OLD.nothex.part" "$OLD.$LIVE".*
+  hold_start old next.bin 60; rr --discard "$HID" >/dev/null
+  ok "old parts: a day-old part with no listener is removed by a later receive" absent "$(has "$OLD.1111111111111111.part")"
+  ok "old parts: a recent part and a foreign name are kept" "there there" "$(has "$OLD.2222222222222222.part") $(has "$OLD.nothex.part")"
+  ok "old parts: a live listener's part is kept, however old" there "$(has "$LIVEP")"
+  ok "old parts: and so are its records" pending "$("$RECV" --status "$LIVE" --output "$LIVEO" 2>/dev/null)"
+  "$RECV" --discard "$LIVE" --output "$LIVEO" >/dev/null 2>&1
+
+  # === ce-file-transfer --raw: nothing under the final name unless it is good
+  # xfer <path> <output> [timeout]: sets rc, out; P is the port
+  xfer(){
+    : > "$W/log"; P="$(freeport)"; PORTS="$PORTS|$P"; O="$2"
+    out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 100 "$DIR/ce-file-transfer" --raw \
+        --from agent-01 --to 127.0.0.1 --path "$1" --output "$O" --port "$P" --timeout "${3:-60}" 2>&1)"; rc=$?
+  }
+  parts(){ ls -A "$(dirname "$O")" | grep -c '\.part$\|\.failed\.'; }
+  said(){ case "$out" in *"$1"*) echo said;; *) echo "$out";; esac; }
+  mkdir -p "$W/xf"
+  start_real sync
+  printf 'old contents' > "$W/xf/have.bin"
+  xfer "$R/dump.bin" "$W/xf/have.bin"
+  cmp -s "$R/dump.bin" "$O" && r=same || r=differs
+  ok "raw transfer: held, committed, and replaces an existing file" "0 same 0" "$rc $r $(parts)"
+  grep -q '"--hold"' "$W/log" && grep -q '"--commit"' "$W/log" && r=both || r=missing
+  ok "raw transfer: the receiver is asked to hold, then to commit" both "$r"
+  printf 'old contents' > "$W/xf/bad.bin"
+  xfer "$R/bad.bin" "$W/xf/bad.bin"
+  ok "raw transfer: a sidecar mismatch -> exit 1, the existing file untouched, nothing left" "1 old contents 0" "$rc $(cat "$O" | tr -d '\0') $(parts)"
+  ok "raw transfer: a sidecar mismatch says it was discarded" said "$(said 'Discarded what 127.0.0.1 received')"
+  ok "raw transfer: a sidecar mismatch closes the listener" closed "$(listening "$P")"
+  xfer "$R/bad.bin" "$W/xf/new-bad.bin"
+  ok "raw transfer: a mismatching file is absent under its final name" "1 absent" "$rc $(has "$O")"
+  for n in 'two words.bin' "it's.bin" 'q"uo\te.bin' '-rf' '*' '$(id)'; do
+    mkdir -p "$R/odd"; cp "$R/dump.bin" "$R/odd/$n"
+    ( cd "$R/odd" && printf '%s  %s\n' "$RSHA" "$n" > "./$n.sha256" )
+    xfer "$R/odd/$n" "$W/xf/odd/$n"
+    cmp -s "$R/dump.bin" "$O" && r=same || r=differs
+    ok "raw transfer: a file named [$n]" "0 same" "$rc $r"
+  done
+  : > "$W/log"; P="$(freeport)"; PORTS="$PORTS|$P"
+  CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-file-transfer" --from agent-01 --to 127.0.0.1 \
+      --path "$R/dump.bin" --output "$W/xf/plain.tar.gz" --port "$P" >/dev/null 2>&1; rc=$?
+  grep -q -- '--hold\|--commit\|--discard' "$W/log" && r=asked || r=none
+  ok "no --raw: the receiver is not asked to hold" "0 none" "$rc $r"
+  stop_stub
+  start_real async
+  xfer "$R/dump.bin" "$W/xf/async.bin"
+  cmp -s "$R/dump.bin" "$O" && r=same || r=differs
+  ok "raw transfer: an API that answers with a reqid only" "0 same" "$rc $r"
+  stop_stub
+
+  # what must not be committed; have.bin holds the old contents each time
+  fault(){ # <label> <expected text> <stub setting> [timeout]
+    printf 'old contents' > "$W/xf/have.bin"
+    export "$3"; start_real sync; unset "${3%%=*}"
+    xfer "$R/dump.bin" "$W/xf/have.bin" "${4:-60}"; stop_stub
+    ok "raw transfer, $1: exit 1, the existing file untouched, nothing left" "1 old contents 0" "$rc $(cat "$O" | tr -d '\0') $(parts)"
+    ok "raw transfer, $1: says so" said "$(said "$2")"
+    ok "raw transfer, $1: does not say complete" "$out" "${out/Transfer complete/}"
+  }
+  fault "receipt that cannot be confirmed" "Error: could not confirm receipt" STUB_LOSE=--status 20
+  fault "no sha256 from the sender"        "no sha256 from both sides"        STUB_SEND_EDIT=nosha
+  fault "another sha256 from the sender"   "is not what agent-01 sent"        STUB_SEND_EDIT=othersha
+  fault "no sidecar result"                "no usable sidecar result"         STUB_SEND_EDIT=nosidecar
+  fault "a run ctrl-exec ended"            "read timeout after 60s"           STUB_SEND_EDIT=readtimeout
+  fault "a sender that is busy"            "is already running on agent-01"   STUB_SEND_EDIT=locked
+  fault "a sender ctrl-exec does not know" "agent-file-transfer on agent-01: script not permitted" STUB_SEND_EDIT=notpermitted
+  fault "a commit that fails"              "is unknown"                       STUB_REFUSE=--commit
+
+  # the commit's answer is lost: unknown, and what is in place stays
+  rm -f "$W/xf/lost.bin"
+  export STUB_LOSE=--commit; start_real sync; unset STUB_LOSE
+  xfer "$R/dump.bin" "$W/xf/lost.bin"; stop_stub
+  ok "raw transfer, a commit with no answer: exit 1, state unknown" "1 said" "$rc $(said "The state of $O on 127.0.0.1 is unknown")"
+  cmp -s "$R/dump.bin" "$O" && r=same || r=differs
+  ok "raw transfer, a commit with no answer: a file that was put in place is not removed" same "$r"
+
+  # one script of an agent runs at a time: a call that meets another is made again
+  export STUB_LOCKED=3; start_real sync; unset STUB_LOCKED
+  xfer "$R/dump.bin" "$W/xf/locked.bin"; stop_stub
+  cmp -s "$R/dump.bin" "$O" && r=same || r=differs
+  ok "raw transfer: receiver calls refused as locked are made again" "0 same" "$rc $r"
+
+  # a receiver without --hold: named, and nothing is sent to it
+  sed '/^ *--hold) /d' "$RECV" > "$W/agent-file-receive.sh"; chmod +x "$W/agent-file-receive.sh"
+  RECV_NEW="$RECV"; RECV="$W/agent-file-receive.sh"; start_real sync; RECV="$RECV_NEW"
+  xfer "$R/dump.bin" "$W/xf/oldrecv.bin"; stop_stub
+  ok "old receiver: exit 1, named" "1 said" "$rc $(said 'the agent-file-receive on 127.0.0.1 does not support --hold, which --raw needs; upgrade the plugin there')"
+  grep -q 'run script=agent-file-transfer ' "$W/log" && r=sent || r=nothing
+  ok "old receiver: nothing is sent" "nothing absent" "$r $(has "$O")"
+
+  # interrupted: while the sender runs, and while the receiver is being started
+  interrupt(){ # <label> <stub setting> <signal> <exit>
+    printf 'old contents' > "$W/xf/have.bin"; : > "$W/log"; O="$W/xf/have.bin"
+    export "$2"; start_real sync; unset "${2%%=*}"
+    P="$(freeport)"; PORTS="$PORTS|$P"
+    # python gives the child default signals: a shell's background job ignores INT
+    CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit python3 - "$3" "$W/xf.out" "$DIR/ce-file-transfer" --raw \
+        --from agent-01 --to 127.0.0.1 --path "$R/dump.bin" --output "$O" --port "$P" --timeout 60 > "$W/xf.rc" <<'PY'
+import signal, subprocess, sys, time
+sig = getattr(signal, "SIG" + sys.argv[1])
+signal.signal(signal.SIGINT, signal.default_int_handler)
+with open(sys.argv[2], "w") as f:
+    p = subprocess.Popen(sys.argv[3:], stdout=f, stderr=f, stdin=subprocess.DEVNULL)
+    time.sleep(2)
+    t = time.time()
+    p.send_signal(sig)
+    p.wait(60)
+print(p.returncode, "quick" if time.time() - t < 8 else "slow")
+PY
+    ok "interrupted $1 ($3): ends at once, exit $4" "$4 quick" "$(cat "$W/xf.rc")"
+    ok "interrupted $1 ($3): the existing file untouched, nothing left" "old contents 0" "$(cat "$O" | tr -d '\0') $(parts)"
+    ok "interrupted $1 ($3): the listener is closed" closed "$(listening "$P")"
+    stop_stub
+  }
+  interrupt "while sending"                      STUB_SEND_DELAY=20 TERM 143
+  interrupt "while sending"                      STUB_SEND_DELAY=20 INT 130
+  interrupt "while the receiver is being started" STUB_START_DELAY=4 TERM 143
 
   # an agent whose sender predates --raw: a clear error, nothing left behind
   sed '/^ *--raw) /d' "$SEND" > "$W/old-sender.sh"; chmod +x "$W/old-sender.sh"

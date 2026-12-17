@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-17T20:28:11Z
+Generated: 2026-12-17T20:43:40Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -315,6 +315,117 @@ Generated: 2026-12-17T20:28:11Z
   PASS  no --raw: ce-collect-blob of one file completes
   PASS  no --raw: ce-collect-blob of one file lands a gzip tar
   PASS  no --raw: no run is asked for --raw
+  PASS  hold: the receive starts
+  PASS  hold: pending reads as before
+  PASS  hold: a commit before anything is received -> exit 1
+  PASS  hold: --status reports received and the sha256 as before
+  PASS  hold: the output path is not touched
+  PASS  hold: the data is in the part file beside it
+  PASS  commit: a wrong sha256 -> exit 1
+  PASS  commit: a wrong sha256 puts nothing in place
+  PASS  commit: without --sha256 -> exit 2
+  PASS  commit: an id that is not hex -> exit 2
+  PASS  commit: an unknown id -> exit 1
+  PASS  commit: another --output than the receive call's -> exit 1
+  PASS  commit: another --output gets no file
+  PASS  commit: prints committed:<id>
+  PASS  commit: the file is under its final name, and the part is gone
+  PASS  commit: twice prints the same
+  PASS  commit: twice exits 0
+  PASS  commit: --status still reports received
+  PASS  discard: after a commit -> exit 1
+  PASS  discard: after a commit the file stays
+  PASS  discard: after a half-recorded commit -> exit 1
+  PASS  commit: completes a half-recorded commit
+  PASS  commit: an output named [-dash]
+  PASS  commit: an output named [it's]
+  PASS  commit: an output named [q"uo\te]
+  PASS  commit: an output named [*]
+  PASS  commit: an output named [$(id)]
+  PASS  commit: an output named [ends=]
+  PASS  commit: an output named [  lead]
+  PASS  hold: an output named [''] -> exit 2
+  PASS  hold: an output named [.] -> exit 2
+  PASS  hold: an output named [..] -> exit 2
+  PASS  hold: an output named [.agent-file-receive.0011223344556677.status] -> exit 2
+  PASS  hold: an output named [$'a\nb'] -> exit 2
+  PASS  hold: an existing output is untouched while the data is held
+  PASS  discard: prints discarded:<id>
+  PASS  discard: the part is gone and the existing file is as it was
+  PASS  discard: twice prints the same
+  PASS  commit: after a discard -> exit 1
+  PASS  commit: an existing file is replaced
+  PASS  discard: the listener is open first
+  PASS  discard: while listening
+  PASS  discard: while listening closes the port and leaves no part
+  PASS  discard: --status then fails
+  PASS  discard: while the file is being hashed ends it at once
+  PASS  discard: while the file is being hashed leaves no part
+  PASS  hold: half received data is in the part
+  PASS  hold: a timeout is reported as before
+  PASS  hold: a timeout removes the part
+  PASS  hold: --stop removes the part
+  PASS  hold: a dead listener is reported as before
+  PASS  hold: a dead listener's part is removed, its port closed
+  PASS  hold: no .failed file after any failure
+  PASS  hold: the existing file is untouched by every failure
+  PASS  discard: a transfer that was not held -> exit 1
+  PASS  old parts: a day-old part with no listener is removed by a later receive
+  PASS  old parts: a recent part and a foreign name are kept
+  PASS  old parts: a live listener's part is kept, however old
+  PASS  old parts: and so are its records
+  PASS  raw transfer: held, committed, and replaces an existing file
+  PASS  raw transfer: the receiver is asked to hold, then to commit
+  PASS  raw transfer: a sidecar mismatch -> exit 1, the existing file untouched, nothing left
+  PASS  raw transfer: a sidecar mismatch says it was discarded
+  PASS  raw transfer: a sidecar mismatch closes the listener
+  PASS  raw transfer: a mismatching file is absent under its final name
+  PASS  raw transfer: a file named [two words.bin]
+  PASS  raw transfer: a file named [it's.bin]
+  PASS  raw transfer: a file named [q"uo\te.bin]
+  PASS  raw transfer: a file named [-rf]
+  PASS  raw transfer: a file named [*]
+  PASS  raw transfer: a file named [$(id)]
+  PASS  no --raw: the receiver is not asked to hold
+  PASS  raw transfer: an API that answers with a reqid only
+  PASS  raw transfer, receipt that cannot be confirmed: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, receipt that cannot be confirmed: says so
+  PASS  raw transfer, receipt that cannot be confirmed: does not say complete
+  PASS  raw transfer, no sha256 from the sender: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, no sha256 from the sender: says so
+  PASS  raw transfer, no sha256 from the sender: does not say complete
+  PASS  raw transfer, another sha256 from the sender: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, another sha256 from the sender: says so
+  PASS  raw transfer, another sha256 from the sender: does not say complete
+  PASS  raw transfer, no sidecar result: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, no sidecar result: says so
+  PASS  raw transfer, no sidecar result: does not say complete
+  PASS  raw transfer, a run ctrl-exec ended: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, a run ctrl-exec ended: says so
+  PASS  raw transfer, a run ctrl-exec ended: does not say complete
+  PASS  raw transfer, a sender that is busy: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, a sender that is busy: says so
+  PASS  raw transfer, a sender that is busy: does not say complete
+  PASS  raw transfer, a sender ctrl-exec does not know: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, a sender ctrl-exec does not know: says so
+  PASS  raw transfer, a sender ctrl-exec does not know: does not say complete
+  PASS  raw transfer, a commit that fails: exit 1, the existing file untouched, nothing left
+  PASS  raw transfer, a commit that fails: says so
+  PASS  raw transfer, a commit that fails: does not say complete
+  PASS  raw transfer, a commit with no answer: exit 1, state unknown
+  PASS  raw transfer, a commit with no answer: a file that was put in place is not removed
+  PASS  raw transfer: receiver calls refused as locked are made again
+  PASS  old receiver: exit 1, named
+  PASS  old receiver: nothing is sent
+  PASS  interrupted while sending (TERM): ends at once, exit 143
+  PASS  interrupted while sending (TERM): the existing file untouched, nothing left
+  PASS  interrupted while sending (TERM): the listener is closed
+  PASS  interrupted while sending (INT): ends at once, exit 130
+  PASS  interrupted while sending (INT): the existing file untouched, nothing left
+  PASS  interrupted while sending (INT): the listener is closed
+  PASS  interrupted while the receiver is being started (TERM): ends at once, exit 143
+  PASS  interrupted while the receiver is being started (TERM): the existing file untouched, nothing left
+  PASS  interrupted while the receiver is being started (TERM): the listener is closed
   PASS  old sender: ce-collect-blob --raw fails (exit 1)
   PASS  old sender: ce-collect-blob says the agent's sender needs upgrading
   PASS  old sender: the local listener is stopped
@@ -407,5 +518,5 @@ Generated: 2026-12-17T20:28:11Z
   PASS  restart/sigkill-group-while-waiting: a new receive on the port works
   PASS  teardown: no receiver listener or server of this test is left running
 
-Results: 405 passed, 0 failed
+Results: 516 passed, 0 failed
 VERDICT: PASS

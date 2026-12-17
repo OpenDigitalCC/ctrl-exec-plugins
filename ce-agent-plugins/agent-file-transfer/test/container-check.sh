@@ -72,6 +72,39 @@ check "--raw: the received file is identical" same "$r"
 listening && r=open || r=closed
 check "--raw: the listener is closed after the transfer" closed "$r"
 
+# T-172: --hold, --commit and --discard
+hold() { # hold <name> <timeout>: sets O, id, part
+    O="$W/held/$1"
+    mkdir -p "$W/held"
+    id="$(bash "$RECV" --port "$PORT" --output "$O" --timeout "$2" --raw --hold < /dev/null 2> "$W/err" | sed -n 's/^id://p')"
+    part="$W/held/.agent-file-receive.$id.part"
+}
+send() { openssl s_client -connect "127.0.0.1:$PORT" -quiet -no_ign_eof -nocommands < "$W/raw.bin" > /dev/null 2>&1; }
+sum="$(sha256sum "$W/raw.bin" | cut -d' ' -f1)"
+hold "a file" 60
+send
+check "--hold: the file is received" "received:1048576" "$(await "$id" "$O" 30)"
+[ ! -e "$O" ] && [ -s "$part" ] && r=held || r=other
+check "--hold: it is in the part file, not at the output" held "$r"
+bash "$RECV" --commit "$id" --sha256 "$(printf '%064d' 0)" --output "$O" > /dev/null 2>&1
+check "--commit: a wrong sha256 is refused" 1 $?
+check "--commit" "committed:$id" "$(bash "$RECV" --commit "$id" --sha256 "$sum" --output "$O" 2>&1)"
+cmp -s "$W/raw.bin" "$O" && [ ! -e "$part" ] && r=same || r=differs
+check "--commit: the file is in place, the part is gone" same "$r"
+check "--commit twice" "committed:$id" "$(bash "$RECV" --commit "$id" --sha256 "$sum" --output "$O" 2>&1)"
+hold open 60
+check "--discard while listening" "discarded:$id" "$(bash "$RECV" --discard "$id" --output "$O" 2>&1)"
+[ ! -e "$part" ] && ! listening && r=gone || r=left
+check "--discard: no part, no listener" gone "$r"
+: > "$W/held/.agent-file-receive.1111111111111111.part"
+touch -d '2020-01-01 00:00:00' "$W/held/.agent-file-receive.1111111111111111.part"
+hold short 2
+case "$(await "$id" "$O" 20)" in timedout:*) r=timedout ;; *) r=other ;; esac
+[ ! -e "$part" ] || r="$r, part left"
+check "--hold: a timeout removes the part" timedout "$r"
+[ -e "$W/held/.agent-file-receive.1111111111111111.part" ] && r=left || r=gone
+check "an old part with no listener is removed by a later receive" gone "$r"
+
 # --stop closes a listener nobody will send to
 O="$W/stop.tar.gz"
 out="$(bash "$RECV" --port "$PORT" --output "$O" --timeout 120 < /dev/null 2> /dev/null)"

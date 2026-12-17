@@ -61,9 +61,9 @@ file to the receiving host).
 
 ## How the receiver works
 
-`agent-file-receive.sh` is one allowlisted script with three calls.
+`agent-file-receive.sh` is one allowlisted script with five calls.
 
-Receive (`--port <n> --output <file> [--timeout <s>] [--raw]`)
+Receive (`--port <n> --output <file> [--timeout <s>] [--raw] [--hold]`)
 : Generates a throwaway cert, starts a **detached listener** (its own session,
   stdin/stdout/stderr on `/dev/null`) and returns at once with exit 0 and two
   lines on stdout: `fingerprint:<hex>` and `id:<hex>`. The ctrl-exec run is
@@ -96,6 +96,14 @@ Stop (`--stop <id> --output <file>`)
   receiver's `recv.crt` and the recorded `-accept` value. Any other process is
   left alone.
 
+Commit (`--commit <id> --sha256 <hex> --output <file>`)
+: For a transfer started with `--hold`: puts the received file at `--output`
+  and prints `committed:<id>`. See "Holding a file until it is checked".
+
+Discard (`--discard <id> --output <file>`)
+: For a transfer started with `--hold`: removes what was received, closes the
+  listener if it is still open, and prints `discarded:<id>`.
+
 A listener that is killed outright (SIGKILL, the OOM killer) never writes its
 final state. `--status` then reports `failed:listener died (status left
 pending)` (exit 1) when the transfer's recorded listener pid is no longer a
@@ -104,6 +112,35 @@ running receiver and the status file still reads `pending`.
 Beside the output the receiver keeps, per transfer id, `.agent-file-receive.<id>.status`,
 `.pid` (the listener) and `.srv` (the `openssl s_server`: its pid, then its
 `-accept` value); the listener removes the last two when it ends.
+
+### Holding a file until it is checked
+
+The receiver alone cannot tell whether what arrived is what it should be: the
+sender's sha256 and its `.sha256` check are known to the caller. With `--hold`
+the caller decides, and a file that failed is never seen under its final name.
+`ce-file-transfer --raw` works this way.
+
+1. A receive call with `--hold` writes the data to
+   `.agent-file-receive.<id>.part` in the output directory. The output path is
+   not touched, and `--status` reports as usual.
+2. `--commit` with the sha256 that `--status` reported renames that file to the
+   output path, in one step. A file already there is replaced, and the new one
+   has the permissions of a newly created file, not those of the old one. A
+   link there is replaced, not followed. The commit is refused when the
+   transfer is not complete, when the sha256 is another one, when `--output` is
+   not the receive call's, and when it is a directory.
+3. `--discard` removes the data instead. It is refused once the transfer is
+   committed.
+
+Both can be repeated and then answer the same, so a caller that lost the answer
+can ask again.
+
+With `--hold`, every failure (a timeout, `--stop`, a listener that died) removes
+the data; there is no `.failed.<epoch>` file. When the caller itself vanishes,
+the data stays until a later receive call in the same directory finds it more
+than a day old with no listener alive, and removes it (as `find -mtime +1`
+counts, that is after two full days). The output directory needs room for the
+new file beside the one it replaces.
 
 ### When the port is already in use
 
@@ -129,18 +166,19 @@ readable by this user`.
 
 Run with no arguments, or with an unknown one, the script prints usage and
 exits 2. On failure or timeout the partial output is renamed to
-`<file>.failed.<epoch>`.
+`<file>.failed.<epoch>` (with `--hold` it is removed).
 
 ### Allowlisting and profile
 
-Both calls are the same script, so one `scripts.conf` entry covers them:
+All calls are the same script, so one `scripts.conf` entry covers them:
 
 ```
 agent-file-receive = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=receive
 ```
 
 The receiving agent's profile must let the script write the output directory,
-because the output, the status file and any `.failed` file go there:
+because the output, the status file, any `.failed` file and the data of a
+`--hold` transfer go there:
 
 - a profile with a `writable` list needs the output directory on it (the
   listener keeps the profile's mount namespace for as long as it lives, so the
@@ -223,15 +261,24 @@ own, so it can be compared with a checksum made where the file was written.
 - An invalid sidecar is found before the connection is made, so nothing is
   sent. A mismatch can only be found once the file has been read, so the file
   has been sent by then: `ce-collect-blob` keeps what landed as
-  `<output>.failed.<epoch>`; `ce-file-transfer` reports it and the file on the
-  receiving agent stays at `--output`, to be removed there.
+  `<output>.failed.<epoch>`; `ce-file-transfer` has the receiving agent discard
+  it, so it is never at `--output`.
+- `ce-file-transfer --raw` puts the file at `--output` only when the sender
+  succeeded, its sidecar result is `ok` or `absent`, receipt was confirmed, and
+  both sides report the same sha256. In every other case, and when it is
+  interrupted, what arrived is discarded, a file already at `--output` is
+  untouched, and the exit is not 0. Receipt that cannot be confirmed is an error
+  with `--raw`. When the last step itself is not confirmed, the tool says that
+  the state of the file is unknown: it is either the old file or the new one,
+  complete.
 - Either way the tool exits 1, and on success it prints the sidecar result
   beside the size and sha256.
 - A map that lists the file alone does not permit its sidecar: list the
   directory, or the sidecar as well.
 - An agent whose `agent-file-transfer` predates `--raw` refuses the call; the
   tool then says the agent's sender does not support `--raw` and the plugin
-  must be upgraded there. Nothing is sent.
+  must be upgraded there. Nothing is sent. The same goes for
+  `ce-file-transfer --raw` and an `agent-file-receive` that predates `--hold`.
 
 Example: an application writes its exports, each with a `.sha256` beside it,
 to `/srv/app/transfer/out/` on `db-01`, whose map lists that directory:
@@ -524,7 +571,7 @@ listed paths (it needs no `writable` list: the sender writes nothing):
 run_as = filesend
 ```
 
-On the receiving agent, one entry covers both calls of the receiver (see
+On the receiving agent, one entry covers all calls of the receiver (see
 Allowlisting and profile above):
 
 ```
@@ -683,8 +730,12 @@ tool, 3 listed but with names left out.
 --timeout <n>       Seconds the listener waits (receive, default 300)
 --bind <addr>       Listen on this address only (receive, default every address)
 --raw               Take the data as it is, no gzip-tar check (receive)
+--hold              Leave the output path alone until --commit (receive)
 --status <id>       Report the transfer <id> printed by the receive call
 --stop <id>         Close the listener of transfer <id> (a send that failed)
+--commit <id>       Put the file of a held transfer at --output (needs --sha256)
+--sha256 <hex>      The sha256 the held file must have (commit)
+--discard <id>      Remove the data of a held transfer, closing its listener
 ```
 
 The coordinators (`ce-file-transfer`, `ce-push-blob` and `ce-collect-blob`) pass the token as
@@ -744,6 +795,10 @@ Dispatch agent-file-receive --status <id> ────────────�
 <─────────────────────────────────────── received:<bytes> sha256:<hex>
 <──────────── Confirm completion from both sides ─────────────────────────
 ```
+
+With `--raw` the first call has `--hold`, and the sequence ends with one more
+call: `agent-file-receive --commit <id> --sha256 <hex>` when both sides agree,
+`--discard <id>` in any other case.
 
 ## Security model
 

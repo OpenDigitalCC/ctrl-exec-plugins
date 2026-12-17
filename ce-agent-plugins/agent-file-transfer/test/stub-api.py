@@ -25,13 +25,25 @@ Environment:
                (as a second scripts.conf entry for the same script)
   STUB_SENDER  when set, agent-file-transfer runs this script (the real sender)
                with the request's args instead of the built-in stand-in
+  STUB_LIST    when set, agent-file-list runs this script (the real lister)
+  STUB_SEND_DELAY, STUB_START_DELAY
+               seconds to wait before the sender runs, or before the answer to a
+               receive call is given (a slow transfer, a slow agent)
+  STUB_SEND_EDIT
+               change what the sender reports: nosha, othersha, nosidecar; or
+               answer as ctrl-exec does when it gave up waiting (readtimeout),
+               has no such script (notpermitted) or is already running it (locked)
+  STUB_LOSE    a receiver call with this flag runs, and its answer is lost
+  STUB_REFUSE  a receiver call with this flag is not run and fails
+  STUB_LOCKED  this many receiver calls are first refused as "locked", as the
+               dispatcher does when the script is already running on that agent
   STUB_SOCKET  when set, listen on this unix socket instead of loopback TCP
                (the port file then holds the word "unix")
 
 Writes its port to the port file once listening.
 Usage: stub-api.py <token> <port-file> <log-file> <receive-script> [sync|async]
 """
-import json, os, socketserver, subprocess, sys, tempfile, threading
+import json, os, re, socketserver, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN, PORTFILE, LOG, RECV = sys.argv[1:5]
@@ -40,6 +52,21 @@ RESULTS, LOCK, SEQ = {}, threading.Lock(), [0]
 ADDR, SOCK = os.environ.get("STUB_ADDR"), os.environ.get("STUB_SOCKET")
 # receiver entry names: the default, plus one more when STUB_RECV_NAME is set
 RECV_NAMES = {"agent-file-receive"} | ({os.environ["STUB_RECV_NAME"]} if os.environ.get("STUB_RECV_NAME") else set())
+
+NO_RUN = {"readtimeout": "read timeout after 60s",
+          "notpermitted": "script not permitted: not in scripts.conf"}
+LOCKED = [int(os.environ.get("STUB_LOCKED", "0"))]
+
+
+def edit_sender(code, out, err):
+    how = os.environ.get("STUB_SEND_EDIT", "")
+    if how == "nosha":
+        out = re.sub(r"(?m)^sha256:.*\n", "", out)
+    if how == "othersha":
+        out = re.sub(r"(?m)^sha256:.*", "sha256:" + "0" * 64, out)
+    if how == "nosidecar":
+        out = re.sub(r"(?m)^sidecar:.*\n", "", out)
+    return code, out, err
 
 
 def log(line):
@@ -56,6 +83,10 @@ def run_script(script, args):
             return 0, "pending\n", ""
         return 0, "fingerprint:%s\nid:deadbeef00000000\n" % os.environ["STUB_FAKE_FP"], ""
     if script in RECV_NAMES:
+        if os.environ.get("STUB_REFUSE") in args:
+            return 1, "", "Error: refused by the test"
+        if "--port" in args:
+            time.sleep(float(os.environ.get("STUB_START_DELAY", "0")))
         p = subprocess.run([RECV] + args, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=60)
         out = p.stdout
@@ -66,8 +97,16 @@ def run_script(script, args):
                           for l in out.splitlines(True))
         return p.returncode, out, p.stderr
     if script == "agent-file-transfer" and os.environ.get("STUB_SENDER"):
+        how = os.environ.get("STUB_SEND_EDIT")
+        if how in NO_RUN:
+            return -1, "", "", NO_RUN[how]
         # the real sender, as the executor would run it on the sending agent
+        time.sleep(float(os.environ.get("STUB_SEND_DELAY", "0")))
         p = subprocess.run([os.environ["STUB_SENDER"]] + args, capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL, timeout=60)
+        return edit_sender(p.returncode, p.stdout, p.stderr)
+    if script == "agent-file-list" and os.environ.get("STUB_LIST"):
+        p = subprocess.run([os.environ["STUB_LIST"]] + args, capture_output=True,
                            text=True, stdin=subprocess.DEVNULL, timeout=60)
         return p.returncode, p.stdout, p.stderr
     if script == "agent-file-transfer":
@@ -105,11 +144,25 @@ class H(BaseHTTPRequestHandler):
             return
         script, args = body.get("script", ""), body.get("args", [])
         log("run script=%s args=%s" % (script, json.dumps(args)))
-        code, out, err = run_script(script, args)
+        with LOCK:
+            locked = script in RECV_NAMES and LOCKED[0] > 0
+            LOCKED[0] -= 1 if locked else 0
+            if script == "agent-file-transfer" and os.environ.get("STUB_SEND_EDIT") == "locked":
+                locked = True
+        if locked:
+            self._send(409, {"ok": False, "error": "locked", "code": 4,
+                             "conflicts": [body["hosts"][0] + ":" + script]})
+            return
+        code, out, err, *error = run_script(script, args)
+        if script in RECV_NAMES and os.environ.get("STUB_LOSE") in args:
+            self._send(502, {"ok": False, "error": "lost by the test"})
+            return
         with LOCK:
             SEQ[0] += 1
             reqid = "r%d" % SEQ[0]
         res = [{"host": body["hosts"][0], "exit": code, "stdout": out, "stderr": err}]
+        if error:
+            res[0]["error"] = error[0]
         if ADDR is not None:
             res[0]["addr"] = ADDR
         if MODE == "async":

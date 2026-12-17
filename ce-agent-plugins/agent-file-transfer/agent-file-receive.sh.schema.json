@@ -1,6 +1,6 @@
 {
-  "version": "3",
-  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With raw the data is taken as it is (no gzip-tar check), for a sender's raw single file. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout. With stop (a transfer id) and the same output it closes that transfer's listener, or its server when the listener has died. A receive on a port already in use is refused with exit 2 and names the holder.",
+  "version": "4",
+  "description": "Receive a file archive over a one-shot throwaway-TLS listener and write it to a path on this host. With port and output it starts a detached listener and returns at once with the listener cert fingerprint and a transfer id. With raw the data is taken as it is (no gzip-tar check), for a sender's raw single file. With status (a transfer id) and the same output it reports pending, received (byte count and sha256), failed or timedout. With stop (a transfer id) and the same output it closes that transfer's listener, or its server when the listener has died. With hold the data is kept beside the output and the output path is not touched: commit (a transfer id) with the received sha256 and the same output then renames it into place, and discard (a transfer id) removes it; any failure of a held transfer removes it too. A receive on a port already in use is refused with exit 2 and names the holder.",
   "destructive": true,
   "arguments": {
     "type": "object",
@@ -11,7 +11,11 @@
       "bind":    { "type": "string", "description": "Listen on this address only (receive call; default every address)." },
       "status":  { "type": "string", "description": "Transfer id returned by an earlier receive call; makes this a status call." },
       "stop":    { "type": "string", "description": "Transfer id returned by an earlier receive call; closes its listener (a send that failed)." },
-      "raw":     { "type": "boolean", "description": "Receive call: take the data as it is, without the gzip-tar check (a single file sent unchanged)." }
+      "raw":     { "type": "boolean", "description": "Receive call: take the data as it is, without the gzip-tar check (a single file sent unchanged)." },
+      "hold":    { "type": "boolean", "description": "Receive call: keep the data beside the output until it is committed or discarded." },
+      "commit":  { "type": "string", "pattern": "^[0-9a-f]{8,64}$", "description": "Transfer id of a held, received transfer; puts its file at the output path, replacing a file there. Needs sha256. Repeatable." },
+      "sha256":  { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Commit call: the sha256 the held file must have, as the status call reported it." },
+      "discard": { "type": "string", "pattern": "^[0-9a-f]{8,64}$", "description": "Transfer id of a held transfer; removes its data and closes its listener if still open. Repeatable; refused once committed." }
     },
     "required": ["output"]
   },
@@ -22,6 +26,10 @@
     { "arg": "bind",    "flag": "--bind" },
     { "arg": "status",  "flag": "--status" },
     { "arg": "stop",    "flag": "--stop" },
-    { "arg": "raw",     "flag": "--raw" }
+    { "arg": "raw",     "flag": "--raw" },
+    { "arg": "hold",    "flag": "--hold" },
+    { "arg": "commit",  "flag": "--commit" },
+    { "arg": "sha256",  "flag": "--sha256" },
+    { "arg": "discard", "flag": "--discard" }
   ]
 }
