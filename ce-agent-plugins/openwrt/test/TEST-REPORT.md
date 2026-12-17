@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-17T18:34:51Z
+Generated: 2026-12-17T19:27:51Z
 
 ## Static checks
 
@@ -1877,6 +1877,7 @@ Generated: 2026-12-17T18:34:51Z
   PASS  rule add --family 4 refused (exit 2)
   PASS  rule add --window 601 refused (exit 2)
   PASS  rule add --bogus x refused (exit 2)
+  PASS  rule add --src-mac refused (exit 2)
   PASS  rule 'add --name r1 --src wan --dest lan' refused (exit 2)
   PASS  rule 'add --name r1 --src wan --target accept' refused (exit 2)
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --port 22' refused (exit 2)
@@ -1885,6 +1886,7 @@ Generated: 2026-12-17T18:34:51Z
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 203.0.113.5 --dest-ip 2001:db8::20' refused (exit 2)
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4' refused (exit 2)
   PASS  rule 'remove --name r1 --src wan' refused (exit 2)
+  PASS  rule 'remove --name r1 --src-mac aa:bb:cc:00:00:05' refused (exit 2)
   PASS  rule 'remove' refused (exit 2)
   PASS  port list '80,443,0,7443' refused (exit 2)
   PASS    names '--port: 0 is not a port 1-65535'
@@ -1918,6 +1920,39 @@ Generated: 2026-12-17T18:34:51Z
   PASS    names '--port: an empty entry'
   PASS  port list '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17' refused (exit 2)
   PASS    names '--port: at most 16 ports or ranges'
+  PASS  MAC list '' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list 'aa:bb:cc:00:00:05,' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list ',aa:bb:cc:00:00:05' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list 'aa:bb:cc:00:00:05,,aa:bb:cc:00:00:06' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list 'aa:bb:cc:00:00' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:00:00 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05:06' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:00:00:05:06 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:0:0:5' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:0:0:5 is not six pairs'
+  PASS  MAC list 'aa-bb-cc-00-00-05' refused (exit 2)
+  PASS    says '--src-mac: aa-bb-cc-00-00-05 is not six pairs'
+  PASS  MAC list 'aabbcc000005' refused (exit 2)
+  PASS    says '--src-mac: aabbcc000005 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:0g' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:00:00:0g is not six pairs'
+  PASS  MAC list '!aa:bb:cc:00:00:05' refused (exit 2)
+  PASS    says '--src-mac: !aa:bb:cc:00:00:05 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05 aa:bb:cc:00:00:06' refused (exit 2)
+  PASS    says 'is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05,192.0.2.10' refused (exit 2)
+  PASS    says '--src-mac: 192.0.2.10 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05,aa:bb:cc:00:00:06,aa:bb:cc:00:00:05' refused (exit 2)
+  PASS    says '--src-mac names aa:bb:cc:00:00:05 twice'
+  PASS  MAC list 'aa:bb:cc:00:00:05,AA:BB:CC:00:00:05' refused (exit 2)
+  PASS    says '--src-mac names aa:bb:cc:00:00:05 twice'
+  PASS  MAC list 'aa:bb:cc:00:01:00,aa:bb:cc:00:01:01,aa:bb:cc:00:01:02,aa:bb:cc:00:01:03,aa:bb:cc:00:01:04,aa:bb:cc:00:01:05,aa:bb:cc:00:01:06,aa:bb:cc:00:01:07,aa:bb:cc:00:01:08,aa:bb:cc:00:01:09,aa:bb:cc:00:01:0a,aa:bb:cc:00:01:0b,aa:bb:cc:00:01:0c,aa:bb:cc:00:01:0d,aa:bb:cc:00:01:0e,aa:bb:cc:00:01:0f,aa:bb:cc:00:01:10' refused (exit 2)
+  PASS    says '--src-mac: at most 16 MAC addresses'
+  PASS  the usage says what a MAC can and cannot do
   PASS  a port list needs tcp, udp or tcpudp (exit 2)
   PASS  the usage names the name rule
   PASS  a name of 22 characters refused (exit 2)
@@ -1938,6 +1973,16 @@ Generated: 2026-12-17T18:34:51Z
   PASS  a port list: one rule, one dest_port naming every port
   PASS    exit 10
   PASS  ports and ranges mixed, in the order given
+  PASS  a rule by one MAC: a src_mac list, lower case, no family
+  PASS    exit 10, no ubus call
+  PASS  several MACs with addresses and ports: in the order given, the family the addresses'
+  PASS  a MAC with --family 6: the family is ipv6
+  PASS  a MAC with --family 4: the family is ipv4
+  PASS  a MAC with --src-ip 2001:db8::5: the family is ipv6
+  PASS  a MAC with --src-ip 192.0.2.10,2001:db8::5: the family is none
+  PASS  a MAC with --proto icmp: the family is none
+  PASS  a MAC with --proto tcpudp --port 53: the family is none
+  PASS  16 MACs are accepted, one add_list each
   PASS  a source zone that does not exist: refused (exit 3)
   PASS  a source zone that does not exist: reason given
   PASS  a destination zone that does not exist: refused (exit 3)
@@ -1953,6 +1998,14 @@ Generated: 2026-12-17T18:34:51Z
   PASS  the same name, the ports in another order: reason given
   PASS  rule list prints the port list back as given
   PASS    --json: the uci value
+  PASS  a rule by MAC again, in another case: NO CHANGE, exit 0
+  PASS    nothing staged or applied
+  PASS  the same name, another MAC: refused (exit 3)
+  PASS  the same name, another MAC: reason given
+  PASS  the same name, no MAC: refused (exit 3)
+  PASS  the same name, no MAC: reason given
+  PASS  rule list shows every MAC
+  PASS    --json: an array
 
 ## openwrt-firewall-rule-change: apply, confirm, remove (sh)
 
@@ -1971,6 +2024,9 @@ Generated: 2026-12-17T18:34:51Z
   PASS  a port list applies as one rule, one window
   PASS    one dest_port staged
   PASS    one apply with rollback
+  PASS  a rule by MAC applies with rollback
+  PASS    the MACs staged as one array
+  PASS    confirmed
 
 ## openwrt-firewall-rule-list (busybox ash)
 
@@ -1998,6 +2054,7 @@ Generated: 2026-12-17T18:34:51Z
   PASS  rule add --family 4 refused (exit 2)
   PASS  rule add --window 601 refused (exit 2)
   PASS  rule add --bogus x refused (exit 2)
+  PASS  rule add --src-mac refused (exit 2)
   PASS  rule 'add --name r1 --src wan --dest lan' refused (exit 2)
   PASS  rule 'add --name r1 --src wan --target accept' refused (exit 2)
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --port 22' refused (exit 2)
@@ -2006,6 +2063,7 @@ Generated: 2026-12-17T18:34:51Z
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 203.0.113.5 --dest-ip 2001:db8::20' refused (exit 2)
   PASS  rule 'add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4' refused (exit 2)
   PASS  rule 'remove --name r1 --src wan' refused (exit 2)
+  PASS  rule 'remove --name r1 --src-mac aa:bb:cc:00:00:05' refused (exit 2)
   PASS  rule 'remove' refused (exit 2)
   PASS  port list '80,443,0,7443' refused (exit 2)
   PASS    names '--port: 0 is not a port 1-65535'
@@ -2039,6 +2097,39 @@ Generated: 2026-12-17T18:34:51Z
   PASS    names '--port: an empty entry'
   PASS  port list '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17' refused (exit 2)
   PASS    names '--port: at most 16 ports or ranges'
+  PASS  MAC list '' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list 'aa:bb:cc:00:00:05,' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list ',aa:bb:cc:00:00:05' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list 'aa:bb:cc:00:00:05,,aa:bb:cc:00:00:06' refused (exit 2)
+  PASS    says '--src-mac: an empty entry'
+  PASS  MAC list 'aa:bb:cc:00:00' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:00:00 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05:06' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:00:00:05:06 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:0:0:5' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:0:0:5 is not six pairs'
+  PASS  MAC list 'aa-bb-cc-00-00-05' refused (exit 2)
+  PASS    says '--src-mac: aa-bb-cc-00-00-05 is not six pairs'
+  PASS  MAC list 'aabbcc000005' refused (exit 2)
+  PASS    says '--src-mac: aabbcc000005 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:0g' refused (exit 2)
+  PASS    says '--src-mac: aa:bb:cc:00:00:0g is not six pairs'
+  PASS  MAC list '!aa:bb:cc:00:00:05' refused (exit 2)
+  PASS    says '--src-mac: !aa:bb:cc:00:00:05 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05 aa:bb:cc:00:00:06' refused (exit 2)
+  PASS    says 'is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05,192.0.2.10' refused (exit 2)
+  PASS    says '--src-mac: 192.0.2.10 is not six pairs'
+  PASS  MAC list 'aa:bb:cc:00:00:05,aa:bb:cc:00:00:06,aa:bb:cc:00:00:05' refused (exit 2)
+  PASS    says '--src-mac names aa:bb:cc:00:00:05 twice'
+  PASS  MAC list 'aa:bb:cc:00:00:05,AA:BB:CC:00:00:05' refused (exit 2)
+  PASS    says '--src-mac names aa:bb:cc:00:00:05 twice'
+  PASS  MAC list 'aa:bb:cc:00:01:00,aa:bb:cc:00:01:01,aa:bb:cc:00:01:02,aa:bb:cc:00:01:03,aa:bb:cc:00:01:04,aa:bb:cc:00:01:05,aa:bb:cc:00:01:06,aa:bb:cc:00:01:07,aa:bb:cc:00:01:08,aa:bb:cc:00:01:09,aa:bb:cc:00:01:0a,aa:bb:cc:00:01:0b,aa:bb:cc:00:01:0c,aa:bb:cc:00:01:0d,aa:bb:cc:00:01:0e,aa:bb:cc:00:01:0f,aa:bb:cc:00:01:10' refused (exit 2)
+  PASS    says '--src-mac: at most 16 MAC addresses'
+  PASS  the usage says what a MAC can and cannot do
   PASS  a port list needs tcp, udp or tcpudp (exit 2)
   PASS  the usage names the name rule
   PASS  a name of 22 characters refused (exit 2)
@@ -2059,6 +2150,16 @@ Generated: 2026-12-17T18:34:51Z
   PASS  a port list: one rule, one dest_port naming every port
   PASS    exit 10
   PASS  ports and ranges mixed, in the order given
+  PASS  a rule by one MAC: a src_mac list, lower case, no family
+  PASS    exit 10, no ubus call
+  PASS  several MACs with addresses and ports: in the order given, the family the addresses'
+  PASS  a MAC with --family 6: the family is ipv6
+  PASS  a MAC with --family 4: the family is ipv4
+  PASS  a MAC with --src-ip 2001:db8::5: the family is ipv6
+  PASS  a MAC with --src-ip 192.0.2.10,2001:db8::5: the family is none
+  PASS  a MAC with --proto icmp: the family is none
+  PASS  a MAC with --proto tcpudp --port 53: the family is none
+  PASS  16 MACs are accepted, one add_list each
   PASS  a source zone that does not exist: refused (exit 3)
   PASS  a source zone that does not exist: reason given
   PASS  a destination zone that does not exist: refused (exit 3)
@@ -2074,6 +2175,14 @@ Generated: 2026-12-17T18:34:51Z
   PASS  the same name, the ports in another order: reason given
   PASS  rule list prints the port list back as given
   PASS    --json: the uci value
+  PASS  a rule by MAC again, in another case: NO CHANGE, exit 0
+  PASS    nothing staged or applied
+  PASS  the same name, another MAC: refused (exit 3)
+  PASS  the same name, another MAC: reason given
+  PASS  the same name, no MAC: refused (exit 3)
+  PASS  the same name, no MAC: reason given
+  PASS  rule list shows every MAC
+  PASS    --json: an array
 
 ## openwrt-firewall-rule-change: apply, confirm, remove (busybox ash)
 
@@ -2092,6 +2201,9 @@ Generated: 2026-12-17T18:34:51Z
   PASS  a port list applies as one rule, one window
   PASS    one dest_port staged
   PASS    one apply with rollback
+  PASS  a rule by MAC applies with rollback
+  PASS    the MACs staged as one array
+  PASS    confirmed
 
 ## openwrt-block-list (sh)
 
@@ -3531,6 +3643,8 @@ Generated: 2026-12-17T18:34:51Z
   PASS  openwrt-firewall-rule-list schema argv for {"json": true} runs (exit 0)
   PASS  openwrt-firewall-rule-change schema argv for {"action": "add", "name": "ssh_in", "src": "wan", "dest": "lan", "target": "accept", "proto": "tcp", "port": "22", "src_ip": "2001:db8:5::7,2001:db8:6::/48", "dest_ip": "2001:db8::20", "family": "6", "window": 30, "preview": true} runs (exit 10)
   PASS  openwrt-firewall-rule-change schema argv for {"action": "add", "name": "icmp_in", "src": "wan", "dest": "router", "target": "drop", "proto": "icmp", "preview": true} runs (exit 10)
+  PASS  openwrt-firewall-rule-change schema argv for {"action": "add", "name": "by_mac", "src": "lan", "dest": "router", "target": "accept", "src_mac": "AA:BB:CC:00:00:05,aa:bb:cc:00:00:06", "src_ip": "192.0.2.10", "preview": true} runs (exit 10)
+  PASS  firewall-rule-change schema: the src_mac pattern
   PASS  openwrt-firewall-rule-change schema argv for {"action": "remove", "name": "ssh6", "preview": true} runs (exit 10)
   PASS  openwrt-block-list schema argv for {} runs (exit 0)
   PASS  openwrt-block-change schema argv for {"action": "block", "mac": "aa:bb:cc:00:00:05", "zone": "wan", "preview": true} runs (exit 10)
@@ -5088,5 +5202,5 @@ Generated: 2026-12-17T18:34:51Z
   PASS    with the health reason
   PASS    rpcd's rollback ran, no confirm
 
-Results: 4667 passed, 0 failed, 0 skipped
+Results: 4781 passed, 0 failed, 0 skipped
 VERDICT: PASS

@@ -337,6 +337,72 @@ r openwrt-firewall-rule-change remove --name web_list --window 10
 r openwrt-network-confirm confirm web_list
 check "  removed as one" "CONFIRMED rule-remove web_list: kept|" "$(printf '%s\n' "$OUT" | head -n 1)|$(uci -q get firewall.cerule_web_list)"
 same base "rule with a port list: add then remove, both confirmed: configs as at the start"
+# a rule by source MAC (T-170): one MAC, then several with every other match option
+# mac_rule NAME ARGS...: preview, apply left to roll back, apply and confirm, the same again
+mac_rule() {
+    mn="$1"
+    shift
+    r openwrt-firewall-rule-change add --name "$mn" "$@" --preview
+    check "rule $mn: preview exits 10" 10 "$RC"
+    mprev="$(printf '%s\n' "$OUT" | tail -n +2)"
+    same base "  the preview changed nothing"
+    r openwrt-firewall-rule-change add --name "$mn" "$@" --window 10
+    check "rule $mn: exits 0" 0 "$RC"
+    check "  the applied changes are the preview's" "$mprev" "$(printf '%s\n' "$OUT" | tail -n +2)"
+    r openwrt-network-confirm status
+    has "  pending" "$OUT" "PENDING rule-add $mn: rollback in"
+    sleep 13
+    same base "  not confirmed: after the window the configs are as before (byte for byte)"
+    r openwrt-firewall-rule-change add --name "$mn" "$@" --window 10
+    r openwrt-network-confirm confirm "$mn"
+    check "  confirmed" "CONFIRMED rule-add $mn: kept" "$(printf '%s\n' "$OUT" | head -n 1)"
+    snap "$mn"
+    sleep 12
+    same "$mn" "  still there after the window"
+    fw4_warns > /tmp/fw4.now
+    cmp -s /tmp/fw4.base /tmp/fw4.now && pass "  fw4 has no new warning about it" || fail "  fw4 has no new warning about it" "$(cat /tmp/fw4.now)"
+    fwp="$(fw4 print 2>/dev/null | grep "fw4: $mn\"")"
+    info "fw4 print, $mn: $(printf '%s\n' "$fwp" | tr '\t\n' ' |')"
+    r openwrt-firewall-rule-change add --name "$mn" "$@"
+    check "  the same rule again: NO CHANGE" "0 NO CHANGE - firewall rule $mn is there already" "$RC $(printf '%s\n' "$OUT" | head -n 1)"
+    same "$mn" "  and nothing changed"
+}
+mac_gone() {
+    r openwrt-firewall-rule-change remove --name "$1" --window 10
+    r openwrt-network-confirm confirm "$1"
+    check "  $1 removed and confirmed" "CONFIRMED rule-remove $1: kept|" "$(printf '%s\n' "$OUT" | head -n 1)|$(uci -q get "firewall.cerule_$1")"
+    same base "  configs as at the start"
+}
+mac_rule by_mac --src lan --dest router --src-mac AA:BB:CC:00:00:05 --target accept
+check "  committed: a src_mac list, lower case" "list src_mac 'aa:bb:cc:00:00:05'" "$(uci -q export firewall | sed -n 's/^[[:space:]]*\(.*src_mac.*\)$/\1/p')"
+check "  fw4 makes one rule of it, for both families" 'ether saddr aa:bb:cc:00:00:05 counter accept comment "!fw4: by_mac"' "$(printf '%s\n' "$fwp" | sed 's/^[[:space:]]*//')"
+r openwrt-firewall-rule-list list
+has "  listed" "$OUT" "rule by_mac src=lan dest=router src_mac=aa:bb:cc:00:00:05 proto=all target=ACCEPT section=cerule_by_mac ours=yes"
+r openwrt-firewall-rule-list list --json
+check "  listed in --json: an array of one" "aa:bb:cc:00:00:05" "$(jsonfilter -s "$OUT" -e '@.rules[@.name="by_mac"].src_mac[*]')"
+r openwrt-firewall-rule-change add --name by_mac --src lan --dest router --src-mac aa:bb:cc:00:00:06 --target accept
+check "  the same name with another MAC: refused" 3 "$RC"
+r openwrt-firewall-rule-change remove --name by_mac --src-mac aa:bb:cc:00:00:05
+check "  remove takes no --src-mac (usage)" 2 "$RC"
+mac_gone by_mac
+mac_rule by_macs --src lan --dest wan --src-mac aa:bb:cc:00:00:06,AA:BB:CC:00:00:05 --src-ip 192.0.2.10,192.0.2.64/26 --dest-ip 203.0.113.7 --proto tcpudp --port 22,8000-8010 --family 4 --target reject
+check "  committed: both MACs, in the order given" "aa:bb:cc:00:00:06 aa:bb:cc:00:00:05" "$(uci -q get firewall.cerule_by_macs.src_mac)"
+check "  fw4 makes the tcp and the udp rule, each with the addresses, the ports and the MACs" 2 "$(printf '%s\n' "$fwp" | grep 'ip saddr { 192.0.2.10, 192.0.2.64/26 } ip daddr 203.0.113.7' | grep 'dport { 22, 8000-8010 }' | grep 'ether saddr { aa:bb:cc:00:00:0[56], aa:bb:cc:00:00:0[56] }' | grep -c 'jump reject_to_wan')"
+r openwrt-firewall-rule-list list
+has "  listed, every MAC" "$OUT" "rule by_macs src=lan dest=wan src_ip=192.0.2.10,192.0.2.64/26 dest_ip=203.0.113.7 src_mac=aa:bb:cc:00:00:06,aa:bb:cc:00:00:05 proto=tcp,udp dest_port=22,8000-8010 family=ipv4 target=REJECT section=cerule_by_macs ours=yes"
+r openwrt-firewall-rule-list list --json
+check "  listed in --json: an array of two" "aa:bb:cc:00:00:06 aa:bb:cc:00:00:05" "$(jsonfilter -s "$OUT" -e '@.rules[@.name="by_macs"].src_mac[*]' | tr '\n' ' ' | sed 's/ $//')"
+mac_gone by_macs
+# fw4 keeps the MAC match whatever the protocol, the family and the direction
+for mo in "--dest router --proto icmp:1" "--dest router --family 6:1" "--dest lan --proto udp --port 53:1" "--dest wan --src-ip 192.0.2.10,2001:db8::5:2"; do
+    # shellcheck disable=SC2086  # the options split into words on purpose
+    r openwrt-firewall-rule-change add --name mac_opt --src lan --src-mac aa:bb:cc:00:00:05 ${mo%:*} --target drop --window 30
+    fwp="$(fw4 print 2>/dev/null | grep 'fw4: mac_opt"')"
+    check "a MAC with ${mo%:*}: ${mo##*:} fw4 rule(s), each matching the MAC" "0 ${mo##*:} ${mo##*:}" "$RC $(printf '%s\n' "$fwp" | grep -c .) $(printf '%s\n' "$fwp" | grep -c 'ether saddr aa:bb:cc:00:00:05')"
+    info "fw4 print: $(printf '%s\n' "$fwp" | tr '\t\n' ' |')"
+    r openwrt-network-confirm rollback mac_opt
+done
+same base "rule by MAC: configs as at the start"
 
 # --- block (no rollback) ---------------------------------------------------------------
 r openwrt-block-change block --mac aa:bb:cc:00:00:05 --preview

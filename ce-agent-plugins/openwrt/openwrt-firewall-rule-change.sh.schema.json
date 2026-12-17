@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Add or remove a named firewall rule, IPv4 and IPv6. add: name, source zone, destination zone or router (traffic to the router itself), target accept, reject or drop, optional protocol (default any), destination ports (tcp, udp or tcpudp: one port or range, or up to 16 separated by commas, written as one rule), source and destination addresses or prefixes (IPv4 or IPv6, an inbound IPv6 rule names the allowed outside hosts as src_ip), family (else the addresses' own). remove: by name, only a rule this plugin made. Refused (exit 3, nothing changed) when a zone does not exist, the name exists made otherwise, or an apply with rollback is pending. An identical rule that exists is 'NO CHANGE' (exit 0). A rule can cut the router off from its dispatcher, so it is applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm NAME within the window after checking the router can still be reached, or the router restores its firewall config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
+  "description": "Add or remove a named firewall rule, IPv4 and IPv6. add: name, source zone, destination zone or router (traffic to the router itself), target accept, reject or drop, optional protocol (default any), destination ports (tcp, udp or tcpudp: one port or range, or up to 16 separated by commas, written as one rule), source and destination addresses or prefixes (IPv4 or IPv6, an inbound IPv6 rule names the allowed outside hosts as src_ip), source MAC addresses (src_mac: a rule that follows a machine whose DHCP address changes; with src_ip both must match; matches only a source on the same layer-2 segment as the router, and a MAC can be set by its owner, so it identifies a machine but does not authenticate it), family (else the addresses' own). remove: by name, only a rule this plugin made. Refused (exit 3, nothing changed) when a zone does not exist, the name exists made otherwise, or an apply with rollback is pending. An identical rule that exists is 'NO CHANGE' (exit 0). A rule can cut the router off from its dispatcher, so it is applied with OpenWrt's rollback (rpcd): returns at once with 'APPLIED - rollback in N s unless confirmed'; run openwrt-network-confirm confirm NAME within the window after checking the router can still be reached, or the router restores its firewall config by itself. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found, 10 preview. Needs root.",
   "read_only": false,
   "destructive": true,
   "idempotent": true,
@@ -48,6 +48,11 @@
         "description": "Source addresses or prefixes, IPv4 or IPv6, separated by commas, at most 16, such as 2001:db8:5::7,203.0.113.0/24.",
         "pattern": "^[0-9A-Fa-f:./]+(,[0-9A-Fa-f:./]+){0,15}$"
       },
+      "src_mac": {
+        "type": "string",
+        "description": "Source MAC addresses, six pairs of hex digits joined by colons, separated by commas, at most 16, none twice, such as aa:bb:cc:00:00:01 (add). Alone or with src_ip (both must then match). A MAC matches only a source on the same layer-2 segment as the router, and its owner can set it: it identifies a machine, it does not authenticate it.",
+        "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}(,[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}){0,15}$"
+      },
       "dest_ip": {
         "type": "string",
         "description": "Destination addresses or prefixes, IPv4 or IPv6, separated by commas, at most 16.",
@@ -79,6 +84,7 @@
     { "arg": "proto", "flag": "--proto" },
     { "arg": "port", "flag": "--port" },
     { "arg": "src_ip", "flag": "--src-ip" },
+    { "arg": "src_mac", "flag": "--src-mac" },
     { "arg": "dest_ip", "flag": "--dest-ip" },
     { "arg": "family", "flag": "--family" },
     { "arg": "window", "flag": "--window" },

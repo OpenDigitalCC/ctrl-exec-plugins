@@ -901,9 +901,9 @@ NAME` within WINDOW seconds (default 60, 10-600).
   `openwrt-firewall-show` shows the rules as fw4 loaded them, with
   counters. Exit 0, 2 usage.
 
-`openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P][,P[-P]..]] [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6] [--window SECONDS] [--preview]`
+`openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P][,P[-P]..]] [--src-ip ADDR[,ADDR..]] [--src-mac MAC[,MAC..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6] [--window SECONDS] [--preview]`
 : Makes `firewall.cerule_<NAME>`: `name`, `src`, `dest` (none with
-  `router`), `src_ip` and `dest_ip` lists, `proto` (default `all`; `tcp
+  `router`), `src_ip`, `src_mac` and `dest_ip` lists, `proto` (default `all`; `tcp
   udp` for tcpudp), `dest_port` (needs tcp, udp or tcpudp), `family`,
   `target`. NAME: `a-z` first, then `a-z 0-9 _`, at most 20 characters,
   no `__`, no `_` at the end. `--port` is one port or range, or a list of
@@ -921,7 +921,16 @@ NAME` within WINDOW seconds (default 60, 10-600).
   makes the rule for each family its addresses allow), or `--family`. An
   address of another family than `--family`, or a source list of one
   family with a destination list of the other, is a usage error: such a
-  rule could never match. Refused: a zone that does not exist; a NAME made
+  rule could never match. `--src-mac` names the source by MAC address (six
+  pairs of hex digits joined by `:`, at most 16, none twice, written in
+  lower case), so that a rule follows a machine whose address changes with
+  its DHCP lease. It is used alone or with `--src-ip` (a packet must then
+  match both), and with every other option; a MAC says nothing about the
+  family, so a rule by MAC alone covers IPv4 and IPv6. A MAC matches only a
+  source on the same layer-2 segment as the router: what another router
+  forwards carries that router's MAC, and a tunnel or PPP interface has
+  none. A MAC can be set by its owner: it identifies a machine, it does not
+  authenticate it. Refused: a zone that does not exist; a NAME made
   otherwise. The same rule again is `NO CHANGE` (exit 0).
 
 `openwrt-firewall-rule-change.sh remove --name NAME [--window SECONDS] [--preview]`
@@ -1547,6 +1556,8 @@ ced run router-01 openwrt-firewall-rule-list -- list
 ced run router-01 openwrt-firewall-rule-change -- add --name ssh_in --src wan --dest lan \
     --src-ip 2001:db8:5::7,2001:db8:6::/48 --dest-ip 2001:db8::20 --proto tcp --port 22 \
     --target accept --preview
+ced run router-01 openwrt-firewall-rule-change -- add --name site_repo --src lan --dest mgmt \
+    --src-mac aa:bb:cc:00:00:05 --dest-ip 198.51.100.20 --proto tcp --port 80 --target accept
 ced run router-01 openwrt-firewall-rule-change -- remove --name ssh_in
 ced run router-01 openwrt-block-change -- block --mac aa:bb:cc:00:00:05
 ced run router-01 openwrt-block-list -- list

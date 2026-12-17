@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-17T18:39:35Z
+Generated: 2026-12-17T19:32:56Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -420,6 +420,53 @@ Generated: 2026-12-17T18:39:35Z
   PASS    a bad entry: usage, named
   PASS    removed as one
   PASS  rule with a port list: add then remove, both confirmed: configs as at the start
+  PASS  rule by_mac: preview exits 10
+  PASS    the preview changed nothing
+  PASS  rule by_mac: exits 0
+  PASS    the applied changes are the preview's
+  PASS    pending
+  PASS    not confirmed: after the window the configs are as before (byte for byte)
+  PASS    confirmed
+  PASS    still there after the window
+  PASS    fw4 has no new warning about it
+  INFO  fw4 print, by_mac:   ether saddr aa:bb:cc:00:00:05 counter accept comment "!fw4: by_mac"|
+  PASS    the same rule again: NO CHANGE
+  PASS    and nothing changed
+  PASS    committed: a src_mac list, lower case
+  PASS    fw4 makes one rule of it, for both families
+  PASS    listed
+  PASS    listed in --json: an array of one
+  PASS    the same name with another MAC: refused
+  PASS    remove takes no --src-mac (usage)
+  PASS    by_mac removed and confirmed
+  PASS    configs as at the start
+  PASS  rule by_macs: preview exits 10
+  PASS    the preview changed nothing
+  PASS  rule by_macs: exits 0
+  PASS    the applied changes are the preview's
+  PASS    pending
+  PASS    not confirmed: after the window the configs are as before (byte for byte)
+  PASS    confirmed
+  PASS    still there after the window
+  PASS    fw4 has no new warning about it
+  INFO  fw4 print, by_macs:   ip saddr { 192.0.2.10, 192.0.2.64/26 } ip daddr 203.0.113.7 tcp dport { 22, 8000-8010 } ether saddr { aa:bb:cc:00:00:06, aa:bb:cc:00:00:05 } counter jump reject_to_wan comment "!fw4: by_macs"|  ip saddr { 192.0.2.10, 192.0.2.64/26 } ip daddr 203.0.113.7 udp dport { 22, 8000-8010 } ether saddr { aa:bb:cc:00:00:06, aa:bb:cc:00:00:05 } counter jump reject_to_wan comment "!fw4: by_macs"|
+  PASS    the same rule again: NO CHANGE
+  PASS    and nothing changed
+  PASS    committed: both MACs, in the order given
+  PASS    fw4 makes the tcp and the udp rule, each with the addresses, the ports and the MACs
+  PASS    listed, every MAC
+  PASS    listed in --json: an array of two
+  PASS    by_macs removed and confirmed
+  PASS    configs as at the start
+  PASS  a MAC with --dest router --proto icmp: 1 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   meta l4proto { "icmp", "ipv6-icmp" } ether saddr aa:bb:cc:00:00:05 counter drop comment "!fw4: mac_opt"|
+  PASS  a MAC with --dest router --family 6: 1 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   meta nfproto ipv6 ether saddr aa:bb:cc:00:00:05 counter drop comment "!fw4: mac_opt"|
+  PASS  a MAC with --dest lan --proto udp --port 53: 1 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   udp dport 53 ether saddr aa:bb:cc:00:00:05 counter jump drop_to_lan comment "!fw4: mac_opt"|
+  PASS  a MAC with --dest wan --src-ip 192.0.2.10,2001:db8::5: 2 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   ip saddr 192.0.2.10 ether saddr aa:bb:cc:00:00:05 counter jump drop_to_wan comment "!fw4: mac_opt"|  ip6 saddr 2001:db8::5 ether saddr aa:bb:cc:00:00:05 counter jump drop_to_wan comment "!fw4: mac_opt"|
+  PASS  rule by MAC: configs as at the start
   PASS  block --preview exits 10
   PASS  block --preview changed nothing
   PASS  block by MAC exits 0
@@ -806,7 +853,7 @@ Generated: 2026-12-17T18:39:35Z
   PASS    and the main instance has left the wan address again
   PASS  rollback path: allow, not confirmed
   PASS    the rule is loaded when the script returns
-  PASS    inside the window the first query answers in 10 ms (limit 1000 ms)
+  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
   PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
   PASS    and the firewall rule is gone
   PASS    rpcd rolled it back
@@ -837,7 +884,7 @@ Generated: 2026-12-17T18:39:35Z
   PASS    --local-service is back in the generated config
   PASS  allow (not confirmed yet): exits 0
   PASS  allow: the firewall rule is loaded when the script returns (no wait)
-  PASS    the first query answers in 10 ms (limit 1000 ms)
+  PASS    the first query answers in 0 ms (limit 1000 ms)
   PASS    confirmed
   PASS  deny (not confirmed yet): exits 0
   PASS  deny: the firewall rule is gone when the script returns (no wait)
@@ -885,8 +932,8 @@ Generated: 2026-12-17T18:39:35Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.166 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1797576325 12:2e:45:7f:02:2e 10.77.1.166 leasebox 01:12:2e:45:7f:02:2e|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.153 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1797579582 46:6c:d7:76:29:8d 10.77.1.153 leasebox 01:46:6c:d7:76:29:8d|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -895,7 +942,7 @@ Generated: 2026-12-17T18:39:35Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.166|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.153|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -904,8 +951,8 @@ Generated: 2026-12-17T18:39:35Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1797576336 12:2e:45:7f:02:2e 10.77.1.180 leasebox 01:12:2e:45:7f:02:2e|
-  PASS  the lease address changed (10.77.1.166 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1797579593 46:6c:d7:76:29:8d 10.77.1.180 leasebox 01:46:6c:d7:76:29:8d|
+  PASS  the lease address changed (10.77.1.153 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -950,8 +997,8 @@ Generated: 2026-12-17T18:39:35Z
   INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
-  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2471,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Thu Dec 17 18:46:32 2026 daemon.crit dnsmasq[2796]: FAILED to start up|Thu Dec 17 18:46:37 2026 daemon.crit dnsmasq[2797]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 18:46:37 2026 daemon.crit dnsmasq[2797]: FAILED to start up|
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2482,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Thu Dec 17 19:40:52 2026 daemon.crit dnsmasq[2807]: FAILED to start up|Thu Dec 17 19:40:57 2026 daemon.crit dnsmasq[2808]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 19:40:57 2026 daemon.crit dnsmasq[2808]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -1430,6 +1477,53 @@ Generated: 2026-12-17T18:39:35Z
   PASS    a bad entry: usage, named
   PASS    removed as one
   PASS  rule with a port list: add then remove, both confirmed: configs as at the start
+  PASS  rule by_mac: preview exits 10
+  PASS    the preview changed nothing
+  PASS  rule by_mac: exits 0
+  PASS    the applied changes are the preview's
+  PASS    pending
+  PASS    not confirmed: after the window the configs are as before (byte for byte)
+  PASS    confirmed
+  PASS    still there after the window
+  PASS    fw4 has no new warning about it
+  INFO  fw4 print, by_mac:   ether saddr aa:bb:cc:00:00:05 counter accept comment "!fw4: by_mac"|
+  PASS    the same rule again: NO CHANGE
+  PASS    and nothing changed
+  PASS    committed: a src_mac list, lower case
+  PASS    fw4 makes one rule of it, for both families
+  PASS    listed
+  PASS    listed in --json: an array of one
+  PASS    the same name with another MAC: refused
+  PASS    remove takes no --src-mac (usage)
+  PASS    by_mac removed and confirmed
+  PASS    configs as at the start
+  PASS  rule by_macs: preview exits 10
+  PASS    the preview changed nothing
+  PASS  rule by_macs: exits 0
+  PASS    the applied changes are the preview's
+  PASS    pending
+  PASS    not confirmed: after the window the configs are as before (byte for byte)
+  PASS    confirmed
+  PASS    still there after the window
+  PASS    fw4 has no new warning about it
+  INFO  fw4 print, by_macs:   ip saddr { 192.0.2.10, 192.0.2.64/26 } ip daddr 203.0.113.7 tcp dport { 22, 8000-8010 } ether saddr { aa:bb:cc:00:00:06, aa:bb:cc:00:00:05 } counter jump reject_to_wan comment "!fw4: by_macs"|  ip saddr { 192.0.2.10, 192.0.2.64/26 } ip daddr 203.0.113.7 udp dport { 22, 8000-8010 } ether saddr { aa:bb:cc:00:00:06, aa:bb:cc:00:00:05 } counter jump reject_to_wan comment "!fw4: by_macs"|
+  PASS    the same rule again: NO CHANGE
+  PASS    and nothing changed
+  PASS    committed: both MACs, in the order given
+  PASS    fw4 makes the tcp and the udp rule, each with the addresses, the ports and the MACs
+  PASS    listed, every MAC
+  PASS    listed in --json: an array of two
+  PASS    by_macs removed and confirmed
+  PASS    configs as at the start
+  PASS  a MAC with --dest router --proto icmp: 1 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   meta l4proto { "icmp", "ipv6-icmp" } ether saddr aa:bb:cc:00:00:05 counter drop comment "!fw4: mac_opt"|
+  PASS  a MAC with --dest router --family 6: 1 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   meta nfproto ipv6 ether saddr aa:bb:cc:00:00:05 counter drop comment "!fw4: mac_opt"|
+  PASS  a MAC with --dest lan --proto udp --port 53: 1 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   udp dport 53 ether saddr aa:bb:cc:00:00:05 counter jump drop_to_lan comment "!fw4: mac_opt"|
+  PASS  a MAC with --dest wan --src-ip 192.0.2.10,2001:db8::5: 2 fw4 rule(s), each matching the MAC
+  INFO  fw4 print:   ip saddr 192.0.2.10 ether saddr aa:bb:cc:00:00:05 counter jump drop_to_wan comment "!fw4: mac_opt"|  ip6 saddr 2001:db8::5 ether saddr aa:bb:cc:00:00:05 counter jump drop_to_wan comment "!fw4: mac_opt"|
+  PASS  rule by MAC: configs as at the start
   PASS  block --preview exits 10
   PASS  block --preview changed nothing
   PASS  block by MAC exits 0
@@ -1858,7 +1952,7 @@ Generated: 2026-12-17T18:39:35Z
   PASS    --local-service is back in the generated config
   PASS  allow (not confirmed yet): exits 0
   PASS  allow: the firewall rule is loaded when the script returns (no wait)
-  PASS    the first query answers in 0 ms (limit 1000 ms)
+  PASS    the first query answers in 10 ms (limit 1000 ms)
   PASS    confirmed
   PASS  deny (not confirmed yet): exits 0
   PASS  deny: the firewall rule is gone when the script returns (no wait)
@@ -1906,8 +2000,8 @@ Generated: 2026-12-17T18:39:35Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.128 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1797576897 fa:a3:80:48:7e:71 10.77.1.128 leasebox 01:fa:a3:80:48:7e:71|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.105 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1797580207 ee:62:d9:7a:51:95 10.77.1.105 leasebox 01:ee:62:d9:7a:51:95|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -1916,7 +2010,7 @@ Generated: 2026-12-17T18:39:35Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.128|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.105|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -1925,8 +2019,8 @@ Generated: 2026-12-17T18:39:35Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1797576908 fa:a3:80:48:7e:71 10.77.1.180 leasebox 01:fa:a3:80:48:7e:71|
-  PASS  the lease address changed (10.77.1.128 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1797580218 ee:62:d9:7a:51:95 10.77.1.180 leasebox 01:ee:62:d9:7a:51:95|
+  PASS  the lease address changed (10.77.1.105 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -1972,7 +2066,7 @@ Generated: 2026-12-17T18:39:35Z
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
   INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2464,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Thu Dec 17 18:56:09 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Thu Dec 17 18:56:09 2026 daemon.crit dnsmasq[2806]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 18:56:09 2026 daemon.crit dnsmasq[2806]: FAILED to start up|
+  INFO  logread: Thu Dec 17 19:51:19 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Thu Dec 17 19:51:19 2026 daemon.crit dnsmasq[2806]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 19:51:19 2026 daemon.crit dnsmasq[2806]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -2030,5 +2124,5 @@ Generated: 2026-12-17T18:39:35Z
   PASS    the removed record is back: the name answers (the first query)
   PASS    dhcp, firewall and network byte for byte as before the remove (sha256)
 
-Results: 1935 passed, 0 failed, 0 skipped
+Results: 2017 passed, 0 failed, 0 skipped
 VERDICT: PASS

@@ -1627,7 +1627,7 @@ fw_router
 : > "$STUB_LOG"
 for bad in "--name Ssh6" "--name ssh__6" "--src a-b" "--dest a-b" "--target allow" "--proto sctp" "--port 0" "--port 23-22" \
     "--src-ip 2001:db8::/129" "--src-ip 192.0.2.0/33" "--src-ip host.example" "--src-ip 2001:db8:5::/48,2001:db8:5::/48" \
-    "--src-ip 192.0.2.1/24/1" "--dest-ip 192.0.2.20" "--family 5" "--family 4" "--window 601" "--bogus x"; do
+    "--src-ip 192.0.2.1/24/1" "--dest-ip 192.0.2.20" "--family 5" "--family 4" "--window 601" "--bogus x" "--src-mac"; do
     # shellcheck disable=SC2086  # SSH6 then the bad pair, split into words
     run "$SH" openwrt-firewall-rule-change $SSH6 $bad
     expect_eq "rule add $bad refused (exit 2)" 2 "$RC"
@@ -1637,7 +1637,7 @@ for bad in "add --name r1 --src wan --dest lan" "add --name r1 --src wan --targe
     "add --name r1 --src wan --dest lan --target accept --src-ip 1.0.0.1,1.0.0.2,1.0.0.3,1.0.0.4,1.0.0.5,1.0.0.6,1.0.0.7,1.0.0.8,1.0.0.9,1.0.0.10,1.0.0.11,1.0.0.12,1.0.0.13,1.0.0.14,1.0.0.15,1.0.0.16,1.0.0.17" \
     "add --name r1 --src wan --dest lan --target accept --src-ip 203.0.113.5 --dest-ip 2001:db8::20" \
     "add --name r1 --src wan --dest lan --target accept --src-ip 2001:db8::5 --family 4" \
-    "remove --name r1 --src wan" "remove"; do
+    "remove --name r1 --src wan" "remove --name r1 --src-mac aa:bb:cc:00:00:05" "remove"; do
     # shellcheck disable=SC2086
     run "$SH" openwrt-firewall-rule-change $bad
     expect_eq "rule '$bad' refused (exit 2)" 2 "$RC"
@@ -1665,6 +1665,30 @@ done <<'PLISTS'
 ,80|--port: an empty entry
 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17|--port: at most 16 ports or ranges
 PLISTS
+# a MAC list: each bad entry is refused, named (T-170)
+while IFS='|' read -r mlist named; do
+    run "$SH" openwrt-firewall-rule-change add --name r1 --src lan --dest router --target accept --src-mac "$mlist"
+    expect_eq "MAC list '$mlist' refused (exit 2)" 2 "$RC"
+    expect_has "  says '$named'" "$ERR" "$named"
+done <<'MACLISTS'
+|--src-mac: an empty entry
+aa:bb:cc:00:00:05,|--src-mac: an empty entry
+,aa:bb:cc:00:00:05|--src-mac: an empty entry
+aa:bb:cc:00:00:05,,aa:bb:cc:00:00:06|--src-mac: an empty entry
+aa:bb:cc:00:00|--src-mac: aa:bb:cc:00:00 is not six pairs
+aa:bb:cc:00:00:05:06|--src-mac: aa:bb:cc:00:00:05:06 is not six pairs
+aa:bb:cc:0:0:5|--src-mac: aa:bb:cc:0:0:5 is not six pairs
+aa-bb-cc-00-00-05|--src-mac: aa-bb-cc-00-00-05 is not six pairs
+aabbcc000005|--src-mac: aabbcc000005 is not six pairs
+aa:bb:cc:00:00:0g|--src-mac: aa:bb:cc:00:00:0g is not six pairs
+!aa:bb:cc:00:00:05|--src-mac: !aa:bb:cc:00:00:05 is not six pairs
+aa:bb:cc:00:00:05 aa:bb:cc:00:00:06|is not six pairs
+aa:bb:cc:00:00:05,192.0.2.10|--src-mac: 192.0.2.10 is not six pairs
+aa:bb:cc:00:00:05,aa:bb:cc:00:00:06,aa:bb:cc:00:00:05|--src-mac names aa:bb:cc:00:00:05 twice
+aa:bb:cc:00:00:05,AA:BB:CC:00:00:05|--src-mac names aa:bb:cc:00:00:05 twice
+aa:bb:cc:00:01:00,aa:bb:cc:00:01:01,aa:bb:cc:00:01:02,aa:bb:cc:00:01:03,aa:bb:cc:00:01:04,aa:bb:cc:00:01:05,aa:bb:cc:00:01:06,aa:bb:cc:00:01:07,aa:bb:cc:00:01:08,aa:bb:cc:00:01:09,aa:bb:cc:00:01:0a,aa:bb:cc:00:01:0b,aa:bb:cc:00:01:0c,aa:bb:cc:00:01:0d,aa:bb:cc:00:01:0e,aa:bb:cc:00:01:0f,aa:bb:cc:00:01:10|--src-mac: at most 16 MAC addresses
+MACLISTS
+expect_has "the usage says what a MAC can and cannot do" "$(paste -sd ' ' <<< "$ERR" | tr -s ' ')" "A MAC matches only a machine on the same layer-2 segment as the router, and its owner can set it: it identifies a machine, it does not authenticate it"
 run "$SH" openwrt-firewall-rule-change add --name r1 --src wan --dest lan --target accept --proto icmp --port 80,443
 expect_eq "a port list needs tcp, udp or tcpudp (exit 2)" 2 "$RC"
 run "$SH" openwrt-firewall-rule-change add --name r1 --src wan --dest lan --target accept --port 80,443
@@ -1696,6 +1720,18 @@ expect_eq "a port list: one rule, one dest_port naming every port" "PREVIEW - no
 expect_eq "  exit 10" 10 "$RC"
 run "$SH" openwrt-firewall-rule-change add --name mix --src wan --dest router --proto tcpudp --port 22,8000-8010,53,53000-53010,5353-5353 --target accept --preview
 expect_has "ports and ranges mixed, in the order given" "$OUT" "uci set firewall.cerule_mix.dest_port='22 8000-8010 53 53000-53010 5353-5353'"
+run "$SH" openwrt-firewall-rule-change add --name by_mac --src lan --dest router --src-mac AA:bb:CC:00:00:05 --target accept --preview
+expect_eq "a rule by one MAC: a src_mac list, lower case, no family" "PREVIEW - nothing changed|uci set firewall.cerule_by_mac=rule|uci set firewall.cerule_by_mac.name='by_mac'|uci set firewall.cerule_by_mac.src='lan'|uci add_list firewall.cerule_by_mac.src_mac='aa:bb:cc:00:00:05'|uci set firewall.cerule_by_mac.proto='all'|uci set firewall.cerule_by_mac.target='ACCEPT'" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "  exit 10, no ubus call" "10 0" "$RC $(calls ubus)"
+run "$SH" openwrt-firewall-rule-change add --name by_both --src lan --dest wan --src-mac AA:BB:CC:00:00:06,aa:bb:cc:00:00:05 --src-ip 192.0.2.10,192.0.2.11 --dest-ip 203.0.113.7 --proto tcp --port 22,80 --target accept --preview
+expect_eq "several MACs with addresses and ports: in the order given, the family the addresses'" "PREVIEW - nothing changed|uci set firewall.cerule_by_both=rule|uci set firewall.cerule_by_both.name='by_both'|uci set firewall.cerule_by_both.src='lan'|uci set firewall.cerule_by_both.dest='wan'|uci add_list firewall.cerule_by_both.src_ip='192.0.2.10'|uci add_list firewall.cerule_by_both.src_ip='192.0.2.11'|uci add_list firewall.cerule_by_both.src_mac='aa:bb:cc:00:00:06'|uci add_list firewall.cerule_by_both.src_mac='aa:bb:cc:00:00:05'|uci add_list firewall.cerule_by_both.dest_ip='203.0.113.7'|uci set firewall.cerule_by_both.proto='tcp'|uci set firewall.cerule_by_both.dest_port='22 80'|uci set firewall.cerule_by_both.family='ipv4'|uci set firewall.cerule_by_both.target='ACCEPT'" "$(paste -sd '|' <<< "$OUT")"
+for mopt in "--family 6:ipv6" "--family 4:ipv4" "--src-ip 2001:db8::5:ipv6" "--src-ip 192.0.2.10,2001:db8::5:none" "--proto icmp:none" "--proto tcpudp --port 53:none"; do
+    # shellcheck disable=SC2086  # the options are split into words on purpose
+    run "$SH" openwrt-firewall-rule-change add --name m --src lan --dest router --src-mac aa:bb:cc:00:00:05 ${mopt%:*} --target drop --preview
+    expect_eq "a MAC with ${mopt%:*}: the family is ${mopt##*:}" "10 ${mopt##*:}" "$RC $(sed -n "s/.*\.family='\(.*\)'/\1/p" <<< "$OUT" | grep . || echo none)"
+done
+run "$SH" openwrt-firewall-rule-change add --name m16 --src lan --dest router --src-mac aa:bb:cc:00:01:00,aa:bb:cc:00:01:01,aa:bb:cc:00:01:02,aa:bb:cc:00:01:03,aa:bb:cc:00:01:04,aa:bb:cc:00:01:05,aa:bb:cc:00:01:06,aa:bb:cc:00:01:07,aa:bb:cc:00:01:08,aa:bb:cc:00:01:09,aa:bb:cc:00:01:0a,aa:bb:cc:00:01:0b,aa:bb:cc:00:01:0c,aa:bb:cc:00:01:0d,aa:bb:cc:00:01:0e,aa:bb:cc:00:01:0f --target accept --preview
+expect_eq "16 MACs are accepted, one add_list each" "10 16" "$RC $(grep -c 'add_list firewall.cerule_m16.src_mac=' <<< "$OUT")"
 chg_refused "a source zone that does not exist" "zone dmz does not exist (--src)" openwrt-firewall-rule-change add --name r1 --src dmz --dest lan --target accept
 chg_refused "a destination zone that does not exist" "zone dmz does not exist (--dest)" openwrt-firewall-rule-change add --name r1 --src wan --dest dmz --target accept
 chg_refused "a rule of that name, made otherwise" "firewall.cerule_ssh6 exists (a rule named ssh6, made otherwise)" openwrt-firewall-rule-change add --name ssh6 --src wan --dest lan --proto tcp --port 23 --target accept
@@ -1716,6 +1752,19 @@ run "$SH" openwrt-firewall-rule-list list
 expect_has "rule list prints the port list back as given" "$OUT" "rule web4 src=wan dest=lan proto=tcp dest_port=80,443,2222,7443 target=ACCEPT section=cerule_web4 ours=yes"
 run "$SH" openwrt-firewall-rule-list list --json
 expect_has "  --json: the uci value" "$OUT" '"dest_port":"80 443 2222 7443"'
+# a rule by MAC that is there (T-170)
+printf '\nconfig rule %s\n\toption name %s\n\toption src %s\n\tlist src_mac %s\n\tlist src_mac %s\n\toption proto %s\n\toption target %s\n' \
+    "'cerule_macs'" "'macs'" "'lan'" "'aa:bb:cc:00:00:05'" "'aa:bb:cc:00:00:06'" "'all'" "'ACCEPT'" >> "$D/uci.export.firewall"
+: > "$STUB_LOG"
+run "$SH" openwrt-firewall-rule-change add --name macs --src lan --dest router --src-mac AA:BB:CC:00:00:05,aa:bb:cc:00:00:06 --target accept
+expect_eq "a rule by MAC again, in another case: NO CHANGE, exit 0" "0|NO CHANGE - firewall rule macs is there already" "$RC|$(head -n 1 <<< "$OUT")"
+expect_eq "  nothing staged or applied" 0 "$(grep -cE '^ubus call uci (add|set|delete|apply)' "$STUB_LOG")"
+chg_refused "the same name, another MAC" "firewall.cerule_macs exists (a rule named macs, made otherwise)" openwrt-firewall-rule-change add --name macs --src lan --dest router --src-mac aa:bb:cc:00:00:07 --target accept
+chg_refused "the same name, no MAC" "firewall.cerule_macs exists (a rule named macs, made otherwise)" openwrt-firewall-rule-change add --name macs --src lan --dest router --target accept
+run "$SH" openwrt-firewall-rule-list list
+expect_has "rule list shows every MAC" "$OUT" "rule macs src=lan dest=router src_mac=aa:bb:cc:00:00:05,aa:bb:cc:00:00:06 proto=all target=ACCEPT section=cerule_macs ours=yes"
+run "$SH" openwrt-firewall-rule-list list --json
+expect_has "  --json: an array" "$OUT" '"src_mac":["aa:bb:cc:00:00:05","aa:bb:cc:00:00:06"]'
 
 heading "openwrt-firewall-rule-change: apply, confirm, remove ($SH)"
 fw_router
@@ -1742,6 +1791,13 @@ run "$SH" openwrt-firewall-rule-change add --name web_hps --src wan --dest lan -
 expect_eq "a port list applies as one rule, one window" "0|APPLIED - rollback in 30 s unless confirmed: openwrt-network-confirm confirm web_hps" "$RC|$(head -n 1 <<< "$OUT")"
 expect_has "  one dest_port staged" "$(cat "$D/staged")" '"dest_port":"80 443 2222 7443"'
 expect_eq "  one apply with rollback" 1 "$(grep -c 'call uci apply' "$STUB_LOG")"
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+: > "$STUB_LOG"
+run "$SH" openwrt-firewall-rule-change add --name by_mac --src lan --dest router --src-mac AA:BB:CC:00:00:05,aa:bb:cc:00:00:06 --target accept --window 30
+expect_eq "a rule by MAC applies with rollback" "0|APPLIED - rollback in 30 s unless confirmed: openwrt-network-confirm confirm by_mac" "$RC|$(head -n 1 <<< "$OUT")"
+expect_has "  the MACs staged as one array" "$(cat "$D/staged")" '"values":{"src_mac":["aa:bb:cc:00:00:05","aa:bb:cc:00:00:06"]}'
+run "$SH" openwrt-network-confirm confirm by_mac
+expect_eq "  confirmed" "CONFIRMED rule-add by_mac: kept" "$(head -n 1 <<< "$OUT")"
 done
 
 for SH in "${SHELLS[@]}"; do
@@ -2626,6 +2682,12 @@ print(*[bool(re.search(p, n)) for n in ("Grandstream-cordless", "nas.lan", "Na_s
     check_render openwrt-firewall-rule-list '{"json": true}' 0
     check_render openwrt-firewall-rule-change '{"action": "add", "name": "ssh_in", "src": "wan", "dest": "lan", "target": "accept", "proto": "tcp", "port": "22", "src_ip": "2001:db8:5::7,2001:db8:6::/48", "dest_ip": "2001:db8::20", "family": "6", "window": 30, "preview": true}' 10
     check_render openwrt-firewall-rule-change '{"action": "add", "name": "icmp_in", "src": "wan", "dest": "router", "target": "drop", "proto": "icmp", "preview": true}' 10
+    check_render openwrt-firewall-rule-change '{"action": "add", "name": "by_mac", "src": "lan", "dest": "router", "target": "accept", "src_mac": "AA:BB:CC:00:00:05,aa:bb:cc:00:00:06", "src_ip": "192.0.2.10", "preview": true}' 10
+    expect_eq "firewall-rule-change schema: the src_mac pattern" "True True True False False False" "$(python3 -c '
+import json, re, sys
+p = json.load(open(sys.argv[1]))["arguments"]["properties"]["src_mac"]["pattern"]
+m = "aa:bb:cc:00:00:05"
+print(*[bool(re.search(p, v)) for v in (m, m.upper() + "," + m, ",".join([m] * 16), ",".join([m] * 17), "aa:bb:cc:00:00", m + ",")])' "$DIR/openwrt-firewall-rule-change.sh.schema.json")"
     check_render openwrt-firewall-rule-change '{"action": "remove", "name": "ssh6", "preview": true}' 10
     check_render openwrt-block-list '{}' 0
     check_render openwrt-block-change '{"action": "block", "mac": "aa:bb:cc:00:00:05", "zone": "wan", "preview": true}' 10

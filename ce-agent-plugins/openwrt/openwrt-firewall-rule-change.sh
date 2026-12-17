@@ -4,13 +4,13 @@
 #
 #   openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router
 #       --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P][,P[-P]..]]
-#       [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6]
-#       [--window SECONDS] [--preview]
+#       [--src-ip ADDR[,ADDR..]] [--src-mac MAC[,MAC..]] [--dest-ip ADDR[,ADDR..]]
+#       [--family 4|6] [--window SECONDS] [--preview]
 #   openwrt-firewall-rule-change.sh remove --name NAME [--window SECONDS] [--preview]
 #
 # add     makes firewall.cerule_<NAME>: name NAME, src ZONE, dest ZONE (none
 #         with "router": the rule is for traffic to the router itself),
-#         src_ip and dest_ip lists, proto, dest_port, family, target.
+#         src_ip, src_mac and dest_ip lists, proto, dest_port, family, target.
 #         ADDR is an IPv4 or IPv6 address or prefix (192.0.2.10,
 #         198.51.100.0/24, 2001:db8::20, 2001:db8:5::/48), at most 16 per
 #         list: an inbound IPv6 rule names the outside hosts allowed in with
@@ -20,7 +20,15 @@
 #         each a port 1-65535 or a range P1-P2 with P1 <= P2, none named
 #         twice or inside another, at most 16; the rule gets them all as
 #         one dest_port, space-separated (dest_port '80 443 2222 7443'). A
-#         bad entry is a usage error naming that entry. The family is the addresses' (both lists
+#         bad entry is a usage error naming that entry. --src-mac names the
+#         source by MAC address, six pairs of hex digits joined by ":", at
+#         most 16, none twice, written in lower case as a src_mac list: the
+#         rule follows a machine whose address changes with its DHCP lease.
+#         With --src-ip too, a packet must match both. A MAC says nothing
+#         about the family. It matches only a source on the same layer-2
+#         segment as the router (behind another router, the packet carries
+#         that router's MAC), and its owner can set it: it identifies a
+#         machine, it does not authenticate it. The family is the addresses' (both lists
 #         IPv4: ipv4; both IPv6: ipv6; mixed: none, fw4 then makes the rule
 #         for each family it can), or --family; an address of another
 #         family than --family, or a source list of one family and a
@@ -71,10 +79,14 @@ HERE="${0%/*}"
 usage() {
     echo "usage: openwrt-firewall-rule-change.sh add --name NAME --src ZONE --dest ZONE|router" >&2
     echo "         --target accept|reject|drop [--proto tcp|udp|tcpudp|icmp|any] [--port P[-P][,P[-P]..]]" >&2
-    echo "         [--src-ip ADDR[,ADDR..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6] [--window SECONDS] [--preview]" >&2
+    echo "         [--src-ip ADDR[,ADDR..]] [--src-mac MAC[,MAC..]] [--dest-ip ADDR[,ADDR..]] [--family 4|6]" >&2
+    echo "         [--window SECONDS] [--preview]" >&2
     echo "       openwrt-firewall-rule-change.sh remove --name NAME [--window SECONDS] [--preview]" >&2
     echo "  NAME: a-z first, then a-z 0-9 _, at most 20 characters (no __, no _ at the end)" >&2
     echo "  --port: up to 16 ports or ranges P1-P2 (P1 <= P2), separated by commas, such as 80,443,8000-8010" >&2
+    echo "  --src-mac: up to 16 MAC addresses (aa:bb:cc:00:00:01), separated by commas; with --src-ip both must match." >&2
+    echo "    A MAC matches only a machine on the same layer-2 segment as the router, and its owner can set it:" >&2
+    echo "    it identifies a machine, it does not authenticate it" >&2
     exit 2
 }
 bad() { echo "openwrt-firewall-rule-change: $1" >&2; usage; }
@@ -150,17 +162,35 @@ addr_list() {
     done
     [ "$k" -le 16 ] || bad "$1: at most 16 addresses"
 }
+# mac_list VALUE: the MAC addresses of VALUE (commas) space-separated in
+# MACS, in lower case, in the order given; a bad entry is a usage error
+# naming it
+mac_list() {
+    MACS='' ml_rest="$1,"
+    ml_k=0
+    while [ -n "$ml_rest" ]; do
+        ml_x="${ml_rest%%,*}"
+        ml_rest="${ml_rest#*,}"
+        [ -n "$ml_x" ] || bad "--src-mac: an empty entry (a comma at an end, or two together)"
+        mac_ok "$ml_x" || bad "--src-mac: $ml_x is not six pairs of hex digits joined by : (aa:bb:cc:00:00:01)"
+        ml_x="$(echo "$ml_x" | tr 'A-F' 'a-f')"
+        case " $MACS " in *" $ml_x "*) bad "--src-mac names $ml_x twice" ;; esac
+        MACS="${MACS:+$MACS }$ml_x"
+        ml_k=$((ml_k + 1))
+    done
+    [ "$ml_k" -le 16 ] || bad "--src-mac: at most 16 MAC addresses"
+}
 
 sub="${1:-}"
 case "$sub" in
     add|remove) shift ;;
     *) usage ;;
 esac
-name='' src='' dest='' target='' proto='' port='' sips='' dips='' sfam='' dfam='' family='' window=60 preview=0
+name='' src='' dest='' target='' proto='' port='' sips='' smacs='' dips='' sfam='' dfam='' family='' window=60 preview=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --preview) preview=1; shift; continue ;;
-        --name|--src|--dest|--target|--proto|--port|--src-ip|--dest-ip|--family|--window) [ $# -ge 2 ] || bad "$1 needs a value" ;;
+        --name|--src|--dest|--target|--proto|--port|--src-ip|--src-mac|--dest-ip|--family|--window) [ $# -ge 2 ] || bad "$1 needs a value" ;;
         *) bad "unknown argument" ;;
     esac
     v="$2"
@@ -182,6 +212,7 @@ while [ $# -gt 0 ]; do
             esac ;;
         --port) port_list "$v"; port="$PORTS" ;;
         --src-ip) addr_list --src-ip "$v"; sips="$LIST"; sfam="$FAMS" ;;
+        --src-mac) mac_list "$v"; smacs="$MACS" ;;
         --dest-ip) addr_list --dest-ip "$v"; dips="$LIST"; dfam="$FAMS" ;;
         --family)
             case "$v" in 4) family=ipv4 ;; 6) family=ipv6 ;; *) bad "--family: 4 or 6" ;; esac ;;
@@ -210,7 +241,7 @@ if [ "$sub" = add ]; then
         [ "$sfam" = 6 ] && [ "$dfam" = 4 ] && bad "--src-ip is IPv6 only and --dest-ip IPv4 only: the rule could never match"
     fi
 else
-    [ -z "$src$dest$target$proto$port$sips$dips$family" ] || bad "remove takes --name only (and --window, --preview)"
+    [ -z "$src$dest$target$proto$port$sips$smacs$dips$family" ] || bad "remove takes --name only (and --window, --preview)"
 fi
 
 command -v uci > /dev/null 2>&1 || { echo "failed: uci not found; nothing changed" >&2; exit 1; }
@@ -267,6 +298,7 @@ else
         printf 'set\tfirewall\t%s\tsrc\t%s\n' "$s" "$src"
         [ "$dest" = router ] || printf 'set\tfirewall\t%s\tdest\t%s\n' "$s" "$dest"
         [ -z "$sips" ] || printf 'list\tfirewall\t%s\tsrc_ip\t%s\n' "$s" "$sips"
+        [ -z "$smacs" ] || printf 'list\tfirewall\t%s\tsrc_mac\t%s\n' "$s" "$smacs"
         [ -z "$dips" ] || printf 'list\tfirewall\t%s\tdest_ip\t%s\n' "$s" "$dips"
         printf 'set\tfirewall\t%s\tproto\t%s\n' "$s" "$proto"
         [ -z "$port" ] || printf 'set\tfirewall\t%s\tdest_port\t%s\n' "$s" "$port"
