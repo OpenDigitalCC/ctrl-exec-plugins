@@ -6,7 +6,8 @@
 # listener is detached, --status reports pending / received / timedout), and
 # end-to-end pushes through test/stub-api.py (a token-checking stand-in for
 # the ctrl-exec API that runs the real receiver), and --raw (one file sent
-# unchanged, checked against its .sha256 sidecar). Loopback ports only.
+# unchanged, checked against its .sha256 sidecar), and agent-file-list.sh (what
+# it lists, its refusals, odd names). Loopback ports only.
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RECV="$DIR/agent-file-receive.sh"
@@ -52,6 +53,133 @@ PY
 else
   echo "  SKIP  python3 unavailable - schema consistency checks skipped"
 fi
+
+# === agent-file-list.sh: the files in one permitted directory (T-172) =======
+# Needs only realpath, stat, find and (for the JSON checks) jq; no network.
+LIST="$DIR/agent-file-list.sh"
+LSCHEMA="$DIR/agent-file-list.sh.schema.json"
+LW="$(mktemp -d)"
+LD="$LW/out"
+mkdir -p "$LD/sub" "$LW/empty" "$LW/other" "$LW/out2" "$LW/locked"
+printf '%s\n%s\n%s\n%s\n' "$LD" "$LW/empty" "$LW/locked" "$LW/onefile" > "$LW/map"; chmod 644 "$LW/map"
+printf 'one\n' > "$LW/onefile"
+lst(){ AGENT_FILE_TRANSFER_MAP="${LMAP:-$LW/map}" AGENT_FILE_TRANSFER_ALLOW_NONROOT="${LNR-1}" "$LIST" "$@" </dev/null 2>"$LW/err"; }
+ready(){ printf '%s' "$2" > "$LD/$1"; printf 'x\n' > "$LD/$1.sha256"; }   # ready <name> <content>
+names(){ cut -f3- ; }
+
+lst >/dev/null;                       ok "list: no args -> exit 2" 2 $?
+lst --dir >/dev/null;                 ok "list: --dir without a value -> exit 2" 2 $?
+lst --dir "$LD" --bogus >/dev/null;   ok "list: unknown argument -> exit 2" 2 $?
+out="$(lst --dir "$LW/empty")"; rc=$?
+ok "list: an empty directory -> exit 0" 0 "$rc"
+ok "list: an empty directory -> no output" "" "$out"
+ok "list: an empty directory with --json -> an empty list" '{"files":[]}' "$(lst --dir "$LW/empty" --json)"
+
+ready b.bin 12345
+ready a.bin 123
+printf 'no sidecar' > "$LD/plain.bin"
+: > "$LD/zero.bin"; printf 'x\n' > "$LD/zero.bin.sha256"
+printf 'x' > "$LD/lonely.sha256"
+ln -s "$LD/a.bin" "$LD/link.bin"; printf 'x\n' > "$LD/link.bin.sha256"
+printf 'linked sidecar' > "$LD/ls.bin"; ln -s "$LD/a.bin.sha256" "$LD/ls.bin.sha256"
+printf 'dir sidecar' > "$LD/ds.bin"; mkdir "$LD/ds.bin.sha256"
+printf 'below' > "$LD/sub/deep.bin"; printf 'x\n' > "$LD/sub/deep.bin.sha256"
+printf 'part' > "$LD/.agent-file-receive.0011223344556677.part"; printf 'x\n' > "$LD/.agent-file-receive.0011223344556677.part.sha256"
+mkfifo "$LD/fifo.bin"; printf 'x\n' > "$LD/fifo.bin.sha256"
+touch -d '@1700000000' "$LD/a.bin"
+out="$(lst --dir "$LD")"; rc=$?
+ok "list: ready files -> exit 0" 0 "$rc"
+ok "list: only files with a regular .sha256 beside them, in name order" "a.bin b.bin" "$(echo "$out" | names | tr '\n' ' ' | sed 's/ $//')"
+ok "list: a line is size, mtime and name" "$(printf '3\t1700000000\ta.bin')" "$(echo "$out" | head -1)"
+out="$(lst --dir "$LD" --all)"; rc=$?
+ok "list --all: exit 0" 0 "$rc"
+ok "list --all: every regular file, no link, no directory, no receiver's own file" \
+   "a.bin a.bin.sha256 b.bin b.bin.sha256 ds.bin fifo.bin.sha256 link.bin.sha256 lonely.sha256 ls.bin plain.bin zero.bin zero.bin.sha256" \
+   "$(echo "$out" | names | tr '\n' ' ' | sed 's/ $//')"
+# never opens a file: one that cannot be read is listed all the same
+chmod 000 "$LD/a.bin"
+ok "list: an unreadable file is listed (its contents are never opened)" a.bin "$(lst --dir "$LD" | names | head -1)"
+chmod 644 "$LD/a.bin"
+
+# hostile names travel as they are, and JSON is escaped
+for n in 'two words' "it's" 'q"uo\te' '-rf' '*' '@' '$(id)' '[x]' ' lead' $'caf\xc3\xa9'; do ready "$n" hello; done
+if command -v jq >/dev/null 2>&1; then
+  out="$(lst --dir "$LD" --json)"; rc=$?
+  ok "list --json: odd names -> exit 0" 0 "$rc"
+  ok "list --json: valid JSON with every name exact" \
+     "$(printf '%s\n' ' lead' '$(id)' '*' '-rf' '@' '[x]' a.bin b.bin $'caf\xc3\xa9' "it's" 'q"uo\te' 'two words')" \
+     "$(echo "$out" | jq -r '.files[].name' 2>/dev/null)"
+  ok "list --json: name, size and mtime only" "mtime,name,size" "$(echo "$out" | jq -r '.files[0] | keys | join(",")' 2>/dev/null)"
+  ok "list --json: size and mtime are numbers" "3 1700000000" "$(echo "$out" | jq -r '.files[] | select(.name == "a.bin") | "\(.size) \(.mtime)"' 2>/dev/null)"
+else
+  echo "  SKIP  jq unavailable - JSON checks of agent-file-list skipped"
+fi
+ok "list: text output keeps the names exact" "$(printf '5\t')" "$(lst --dir "$LD" | grep -F 'two words' | cut -f1)$(printf '\t')"
+
+# a name that cannot be carried is left out and reported; the rest is listed
+before="$(lst --dir "$LD" | wc -l)"
+ready $'new\nline' hello
+out="$(lst --dir "$LD" --json)"; rc=$?
+ok "list: a name with a control character -> exit 3" 3 "$rc"
+grep -q "left out (it holds a control character)" "$LW/err" && r=named || r="$(cat "$LW/err")"
+ok "list: the control character is reported on stderr" named "$r"
+ok "list: the report is one line" 1 "$(wc -l < "$LW/err")"
+ok "list: the other names are still listed" "$before" "$(echo "$out" | grep -c '"name":')"
+rm -f "$LD/"$'new\nline' "$LD/"$'new\nline.sha256'
+ready $'bad\xff' hello
+lst --dir "$LD" >/dev/null; ok "list: a name that is not UTF-8 -> exit 3" 3 $?
+grep -q "not valid UTF-8" "$LW/err" && r=named || r="$(cat "$LW/err")"
+ok "list: the name that is not UTF-8 is reported" named "$r"
+rm -f "$LD/"$'bad\xff' "$LD/"$'bad\xff.sha256'
+
+# refusals: the same map rules as the sender
+lrefuse(){ # <label> <dir>
+  out="$(lst --dir "$2")"; rc=$?
+  ok "list: $1 -> exit 1" 1 "$rc"
+  grep -q '^Error: path not permitted$' "$LW/err" && r=named || r="$(cat "$LW/err")"
+  ok "list: $1 -> path not permitted" named "$r"
+  ok "list: $1 -> nothing listed" "" "$out"
+}
+ln -s "$LW/other" "$LD/dir-out"
+lrefuse "a directory outside the map"          "$LW/other"
+lrefuse "the parent of a mapped directory"     "$LW"
+lrefuse "a .. escape"                          "$LD/../other"
+lrefuse "a sibling that shares the prefix"     "$LW/out2"
+lrefuse "a link pointing out of the map"       "$LD/dir-out"
+lrefuse "a relative path"                      "out"
+lrefuse "a directory that does not exist"      "$LD/missing"
+lst --dir "$LW/onefile" >/dev/null; ok "list: a mapped file is not a directory -> exit 1" 1 $?
+lst --dir "$LD/sub" >/dev/null;     ok "list: a directory below a map entry -> exit 0" 0 $?
+LMAP="$LW/none" lst --dir "$LD" >/dev/null;         ok "list: no map -> exit 1" 1 $?
+chmod 666 "$LW/map"; lst --dir "$LD" >/dev/null;    ok "list: a map others may write -> exit 1" 1 $?
+chmod 644 "$LW/map"
+[ "$(id -u)" = 0 ] || { LNR='' lst --dir "$LD" >/dev/null; ok "list: a map not owned by root -> exit 1" 1 $?; }
+printf '/\n' > "$LW/map-root"; chmod 644 "$LW/map-root"
+LMAP="$LW/map-root" lst --dir "$LD" >/dev/null;     ok "list: a map entry of '/' -> exit 1" 1 $?
+if [ "$(id -u)" != 0 ]; then
+  chmod 311 "$LW/locked"
+  out="$(lst --dir "$LW/locked")"; rc=$?
+  ok "list: a directory that cannot be read -> exit 1, not an empty list" 1 "$rc"
+  chmod 755 "$LW/locked"
+fi
+# the map rules are one text in both scripts
+rules(){ sed -n '/^check_map() {/,/^}/p; /^is_protected() {/,/^}/p; /^permitted() {/,/^}/p; /^PROTECTED=/p; /^MAP=/p' "$1"; }
+ok "list: the map rules are the sender's, word for word" "$(rules "$DIR/agent-file-transfer.sh")" "$(rules "$LIST" 2>/dev/null)"
+ok "list: the rules compared are not empty" ge30 "$([ "$(rules "$LIST" 2>/dev/null | wc -l)" -ge 30 ] && echo ge30 || echo less)"
+if command -v python3 >/dev/null 2>&1; then
+  ls_schema="$(python3 - "$LSCHEMA" "$LIST" <<'PY'
+import json, re, sys
+d = json.load(open(sys.argv[1]))
+src = open(sys.argv[2]).read()
+parsed = set(re.findall(r'^\s*(--[a-z-]+)\)', src, re.M))
+declared = {a["flag"] for a in d["argv"]}
+props = set(d["arguments"]["properties"])
+print(d["read_only"], d["destructive"], sorted(declared ^ parsed), sorted(props ^ {a["arg"] for a in d["argv"]}), d["arguments"]["required"])
+PY
+)"
+  ok "list schema: read_only, and its flags are the ones parsed" "True False [] [] ['dir']" "$ls_schema"
+fi
+rm -rf "$LW"
 
 # --- coordinator CLIs: no-args usage smoke ---------------------------------
 for c in ce-file-transfer ce-push-blob; do

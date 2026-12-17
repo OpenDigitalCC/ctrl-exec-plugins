@@ -1,0 +1,20 @@
+{
+  "version": "1",
+  "description": "List the files in one directory of this host: name, size in bytes and modification time (epoch seconds) only, never their contents. Not recursive; regular files only, never links. By default the files that are ready to be sent: not empty, with a regular <name>.sha256 beside them (the .sha256 files are not listed). With all, every regular file. Only a directory this host's map (agent-file-transfer.conf) permits can be listed. An empty directory is an empty list with exit 0; a missing or refused one exits 1. A name that holds a control character or is not valid UTF-8 is left out and reported on stderr, with exit 3.",
+  "read_only": true,
+  "destructive": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "dir":  { "type": "string", "description": "Absolute path of the directory; must be one of the paths in this host's map, or below one." },
+      "all":  { "type": "boolean", "description": "List every regular file, not only those with a .sha256 beside them." },
+      "json": { "type": "boolean", "description": "Print {\"files\":[{\"name\",\"size\",\"mtime\"}]} instead of tab-separated text." }
+    },
+    "required": ["dir"]
+  },
+  "argv": [
+    { "arg": "dir",  "flag": "--dir" },
+    { "arg": "all",  "flag": "--all" },
+    { "arg": "json", "flag": "--json" }
+  ]
+}

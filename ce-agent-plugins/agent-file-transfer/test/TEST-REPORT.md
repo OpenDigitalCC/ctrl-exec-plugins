@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-16T10:44:10Z
+Generated: 2026-12-17T20:28:11Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -12,6 +12,60 @@ Generated: 2026-12-16T10:44:10Z
   PASS  every schema argv flag is declared and parsed
   PASS  schema marks the receiver destructive
   PASS  receiver schema: raw is a boolean flag --raw
+  PASS  list: no args -> exit 2
+  PASS  list: --dir without a value -> exit 2
+  PASS  list: unknown argument -> exit 2
+  PASS  list: an empty directory -> exit 0
+  PASS  list: an empty directory -> no output
+  PASS  list: an empty directory with --json -> an empty list
+  PASS  list: ready files -> exit 0
+  PASS  list: only files with a regular .sha256 beside them, in name order
+  PASS  list: a line is size, mtime and name
+  PASS  list --all: exit 0
+  PASS  list --all: every regular file, no link, no directory, no receiver's own file
+  PASS  list: an unreadable file is listed (its contents are never opened)
+  PASS  list --json: odd names -> exit 0
+  PASS  list --json: valid JSON with every name exact
+  PASS  list --json: name, size and mtime only
+  PASS  list --json: size and mtime are numbers
+  PASS  list: text output keeps the names exact
+  PASS  list: a name with a control character -> exit 3
+  PASS  list: the control character is reported on stderr
+  PASS  list: the report is one line
+  PASS  list: the other names are still listed
+  PASS  list: a name that is not UTF-8 -> exit 3
+  PASS  list: the name that is not UTF-8 is reported
+  PASS  list: a directory outside the map -> exit 1
+  PASS  list: a directory outside the map -> path not permitted
+  PASS  list: a directory outside the map -> nothing listed
+  PASS  list: the parent of a mapped directory -> exit 1
+  PASS  list: the parent of a mapped directory -> path not permitted
+  PASS  list: the parent of a mapped directory -> nothing listed
+  PASS  list: a .. escape -> exit 1
+  PASS  list: a .. escape -> path not permitted
+  PASS  list: a .. escape -> nothing listed
+  PASS  list: a sibling that shares the prefix -> exit 1
+  PASS  list: a sibling that shares the prefix -> path not permitted
+  PASS  list: a sibling that shares the prefix -> nothing listed
+  PASS  list: a link pointing out of the map -> exit 1
+  PASS  list: a link pointing out of the map -> path not permitted
+  PASS  list: a link pointing out of the map -> nothing listed
+  PASS  list: a relative path -> exit 1
+  PASS  list: a relative path -> path not permitted
+  PASS  list: a relative path -> nothing listed
+  PASS  list: a directory that does not exist -> exit 1
+  PASS  list: a directory that does not exist -> path not permitted
+  PASS  list: a directory that does not exist -> nothing listed
+  PASS  list: a mapped file is not a directory -> exit 1
+  PASS  list: a directory below a map entry -> exit 0
+  PASS  list: no map -> exit 1
+  PASS  list: a map others may write -> exit 1
+  PASS  list: a map not owned by root -> exit 1
+  PASS  list: a map entry of '/' -> exit 1
+  PASS  list: a directory that cannot be read -> exit 1, not an empty list
+  PASS  list: the map rules are the sender's, word for word
+  PASS  list: the rules compared are not empty
+  PASS  list schema: read_only, and its flags are the ones parsed
   PASS  ce-file-transfer no args -> nonzero (usage)
   PASS  ce-push-blob no args -> nonzero (usage)
   PASS  receiver exits 0 once the listener is up
@@ -353,5 +407,5 @@ Generated: 2026-12-16T10:44:10Z
   PASS  restart/sigkill-group-while-waiting: a new receive on the port works
   PASS  teardown: no receiver listener or server of this test is left running
 
-Results: 351 passed, 0 failed
+Results: 405 passed, 0 failed
 VERDICT: PASS

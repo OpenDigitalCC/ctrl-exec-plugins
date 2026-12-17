@@ -10,7 +10,7 @@ Transfers a file archive directly between two ctrl-exec agents without the
 data passing through the dispatcher host. The dispatcher orchestrates both
 sides via the ctrl-exec API but carries no file data itself.
 
-Five components:
+Six components:
 
 `agent-file-transfer.sh`
 : The sender, on the sending agent. Archives a file or directory the agent's
@@ -21,6 +21,10 @@ Five components:
 `agent-file-receive.sh`
 : The receiver, on the receiving agent (or, for `ce-collect-blob`, on the
   dispatcher host). A one-shot throwaway-TLS listener.
+
+`agent-file-list.sh`
+: Lists the files in one directory the agent's own map permits: name, size
+  and time only (see "Listing a directory").
 
 `ce-file-transfer`
 : Coordinator. Runs on the dispatcher host. Instructs the receiving agent to
@@ -314,6 +318,42 @@ host's own map, `/etc/ctrl-exec-agent/agent-file-transfer.conf` (or
 - The schema sidecar declares the call read-only, so the MCP bridge shows it
   as such. The sender writes nothing.
 
+## Listing a directory
+
+`agent-file-list.sh --dir <abs dir> [--all] [--json]` says what is in one
+directory of an agent, so that a caller can decide what to send. It is
+read-only, is not recursive, lists regular files only (never links) and never
+opens a file.
+
+- By default it lists the files that are **ready**: not empty, with a regular
+  `<name>.sha256` beside them (a link does not count). The `.sha256` files
+  themselves are not listed. Write the `.sha256` last, once the file is
+  complete: it is the sign that the file will not change any more.
+- `--all` lists every regular file, for the receiving side: what it holds.
+- The receiver's own `.agent-file-receive.*` files are never listed.
+- A line is size in bytes, modification time (epoch seconds) and name,
+  separated by tabs, in byte order of the names. `--json` prints
+  `{"files":[{"name":"...","size":n,"mtime":n}]}`.
+- A name that holds a control character, or that is not valid UTF-8 (ctrl-exec
+  carries output as UTF-8 text, so it would arrive changed), is left out and
+  reported on stderr. The exit is then 3, and the other names are still listed.
+- An empty directory is an empty list and exit 0. A missing or refused
+  directory, or one that cannot be read, is exit 1.
+
+What it may list is decided by the same map as the sender's, with the same
+rules and the same `path not permitted` refusal (see "What the sender may
+read"). The directory itself must be permitted: a map that lists single files
+does not permit listing the directory they are in. To list the receiving
+directory, the receiving agent needs a map with that directory in it; if
+`agent-file-transfer` is allowlisted there as well, files in that directory can
+then also be sent from it.
+
+```
+$ ced run db-01 agent-file-list -- --dir /srv/app/transfer/out
+52428800	1797465600	db-2026-12-16.dump
+1288490188	1797466200	filestore-2026-12-16.tar.zst
+```
+
 ## Identity and integrity of these transfers
 
 The data connection is not a ctrl-exec connection: the dispatcher's agent
@@ -381,6 +421,11 @@ Sending agent: `openssl`, `tar`, `realpath`, `sha256sum`, `timeout`, and for
 `--raw` `stat`, `readlink` and `head`
 (coreutils), bash 4.
 
+`agent-file-list.sh` (on either agent): bash 4.4, `realpath`, `stat`, `sort`
+(coreutils) and GNU `find` (findutils). A stock OpenWrt router has none of
+the first two and only busybox's `find`; install `coreutils-realpath`,
+`coreutils-stat` and `findutils-find` there.
+
 Receiving agent: bash, `openssl`, `tar`, `setsid`, `sha256sum`. The
 receiver reads `/proc/net/tcp` (no `ss`), uses `wc -c` where `stat` is missing
 and whole-second waits where `sleep` takes no fractions, so it runs on the
@@ -416,6 +461,7 @@ Where each file is installed:
 | --- | --- | --- |
 | `agent-file-transfer.sh` and its `.schema.json` | the sending agent | Sender |
 | `agent-file-receive.sh` and its `.schema.json` | the receiving agent; also the dispatcher host for `ce-collect-blob` | Receiver |
+| `agent-file-list.sh` and its `.schema.json` | the sending and the receiving agent, where directories are to be listed | Lister |
 | `ce-file-transfer`, `ce-push-blob`, `ce-collect-blob` | the dispatcher host | Coordinators |
 
 Dispatcher host:
@@ -446,6 +492,11 @@ then list the permitted paths in it.
 ### Receiving agent
 
 Copy `agent-file-receive.sh` and its schema the same way.
+
+### Either agent, to list a directory
+
+Copy `agent-file-list.sh` and its schema the same way, and put the directory in
+that agent's `/etc/ctrl-exec-agent/agent-file-transfer.conf`.
 
 ### Dispatcher host
 
@@ -478,6 +529,13 @@ Allowlisting and profile above):
 
 ```
 agent-file-receive = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=receive
+```
+
+To list directories, on whichever agent holds them (an unprivileged user that
+can read the directory; no `writable` list):
+
+```
+agent-file-list = /opt/ctrl-exec-scripts/agent-file-list.sh profile=file-send
 ```
 
 The names `agent-file-transfer` and `agent-file-receive` are the ones the
@@ -605,6 +663,17 @@ Stdout on success: `size:<bytes>` and `sha256:<hex>`, and with `--raw`
 `sidecar:<ok|absent>` (`sidecar:mismatch` or `sidecar:invalid` come with exit
 1). Exit 0 sent, 1 refused or failed, 2 bad usage. `--path` is one path, not a
 glob.
+
+### agent-file-list (on either agent)
+
+```
+--dir <dir>         Absolute directory to list (the agent's map must permit it)
+--all               Every regular file (default: only files with a .sha256 beside them)
+--json              JSON output (default: size, mtime and name, separated by tabs)
+```
+
+Exit 0 listed (also when empty), 1 refused or failed, 2 bad usage or a missing
+tool, 3 listed but with names left out.
 
 ### agent-file-receive (on the receiving agent)
 
