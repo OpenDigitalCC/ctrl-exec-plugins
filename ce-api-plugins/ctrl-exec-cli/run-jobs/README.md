@@ -61,10 +61,11 @@ Each job is a pair of files in the scripts directory.
   the container environment.
 
 `backup.conf`
-: Sidecar config. Supports two keys: `schedule=` for recurring jobs and `runat=`
-  for one-off execution. Both may appear in the same file, and multiple `runat=`
-  lines are supported. Any other keys are ignored by the runner, so a job can
-  keep its own settings in the same file.
+: Sidecar config. Supports three keys: `schedule=` for recurring jobs, `runat=`
+  for one-off execution and `background=` for a job that takes long. `schedule=`
+  and `runat=` may appear in the same file, and multiple `runat=` lines are
+  supported. Any other keys are ignored by the runner, so a job can keep its own
+  settings in the same file.
 
 ### When a job runs
 
@@ -82,7 +83,9 @@ directory, so a restart neither repeats a job nor skips one. After a gap of
 more than an hour, such as a container that was stopped, missed minutes are
 not caught up: the first tick covers only the last five minutes.
 
-Jobs in a tick run one after another, in file name order.
+Jobs in a tick run one after another, in file name order, so a long job delays
+the ones after it. A job with `background = yes` does not: see
+[background=](#background).
 
 ### schedule=
 
@@ -131,6 +134,44 @@ runat    = 2026-04-02 22:00
 runat    = 2026-04-05 22:00
 ```
 
+### background=
+
+```
+schedule   = 0 2 * * *
+background = yes
+```
+
+With `background = yes` a due job is started and the tick carries on at once:
+the jobs after it, and the ticks that follow, run on time while it is still
+going. Use it for jobs that can take longer than a few minutes. The default is
+`no`. Any other value is logged as a `problem:` line and means `no`.
+
+No job runs twice at once:
+: When a job is due and its previous run is still going, it is skipped, with a
+  `skipping:` line that says since when that run has been going. It is not
+  queued: it runs when it is next due. A background job counts as running until
+  it and every process it started have ended.
+
+While it runs:
+: The state directory holds `<job>.running` with the start time, and
+  `<job>.out` fills as the job prints. `<job>.state` still describes the run
+  before. When the job ends, `<job>.state` is written as for any other job and
+  `<job>.running` is removed.
+
+Container stop:
+: A container stop does not wait for background jobs: they are killed with the
+  container. The first tick after the restart finds the `<job>.running` file
+  that was left, logs an `interrupted:` line and records the run in
+  `<job>.state` with `exit_code=137`, `finished=unknown` and `interrupted=yes`,
+  so a killed run never passes for a success. The job is not started again
+  until it is next due. Nothing the container leaves behind blocks that run.
+
+Shared limits:
+: Background jobs run beside each other and beside the tick's other jobs, and
+  share the container's memory, CPU and `pids_limit`. Raise those limits in the
+  compose file for the jobs that can overlap. A container that runs out of
+  memory has processes killed, whichever job they belong to.
+
 ### Example - recurring discovery check
 
 `scripts/check-agents.sh`:
@@ -168,7 +209,7 @@ runat    = 2026-04-02 22:00
 
 ## State
 
-For each job, two files are written to the state directory on each run,
+For each job, two files are written to the state directory when a run ends,
 overwriting the previous result:
 
 `backup.state`
@@ -195,6 +236,15 @@ trigger=runat=2026-04-02 22:00
 A job that exits non-zero is recorded here and does not stop the tick or the
 runner.
 
+`backup.running`
+: Only while a `background = yes` job runs: the job, its trigger and
+  `started=`. One that is there while the container is stopped belongs to a run
+  that was cut short; see [background=](#background).
+
+`.backup.lock`
+: Held while the job runs. The file stays; it blocks nothing once the run has
+  ended or was killed.
+
 `.last-tick`
 : The last tick the runner covered, in epoch seconds. Written by the runner;
   see [When a job runs](#when-a-job-runs).
@@ -202,13 +252,18 @@ runner.
 ## Logging
 
 The runner logs start, finish, exit code and duration for each job, a
-`problem:` line for each invalid `schedule=` or `runat=`, and a
-`tick: nothing due` line when nothing ran.
+`problem:` line for each invalid `schedule=`, `runat=` or `background=`, a
+`skipping:` line for a job whose previous run is still going, an `interrupted:`
+line for a background run that was killed, and a `tick: nothing due` line when
+nothing ran.
 
 Lines go to syslog (`local0`, tag `run-jobs`) through `logger` when the
 container has a `/dev/log` socket. The image does not include a syslog daemon;
 without a socket the same lines go to stderr, prefixed `run-jobs:`, and
-`docker compose logs run-jobs` shows them. A logging failure never stops a tick.
+`docker compose logs run-jobs` shows them. The `finished:` line of a background
+job is then logged by the next tick, so it can be up to five minutes late;
+`finished=` in its state file has the time. A logging failure never stops a
+tick.
 
 ## Heartbeat
 
@@ -318,7 +373,7 @@ Name one or more jobs to explain only those. Explain covers the schedule only:
 it shows that a job would start, not what the job would do once started.
 
 Problems reported: an invalid or never-matching `schedule=`, a `runat=` that
-is not a date, a script that is missing or not executable, a `.sh` with no
+is not a date, a `background=` that is not `yes` or `no`, a script that is missing or not executable, a `.sh` with no
 `.conf`, and a `.conf` with neither key. The exit status is 0 with no problems
 and 1 with any, so `--explain` can gate a deploy of new job files.
 
@@ -345,6 +400,7 @@ then build and start:
 
 ```bash
 cp ../ctrl-exec-cli .
+cp ../../../ce-agent-plugins/agent-file-transfer/ce-file-transfer .   # optional
 mkdir -p scripts state dispatcher/data dispatcher/registry
 sudo chown 10002:10002 state
 CE_VERSION=<dispatcher image tag> docker compose up -d --build
@@ -365,6 +421,7 @@ docker compose exec run-jobs run-jobs.sh --explain
 
 ```bash
 cp ../ctrl-exec-cli .
+cp ../../../ce-agent-plugins/agent-file-transfer/ce-file-transfer .   # optional
 mkdir -p scripts state
 sudo chown 10002:10002 state
 docker compose -f compose.run-jobs.yml up -d --build
@@ -414,8 +471,14 @@ context before building the image:
 
 ```bash
 cp ../ctrl-exec-cli .
+cp ../../../ce-agent-plugins/agent-file-transfer/ce-file-transfer .   # optional
 docker compose up -d --build
 ```
+
+The second `cp` is only needed by jobs that move files between agents:
+`ce-file-transfer`, from the `agent-file-transfer` plugin, is installed beside
+the CLI when it is in the build context, and the image builds without it. It
+uses `curl` and `jq`, which are in the image.
 
 The CLI is available from the
 [ctrl-exec-plugins](https://github.com/OpenDigitalCC/ctrl-exec-plugins)

@@ -1,6 +1,8 @@
 # run-jobs on its own, joining the network of a dispatcher started
 # elsewhere. Same hardening as compose.yml; data in bind mounts under this
-# directory. Copy the CLI into the build context first: cp ../ctrl-exec-cli .
+# directory. Copy the CLI into the build context first:
+#   cp ../ctrl-exec-cli .
+#   cp ../../../ce-agent-plugins/agent-file-transfer/ce-file-transfer .   # optional
 
 services:
   run-jobs:

@@ -17,6 +17,27 @@
       "version": "5.38",
       "description": "Perl interpreter and core modules (HTTP::Tiny, JSON::PP, Getopt::Long)",
       "purl": "pkg:deb/debian/perl"
+    },
+    {
+      "type": "library",
+      "name": "curl",
+      "version": "8.14",
+      "description": "run-jobs image only: ce-file-transfer calls the API with it",
+      "purl": "pkg:deb/debian/curl"
+    },
+    {
+      "type": "library",
+      "name": "jq",
+      "version": "1.7",
+      "description": "run-jobs image only: job scripts parse JSON output with it",
+      "purl": "pkg:deb/debian/jq"
+    },
+    {
+      "type": "library",
+      "name": "util-linux",
+      "version": "2.41",
+      "description": "run-jobs: flock, for the lock that keeps a job from running twice at once",
+      "purl": "pkg:deb/debian/util-linux"
     }
   ]
 }

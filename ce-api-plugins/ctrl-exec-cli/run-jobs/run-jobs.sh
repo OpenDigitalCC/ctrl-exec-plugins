@@ -10,6 +10,8 @@
 # .conf keys:
 #   schedule = <cron expression>   recurring schedule (5-field cron)
 #   runat    = <ISO datetime>      one-off execution (YYYY-MM-DD HH:MM)
+#   background = yes|no            start the job and carry on with the tick
+#                                  without waiting for it (default no)
 #
 # Multiple runat= lines are supported. schedule= and runat= may coexist.
 # A runat= that has passed will never trigger again - leave the file in place.
@@ -17,6 +19,11 @@
 #
 # Each tick covers every minute since the previous tick, so a job runs at the
 # first tick at or after its scheduled minute, and at most once per tick.
+#
+# A job never runs twice at once: each run holds a lock on .<name>.lock in the
+# state directory, and a job that is due while its previous run is still going
+# is skipped, with a log line. The lock is the kernel's (flock), so it goes
+# with the processes that hold it, and never outlives a killed container.
 
 set -euo pipefail
 
@@ -172,18 +179,24 @@ cron_match() {
 }
 
 # read_conf FILE
-# Read schedule= into CONF_SCHEDULE and every runat= into CONF_RUNAT. Problems
-# with those two keys are collected in CONF_PROBLEMS; other keys belong to the
-# job and are skipped.
+# Read schedule= into CONF_SCHEDULE, every runat= into CONF_RUNAT and
+# background= into CONF_BACKGROUND (yes, no, or empty when not set). Problems
+# with those keys are collected in CONF_PROBLEMS; other keys belong to the job
+# and are skipped.
 read_conf() {
     local line key value
 
     CONF_SCHEDULE=""
     CONF_RUNAT=()
+    CONF_BACKGROUND=""
     CONF_PROBLEMS=()
     # The || clause keeps a last line that has no trailing newline
     while IFS= read -r line || [[ -n $line ]]; do
         line=${line%$'\r'}
+        if [[ $line =~ ^[[:space:]]*background[[:space:]]*=[[:space:]]*$ ]]; then
+            CONF_PROBLEMS+=("background '' is not yes or no; taken as no")
+            CONF_BACKGROUND=no
+        fi
         if [[ ! $line =~ ^[[:space:]]*([A-Za-z_]+)[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
             continue
         fi
@@ -198,6 +211,16 @@ read_conf() {
                 ;;
             runat)
                 CONF_RUNAT+=("$value")
+                ;;
+            background)
+                if [[ -n $CONF_BACKGROUND ]]; then
+                    CONF_PROBLEMS+=("background is set more than once; the last one is used")
+                fi
+                CONF_BACKGROUND=$value
+                if [[ $value != yes && $value != no ]]; then
+                    CONF_PROBLEMS+=("background '$value' is not yes or no; taken as no")
+                    CONF_BACKGROUND=no
+                fi
                 ;;
         esac
     done < "$1"
@@ -402,6 +425,9 @@ explain_job() {
     fi
 
     printf '  %-10s %s\n' schedule "${CONF_SCHEDULE:-none}"
+    if [[ -n $CONF_BACKGROUND ]]; then
+        printf '  %-10s %s\n' background "$CONF_BACKGROUND"
+    fi
     for runat in "${CONF_RUNAT[@]}"; do
         if ! runat_epoch=$(date -d "$runat" +%s 2>/dev/null); then
             note="not a date"
@@ -541,36 +567,168 @@ explain() {
     fi
 }
 
+# --- running ------------------------------------------------------------------
+
+# write_state FILE LINE... - replace a state file in one step, so that it is
+# never read half written while a background job ends
+write_state() {
+    local file=$1
+    shift
+    printf '%s\n' "$@" > "$file.tmp"
+    mv -f -- "$file.tmp" "$file"
+}
+
+# take_lock NAME - hold the job's lock on descriptor 9. Returns 1 when its
+# previous run still holds it, 2 when the lock cannot be used.
+take_lock() {
+    { exec 9>> "$STATE_DIR/.$1.lock"; } 2>/dev/null || return 2
+    local rc=0
+    flock -n -E 1 9 2>/dev/null || rc=$?
+    if (( rc == 0 )); then
+        return 0
+    fi
+    exec 9>&-
+    (( rc == 1 )) || return 2
+    return 1
+}
+
+# run_script SCRIPT TRIGGER [KEEP] - with the job's lock held on descriptor 9.
+# With KEEP the job itself holds the lock as well.
 run_script() {
     local script="$1"
     local trigger="$2"   # 'schedule' or runat datetime
+    local keep="${3:-}"
     local name
     name=$(basename "$script" .sh)
     local state_file="$STATE_DIR/${name}.state"
     local output_file="$STATE_DIR/${name}.out"
 
-    log "starting: $name trigger=$trigger"
-
     local start_time
     start_time=$(date +%s)
 
     local exit_code=0
-    bash "$script" > "$output_file" 2>&1 || exit_code=$?
+    if [[ -n $keep ]]; then
+        bash "$script" > "$output_file" 2>&1 || exit_code=$?
+    else
+        bash "$script" > "$output_file" 2>&1 9>&- || exit_code=$?
+    fi
 
     local end_time
     end_time=$(date +%s)
     local duration=$(( end_time - start_time ))
 
-    cat > "$state_file" <<STATEOF
-script=$name
-trigger=$trigger
-started=$(date -d "@$start_time" --iso-8601=seconds)
-finished=$(date -d "@$end_time" --iso-8601=seconds)
-duration=${duration}s
-exit_code=$exit_code
-STATEOF
+    write_state "$state_file" \
+        "script=$name" \
+        "trigger=$trigger" \
+        "started=$(date -d "@$start_time" --iso-8601=seconds)" \
+        "finished=$(date -d "@$end_time" --iso-8601=seconds)" \
+        "duration=${duration}s" \
+        "exit_code=$exit_code"
 
-    log "finished: $name exit=$exit_code duration=${duration}s"
+    FINISHED="finished: $name exit=$exit_code duration=${duration}s"
+}
+
+# run_background SCRIPT TRIGGER - the body of a background run: its own
+# process, holding the job's lock and none of the tick's other descriptors, so
+# that nothing waits for it. The job holds the lock too: should this process be
+# killed and the job live on, it still counts as running.
+# <name>.running says since when it has been running; it goes once <name>.state
+# has the result.
+run_background() {
+    local name
+    name=$(basename "$1" .sh)
+    local running="$STATE_DIR/${name}.running"
+    local fd
+
+    for fd in /proc/"$BASHPID"/fd/*; do
+        fd=${fd##*/}
+        case $fd in
+            0|1|2|9|255) ;;   # 255 is bash's own, and is not passed on
+            *) { exec {fd}>&-; } 2>/dev/null || true ;;
+        esac
+    done
+    run_script "$1" "$2" keep
+    rm -f -- "$running"
+    # stderr is closed, so without syslog the line waits for the next tick
+    if [[ -e $SYSLOG_SOCKET ]] \
+        && logger -u "$SYSLOG_SOCKET" -t "$SYSLOG_TAG" -p local0.info "$FINISHED" 2>/dev/null; then
+        return 0
+    fi
+    write_state "$STATE_DIR/.${name}.finished" "$FINISHED"
+}
+
+# settle_background
+# Before a tick starts anything: log the runs that ended since the last one and
+# could not log it themselves, and record the runs that were killed. A .running
+# file whose lock is free belongs to a run that did not live to write its
+# result; left alone, the .state of an earlier success would stand for it.
+settle_background() {
+    local f name line trigger started
+
+    for f in "$STATE_DIR"/.*.finished; do
+        [[ -f $f ]] || continue
+        line=""
+        IFS= read -r line < "$f" || true
+        rm -f -- "$f"
+        log "$line"
+    done
+    for f in "$STATE_DIR"/*.running; do
+        [[ -f $f ]] || continue
+        name=$(basename "$f" .running)
+        take_lock "$name" || continue
+        # It may have ended, and removed the file, just before the lock was free
+        if [[ -f $f ]]; then
+            trigger=$(sed -n 's/^trigger=//p' "$f")
+            started=$(sed -n 's/^started=//p' "$f")
+            write_state "$STATE_DIR/${name}.state" \
+                "script=$name" \
+                "trigger=$trigger" \
+                "started=$started" \
+                "finished=unknown" \
+                "duration=unknown" \
+                "exit_code=137" \
+                "interrupted=yes"
+            rm -f -- "$f"
+            log "interrupted: $name started=$started did not finish (killed, or the container stopped)"
+        fi
+        exec 9>&-
+    done
+}
+
+# start_job SCRIPT TRIGGER BACKGROUND - run the job, or start it when
+# BACKGROUND is yes. Returns 1 when it is skipped, which it has then logged.
+start_job() {
+    local script=$1
+    local trigger=$2
+    local background=$3
+    local name since rc=0
+    name=$(basename "$script" .sh)
+
+    take_lock "$name" || rc=$?
+    if (( rc == 1 )); then
+        since=$(sed -n 's/^started=//p' "$STATE_DIR/${name}.running" 2>/dev/null) || since=""
+        log "skipping: $name trigger=$trigger (its previous run is still going${since:+, since $since})"
+        return 1
+    elif (( rc != 0 )); then
+        log "skipping: $name (cannot lock $STATE_DIR/.$name.lock)"
+        return 1
+    fi
+
+    if [[ $background != yes ]]; then
+        log "starting: $name trigger=$trigger"
+        run_script "$script" "$trigger"
+        log "$FINISHED"
+        exec 9>&-
+        return 0
+    fi
+
+    log "starting: $name trigger=$trigger background"
+    write_state "$STATE_DIR/${name}.running" \
+        "script=$name" \
+        "trigger=$trigger" \
+        "started=$(date --iso-8601=seconds)"
+    run_background "$script" "$trigger" < /dev/null > /dev/null 2>&1 &
+    exec 9>&-
 }
 
 main() {
@@ -589,8 +747,9 @@ main() {
     # Recorded before any job runs: a tick killed part way through does not
     # repeat on restart the jobs it already started
     echo "$WIN_HI" > "$STATE_DIR/.last-tick"
+    settle_background
 
-    local ran=0
+    local due=0
     local conf script name problem
 
     for conf in "$SCRIPTS_DIR"/*.conf; do
@@ -604,15 +763,15 @@ main() {
         fi
 
         if job_due "$conf"; then
-            run_script "$script" "$JOB_TRIGGER"
-            (( ran++ )) || true
+            start_job "$script" "$JOB_TRIGGER" "$CONF_BACKGROUND" || true
+            (( due++ )) || true
         fi
         for problem in "${JOB_PROBLEMS[@]}"; do
             log "problem: $name - $problem"
         done
     done
 
-    if (( ran == 0 )); then
+    if (( due == 0 )); then
         log "tick: nothing due"
     fi
 }

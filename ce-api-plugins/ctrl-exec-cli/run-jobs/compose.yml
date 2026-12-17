@@ -11,6 +11,7 @@
 # The dispatcher image is built from the ctrl-exec packages, not here. run-jobs
 # is built here once the CLI is copied into the build context:
 #   cp ../ctrl-exec-cli .
+#   cp ../../../ce-agent-plugins/agent-file-transfer/ce-file-transfer .   # optional
 #   CE_VERSION=<dispatcher image tag> docker compose up -d --build
 
 # Hardening shared by both services: read-only root, no capabilities, no

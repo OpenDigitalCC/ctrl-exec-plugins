@@ -382,3 +382,204 @@ explain() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"--explain"* ]]
 }
+
+# --- background = yes|no ------------------------------------------------------
+
+# add_gated_job NAME CONF-LINE... : job that counts itself, then waits (up to
+# 20 s) for $W/NAME.go before it ends
+add_gated_job() {
+    local name=$1
+    shift
+    cat > "$W/scripts/$name.sh" <<JOB
+#!/bin/bash
+echo x >> "$W/$name.count"
+echo "\$\$" > "$W/$name.pid"
+echo begun
+for _ in \$(seq 1 200); do
+    [[ -e "$W/$name.go" ]] && break
+    sleep 0.1
+done
+echo ended
+exit \${GATED_EXIT:-0}
+JOB
+    chmod 755 "$W/scripts/$name.sh"
+    printf '%s\n' "$@" > "$W/scripts/$name.conf"
+}
+
+# until_true SECONDS COMMAND... - wait for a condition
+until_true() {
+    local n=$(( $1 * 10 ))
+    shift
+    while ! "$@" 2>/dev/null; do
+        (( n-- > 0 )) || return 1
+        sleep 0.1
+    done
+}
+
+ended() { [ ! -e "$W/state/$1.running" ] && [ -e "$W/state/$1.state" ]; }
+
+teardown() {
+    local f
+    for f in "$W"/*.pid; do
+        [ -e "$f" ] || continue
+        touch "${f%.pid}.go"
+    done
+    for f in "$W"/*.pid; do
+        [ -e "$f" ] || continue
+        until_true 5 bash -c '! kill -0 "$(cat "$1")"' _ "$f" || true
+    done
+}
+
+@test "background: the tick returns while the job runs, and a later job runs on time" {
+    add_gated_job a-long 'schedule = * * * * *' 'background = yes'
+    add_counting_job b-short 'schedule = * * * * *'
+    tick '2026-10-19 02:00'
+    [ "$(runs b-short)" -eq 1 ]
+    [ ! -e "$W/state/a-long.state" ]
+    tick '2026-10-19 02:05'
+    [ "$(runs b-short)" -eq 2 ]
+    [ "$(runs a-long)" -eq 1 ]
+    grep -q 'starting: a-long trigger=schedule background' "$LOG"
+}
+
+@test "background: the state dir shows that it runs and since when, then the result" {
+    add_gated_job long 'schedule = * * * * *' 'background = yes'
+    GATED_EXIT=4 tick '2026-10-19 02:00'
+    grep -q '^started=20[0-9-]*T[0-9:]*' "$W/state/long.running"
+    grep -q '^trigger=schedule$' "$W/state/long.running"
+    until_true 5 grep -q begun "$W/state/long.out"
+    touch "$W/long.go"
+    until_true 10 ended long
+    grep -q '^exit_code=4$' "$W/state/long.state"
+    grep -q '^duration=[0-9]*s$' "$W/state/long.state"
+    grep -q '^ended$' "$W/state/long.out"
+    until_true 5 grep -q 'finished: long exit=4' "$LOG"
+}
+
+@test "background: a job is not started while its previous run is still going" {
+    add_gated_job long 'schedule = * * * * *' 'background = yes'
+    tick '2026-10-19 02:00'
+    until_true 5 test -e "$W/long.count"
+    tick '2026-10-19 02:05'
+    [ "$(runs long)" -eq 1 ]
+    grep -q 'skipping: long trigger=schedule (its previous run is still going, since 20' "$LOG"
+    run ! grep -q 'nothing due' "$LOG"
+    touch "$W/long.go"
+    until_true 10 ended long
+    tick '2026-10-19 02:10'
+    until_true 5 bash -c '[ "$(wc -l < "$1")" -eq 2 ]' _ "$W/long.count"
+}
+
+@test "background: changed to no while it runs, it still does not run twice" {
+    add_gated_job long 'schedule = * * * * *' 'background = yes'
+    tick '2026-10-19 02:00'
+    until_true 5 test -e "$W/long.count"
+    echo 'schedule = * * * * *' > "$W/scripts/long.conf"
+    tick '2026-10-19 02:05'
+    [ "$(runs long)" -eq 1 ]
+}
+
+@test "background: no descriptor of the tick is held open" {
+    add_gated_job long 'schedule = * * * * *' 'background = yes'
+    mkfifo "$W/pipe"
+    # cat ends only when every writer of the pipe has closed it
+    timeout 10 cat "$W/pipe" > /dev/null &
+    local reader=$!
+    RUN_JOBS_NOW=$(at '2026-10-19 02:00') bash "$RUN_JOBS" > "$W/pipe" 2>&1 7>&1
+    wait "$reader"
+    [ -e "$W/state/long.running" ]
+}
+
+@test "background: a killed run is recorded as interrupted, not as the success before it" {
+    add_gated_job long 'schedule = 0 * * * *' 'background = yes'
+    touch "$W/long.go"
+    tick '2026-10-19 02:00'
+    until_true 10 ended long
+    grep -q '^exit_code=0$' "$W/state/long.state"
+    rm "$W/long.go" "$W/long.pid"
+    tick '2026-10-19 03:00'
+    until_true 5 test -s "$W/long.pid"
+    # as a container stop does it: the job and the process that waits for it
+    local pid parent
+    pid=$(cat "$W/long.pid")
+    parent=$(awk '/^PPid:/ { print $2 }' "/proc/$pid/status")
+    kill -9 "$parent" "$pid"
+    until_true 5 bash -c '! kill -0 "$1"' _ "$pid"
+    [ -e "$W/state/long.running" ]
+    # the job's own sleep may outlive it for a moment, and counts as running
+    sleep 0.5
+    tick '2026-10-19 03:05'
+    grep -q '^exit_code=137$' "$W/state/long.state"
+    grep -q '^interrupted=yes$' "$W/state/long.state"
+    [ ! -e "$W/state/long.running" ]
+    grep -q 'interrupted: long started=20' "$LOG"
+    [ "$(runs long)" -eq 2 ]
+}
+
+@test "background: what a killed container left behind does not block the job" {
+    add_counting_job long 'schedule = * * * * *' 'background = yes'
+    printf 'script=long\ntrigger=schedule\nstarted=2026-10-18T02:00:00+00:00\n' > "$W/state/long.running"
+    touch "$W/state/.long.lock"
+    tick '2026-10-19 02:00'
+    until_true 5 test -e "$W/long.count"
+    until_true 10 ended long
+    [ "$(runs long)" -eq 1 ]
+    grep -q 'interrupted: long started=2026-10-18T02:00:00+00:00' "$LOG"
+    grep -q '^exit_code=0$' "$W/state/long.state"
+}
+
+@test "background: the job outliving its runner still counts as running" {
+    add_gated_job long 'schedule = * * * * *' 'background = yes'
+    tick '2026-10-19 02:00'
+    until_true 5 test -s "$W/long.pid"
+    local pid
+    pid=$(cat "$W/long.pid")
+    kill -9 "$(awk '/^PPid:/ { print $2 }' "/proc/$pid/status")"
+    tick '2026-10-19 02:05'
+    [ "$(runs long)" -eq 1 ]
+    grep -q 'skipping: long' "$LOG"
+}
+
+@test "background: with no syslog socket the end is logged by the next tick" {
+    add_counting_job quick 'schedule = 0 2 * * *' 'background = yes'
+    RUN_JOBS_SYSLOG_SOCKET="$W/no-such-socket" tick '2026-10-19 02:00' 2> "$W/err1"
+    until_true 10 test -e "$W/state/.quick.finished"
+    RUN_JOBS_SYSLOG_SOCKET="$W/no-such-socket" tick '2026-10-19 02:05' 2> "$W/err2"
+    grep -q 'run-jobs: starting: quick' "$W/err1"
+    grep -q 'run-jobs: finished: quick exit=0' "$W/err2"
+    [ ! -e "$W/state/.quick.finished" ]
+}
+
+@test "background: no is the default, and a value that is neither is a problem and means no" {
+    add_counting_job a 'schedule = * * * * *' 'background = no'
+    add_counting_job b 'schedule = * * * * *' 'background = maybe'
+    add_counting_job c 'schedule = * * * * *' 'background ='
+    tick '2026-10-19 02:00'
+    grep -q '^exit_code=0$' "$W/state/a.state"
+    grep -q '^exit_code=0$' "$W/state/b.state"
+    grep -q '^exit_code=0$' "$W/state/c.state"
+    grep -q "problem: b - background 'maybe' is not yes or no; taken as no" "$LOG"
+    grep -q "problem: c - background '' is not yes or no; taken as no" "$LOG"
+    run ! grep -q 'problem: a' "$LOG"
+    run ! grep -q 'trigger=schedule background' "$LOG"
+}
+
+@test "a job in the foreground may leave a process behind and still run at the next tick" {
+    add_counting_job starts 'schedule = * * * * *'
+    printf 'sleep 5 > /dev/null 2>&1 3>&- &\n' >> "$W/scripts/starts.sh"
+    tick '2026-10-19 02:00'
+    tick '2026-10-19 02:05'
+    [ "$(runs starts)" -eq 2 ]
+}
+
+@test "explain shows background and a problem with it" {
+    add_job long 'schedule = 0 2 * * *' 'background = yes'
+    run explain --at '2026-10-19 02:00'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  background yes"* ]]
+    add_job long 'schedule = 0 2 * * *' 'background = on'
+    run explain --at '2026-10-19 02:00'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"  background no"* ]]
+    [[ "$output" == *"PROBLEM    background 'on' is not yes or no; taken as no"* ]]
+}

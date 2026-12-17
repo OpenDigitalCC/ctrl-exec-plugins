@@ -1,24 +1,28 @@
 # run-jobs - scheduler for ctrl-exec jobs. Build context: this directory,
-# with ctrl-exec-cli copied in from the parent directory.
+# with ctrl-exec-cli copied in from the parent directory. ce-file-transfer, for
+# jobs that move files between agents, is installed too when it has been copied
+# in; without it the image builds all the same.
 
 FROM debian:trixie-slim
 
 # jq: job scripts commonly parse ctrl-exec-cli --json output with it
+# curl: ce-file-transfer calls the API with it
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         perl \
         bsdutils \
         ca-certificates \
         jq \
+        curl \
  && rm -rf /var/lib/apt/lists/*
 
-# ctrl-exec CLI - single script, core Perl modules only
-COPY ctrl-exec-cli          /usr/local/bin/ctrl-exec-cli
+# ctrl-exec CLI - single script, core Perl modules only - and ce-file-transfer
+# when it is there
+# The [r] makes it a pattern: one that matches nothing is no error here
+COPY ctrl-exec-cli ce-file-transfe[r] /usr/local/bin/
 COPY run-jobs.sh            /usr/local/bin/run-jobs.sh
 COPY run-jobs-entrypoint.sh /usr/local/bin/run-jobs-entrypoint.sh
-RUN chmod 755 /usr/local/bin/ctrl-exec-cli \
-              /usr/local/bin/run-jobs.sh \
-              /usr/local/bin/run-jobs-entrypoint.sh
+RUN chmod 755 /usr/local/bin/*
 
 # Unprivileged; the state bind mount must be writable by this uid
 USER 10002:10002

@@ -1,16 +1,17 @@
 # Test report: ctrl-exec-cli (ce-api-plugins)
-Generated: 2026-11-10T15:12:41Z
+Generated: 2026-12-17T20:52:16Z
 
+test/audit.t ...... ok
 test/cli.t ........ ok
 test/hint.t ....... ok
 test/input.t ...... ok
 test/timeout.t .... ok
 test/transport.t .. ok
 All tests successful.
-Files=5, Tests=275, 19 wallclock secs ( 0.05 usr  0.01 sys +  4.66 cusr  1.34 csys =  6.06 CPU)
+Files=6, Tests=306, 25 wallclock secs ( 0.08 usr  0.02 sys +  7.34 cusr  1.95 csys =  9.39 CPU)
 Result: PASS
 
-1..42
+1..54
 ok 1 a tick that runs a job exits 0
 ok 2 a tick with nothing due exits 0 and says so
 ok 3 a failing job is recorded and the tick still exits 0
@@ -43,15 +44,27 @@ ok 29 explain reports problems and exits 1
 ok 30 explain of a named job shows only that job
 ok 31 explain skips a local time lost to daylight saving, as ticks do
 ok 32 explain and the runner reject bad arguments with status 2
-ok 33 all agents up and certificates fresh: ok at user.info, exit 0
-ok 34 one agent down: fail at user.err naming it, exit 1
-ok 35 certificate inside the window: warn at user.warning, exit 1
-ok 36 HEARTBEAT_CERT_DAYS moves the window
-ok 37 fail beats warn when an agent is down and another certificate is close
-ok 38 API down: fail at user.err with the error
-ok 39 discovery failing is reported as an API failure
-ok 40 zero registered agents: warn, never ok
-ok 41 exactly one logger call per run, in every state
-ok 42 HEARTBEAT_TAG overrides the tag
+ok 33 background: the tick returns while the job runs, and a later job runs on time
+ok 34 background: the state dir shows that it runs and since when, then the result
+ok 35 background: a job is not started while its previous run is still going
+ok 36 background: changed to no while it runs, it still does not run twice
+ok 37 background: no descriptor of the tick is held open
+ok 38 background: a killed run is recorded as interrupted, not as the success before it
+ok 39 background: what a killed container left behind does not block the job
+ok 40 background: the job outliving its runner still counts as running
+ok 41 background: with no syslog socket the end is logged by the next tick
+ok 42 background: no is the default, and a value that is neither is a problem and means no
+ok 43 a job in the foreground may leave a process behind and still run at the next tick
+ok 44 explain shows background and a problem with it
+ok 45 all agents up and certificates fresh: ok at user.info, exit 0
+ok 46 one agent down: fail at user.err naming it, exit 1
+ok 47 certificate inside the window: warn at user.warning, exit 1
+ok 48 HEARTBEAT_CERT_DAYS moves the window
+ok 49 fail beats warn when an agent is down and another certificate is close
+ok 50 API down: fail at user.err with the error
+ok 51 discovery failing is reported as an API failure
+ok 52 zero registered agents: warn, never ok
+ok 53 exactly one logger call per run, in every state
+ok 54 HEARTBEAT_TAG overrides the tag
 
 VERDICT: PASS
