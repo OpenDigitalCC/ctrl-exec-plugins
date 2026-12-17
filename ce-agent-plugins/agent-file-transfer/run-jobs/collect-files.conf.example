@@ -1,0 +1,47 @@
+# collect-files.conf - collect finished files from one agent to another
+# (collect-files.sh)
+#
+# One pair of files per collection. Copy collect-files.sh and this file to the
+# run-jobs scripts directory under a name of their own, for example
+# exports-nightly.sh and exports-nightly.conf: the script reads the .conf that
+# has its own name. One key per line, in any order. Comments go on their own
+# line only: a '#' after a value becomes part of the value. An unknown key is
+# an error.
+#
+# Keys:
+#   schedule   = <cron expression>   when run-jobs runs the job
+#   background = yes                 the tick does not wait for it, so a long
+#                                    transfer does not delay other jobs; a run
+#                                    that is still going when the next is due
+#                                    makes run-jobs skip that one
+#   from       = <agent>             the agent that has the files
+#   from_dir   = <directory>         where they are: absolute, listed in that
+#                                    agent's map
+#   to         = <agent>             the agent that gets them, by a name or
+#                                    address the sending agent can connect to
+#   to_dir     = <directory>         where they go: absolute, in that agent's
+#                                    map (for the listing) and in the writable
+#                                    list of its receiver's profile
+#   port       = <port>              the port the receiver listens on, open from
+#                                    the sending to the receiving agent. Give
+#                                    each collection that can overlap another
+#                                    its own
+#   timeout    = <seconds>           for one file: enough for the largest at the
+#                                    slowest rate you expect. ctrl-exec's own
+#                                    read_timeout for the sending agent must be
+#                                    longer (its default is 60); see the README
+#
+# A file is collected once it has a <name>.sha256 beside it. Write that last:
+# the file must not change afterwards. A file the receiver already has, with
+# the same name and size, is taken as collected.
+
+schedule   = 0 2 * * *
+background = yes
+
+from       = app-01.example.com
+from_dir   = /srv/app/transfer/out
+to         = store-01.example.com
+to_dir     = /srv/collected/app-01
+
+port       = 9100
+timeout    = 3600

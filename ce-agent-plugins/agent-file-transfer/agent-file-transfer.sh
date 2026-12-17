@@ -121,7 +121,7 @@ WANT_FP="$(echo "$WANT_FP" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
 # anyone else (the test suite sets AGENT_FILE_TRANSFER_ALLOW_NONROOT=1).
 check_map() {
     local owner mode
-    [[ -f "$MAP" ]] || fail "no map of permitted paths on this host ($MAP)"
+    [[ -f "$MAP" ]] || fail "no map of permitted paths on this host ($MAP), or user $(id -un) cannot reach it"
     owner="$(stat -c '%u' "$MAP")"
     mode="$(stat -c '%a' "$MAP")"
     if [[ "${AGENT_FILE_TRANSFER_ALLOW_NONROOT:-}" != 1 && "$owner" != 0 ]]; then

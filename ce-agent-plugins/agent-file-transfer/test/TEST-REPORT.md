@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-17T20:43:40Z
+Generated: 2026-12-17T21:32:56Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -63,6 +63,7 @@ Generated: 2026-12-17T20:43:40Z
   PASS  list: a map not owned by root -> exit 1
   PASS  list: a map entry of '/' -> exit 1
   PASS  list: a directory that cannot be read -> exit 1, not an empty list
+  PASS  list: a map its user cannot reach -> exit 1, and says so
   PASS  list: the map rules are the sender's, word for word
   PASS  list: the rules compared are not empty
   PASS  list schema: read_only, and its flags are the ones parsed
@@ -426,6 +427,64 @@ Generated: 2026-12-17T20:43:40Z
   PASS  interrupted while the receiver is being started (TERM): ends at once, exit 143
   PASS  interrupted while the receiver is being started (TERM): the existing file untouched, nothing left
   PASS  interrupted while the receiver is being started (TERM): the listener is closed
+  PASS  job: nothing to send -> exit 0 and a summary
+  PASS  job: new files are sent, whatever their names
+  PASS  job: every file arrived whole, under its own name
+  PASS  job: a file without .sha256 is left alone
+  PASS  job: nothing but the files is in the directory
+  PASS  job: the summary is in syslog, under the job's name
+  PASS  job: a repeat sends nothing
+  PASS  job: a repeat asks for no transfer
+  PASS  job: a file that does not match its .sha256 fails the run, the next one is sent
+  PASS  job: the mismatch is named
+  PASS  job: the mismatching file is absent under its final name
+  PASS  job: and leaves nothing behind
+  PASS  job: same name, another size: an error, and the others are sent
+  PASS  job: same name, another size: named
+  PASS  job: same name, another size: not overwritten, not sent
+  PASS  job: a name that cannot be listed fails the run, the others are sent
+  PASS  job: a name that cannot be listed is reported
+  PASS  job: the list on 'from' is [down]: exit 1, nothing sent
+  PASS  job: the list on 'from' is [missing]: exit 1, nothing sent
+  PASS  job: the list on 'from' is [refused]: exit 1, nothing sent
+  PASS  job: the list on 'from' is [junk]: exit 1, nothing sent
+  PASS  job: the list on 'from' is [{"files":{}}]: exit 1, nothing sent
+  PASS  job: the list on 'from' is [{"files":[{"name":"../up","size":1}]}]: exit 1, nothing sent
+  PASS  job: the list on 'from' is [{"files":[{"name":"a\u000ab","size":1}]}]: exit 1, nothing sent
+  PASS  job: the list on 'from' is [{"files":[{"name":"x","size":-1}]}]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [down]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [missing]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [refused]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [junk]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [{"files":{}}]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [{"files":[{"name":"../up","size":1}]}]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [{"files":[{"name":"a\u000ab","size":1}]}]: exit 1, nothing sent
+  PASS  job: the list on 'to' is [{"files":[{"name":"x","size":-1}]}]: exit 1, nothing sent
+  PASS  job: a missing agent script is named
+  PASS  job: a refused directory is named with the agent's reason
+  PASS  job: a list refused because another is running is asked again
+  PASS  job: a missing sender is named
+  PASS  job: no from: exit 1, named, nothing called
+  PASS  job: no from_dir: exit 1, named, nothing called
+  PASS  job: no to: exit 1, named, nothing called
+  PASS  job: no to_dir: exit 1, named, nothing called
+  PASS  job: no port: exit 1, named, nothing called
+  PASS  job: no timeout: exit 1, named, nothing called
+  PASS  job: a relative directory: exit 1, named, nothing called
+  PASS  job: a directory with ..: exit 1, named, nothing called
+  PASS  job: the root directory: exit 1, named, nothing called
+  PASS  job: an agent like an option: exit 1, named, nothing called
+  PASS  job: a port out of range: exit 1, named, nothing called
+  PASS  job: a timeout of words: exit 1, named, nothing called
+  PASS  job: an unknown key: exit 1, named, nothing called
+  PASS  job: a key set twice: exit 1, named
+  PASS  job: a copy reads the .conf with its own name
+  PASS  job: a missing tool is named
+  PASS  job: told to stop, it ends at once, not as a success
+  PASS  job: told to stop, it has the receiver discard the file
+  PASS  job: the token is in no output and no log line
+  PASS  job: the script is executable
+  PASS  job: the example sets every key
   PASS  old sender: ce-collect-blob --raw fails (exit 1)
   PASS  old sender: ce-collect-blob says the agent's sender needs upgrading
   PASS  old sender: the local listener is stopped
@@ -518,5 +577,5 @@ Generated: 2026-12-17T20:43:40Z
   PASS  restart/sigkill-group-while-waiting: a new receive on the port works
   PASS  teardown: no receiver listener or server of this test is left running
 
-Results: 516 passed, 0 failed
+Results: 575 passed, 0 failed
 VERDICT: PASS

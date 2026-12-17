@@ -87,7 +87,7 @@ find / -maxdepth 0 -printf '' >/dev/null 2>&1 \
 # anyone else (the test suite sets AGENT_FILE_TRANSFER_ALLOW_NONROOT=1).
 check_map() {
     local owner mode
-    [[ -f "$MAP" ]] || fail "no map of permitted paths on this host ($MAP)"
+    [[ -f "$MAP" ]] || fail "no map of permitted paths on this host ($MAP), or user $(id -un) cannot reach it"
     owner="$(stat -c '%u' "$MAP")"
     mode="$(stat -c '%a' "$MAP")"
     if [[ "${AGENT_FILE_TRANSFER_ALLOW_NONROOT:-}" != 1 && "$owner" != 0 ]]; then

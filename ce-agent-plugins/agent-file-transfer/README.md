@@ -41,6 +41,10 @@ Six components:
   checks size and sha256. With `--raw` it pulls one file unchanged and checks
   it against its `.sha256` sidecar (see "Pulling one file unchanged").
 
+`run-jobs/collect-files.sh`
+: A job for run-jobs that collects finished files from one agent to another on
+  a schedule (see "Scheduled collection").
+
 The sender and the receiver must be installed and allowlisted on their
 respective agents.
 
@@ -401,6 +405,178 @@ $ ced run db-01 agent-file-list -- --dir /srv/app/transfer/out
 1288490188	1797466200	filestore-2026-12-16.tar.zst
 ```
 
+## Scheduled collection
+
+`run-jobs/collect-files.sh` is a job for run-jobs (the scheduler in the
+`ctrl-exec-cli` plugin). At each run it sends the files that are ready in a
+directory of one agent to a directory of another, and that the receiving side
+does not have yet. `run-jobs/collect-files.conf.example` documents every key:
+
+```
+schedule   = <cron expression>
+background = yes
+from       = <sending agent>
+from_dir   = <directory there>
+to         = <receiving agent>
+to_dir     = <directory there>
+port       = <receiver's port>
+timeout    = <seconds for one file>
+```
+
+What a run does:
+
+1. It lists the ready files in `from_dir` (`agent-file-list`: not empty, with a
+   `.sha256` beside them).
+2. It lists every file in `to_dir` (`agent-file-list --all`).
+3. It takes the ready files in name order. A file that `to_dir` has with the same
+   size is skipped. One that it has with another size is an error that names the
+   file: it is not sent, and nothing is overwritten. Any other is sent with
+   `ce-file-transfer --raw`, which puts it under its name only when it arrived
+   whole and matches its `.sha256`.
+
+One failure does not stop the other files. The run fails (exit 1) when anything
+failed: a list call, a name that could not be listed, or a file. A run with
+nothing to send succeeds. The job logs to syslog under `run-jobs.<job name>`,
+prints errors on stderr as well, and ends with one line on stdout, which run-jobs
+keeps in `<job>.out`:
+
+```
+complete: sent 2, skipped 14, failed 0, bytes 1340917588
+```
+
+Two rules follow from how it decides:
+
+- **A file must not change once its `.sha256` exists.** Write the file, then
+  the `.sha256`, and then leave both alone. To publish new contents, use a new
+  name.
+- **An equal name and size is taken as collected.** The job does not compare
+  contents, so a file that was changed afterwards without changing its size is
+  not sent again, and damage at the receiver that keeps the size is not seen.
+
+The `.sha256` files are not collected, and nothing is ever deleted on either
+side: emptying the two directories is up to you. Delete a file at the sender
+before, or together with, the one at the receiver; the other way round it is
+collected again.
+
+### Set-up
+
+On the sending agent:
+
+- Install `agent-file-list.sh` and `agent-file-transfer.sh` with their schemas.
+- Map (`/etc/ctrl-exec-agent/agent-file-transfer.conf`): list `from_dir`. The
+  profile's user must be able to reach the map:
+  `setfacl -m u:filesend:x /etc/ctrl-exec-agent` (see "Installation").
+- `scripts.conf`, with a profile whose user can read the files:
+
+```
+agent-file-list     = /opt/ctrl-exec-scripts/agent-file-list.sh     profile=file-send
+agent-file-transfer = /opt/ctrl-exec-scripts/agent-file-transfer.sh profile=file-send
+```
+
+On the receiving agent:
+
+- Install `agent-file-list.sh` and `agent-file-receive.sh` with their schemas.
+- Map: list `to_dir`. The receiver does not need it, `agent-file-list` does, so
+  its user must be able to reach the map here too:
+  `setfacl -m u:filerecv:x /etc/ctrl-exec-agent`.
+- `scripts.conf`, and a profile that may write `to_dir`:
+
+```
+agent-file-list    = /opt/ctrl-exec-scripts/agent-file-list.sh    profile=file-list
+agent-file-receive = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=receive
+```
+
+```ini
+[profile file-list]
+run_as = filerecv
+
+[profile receive]
+run_as   = filerecv
+writable = /srv/collected/app-01
+```
+
+- `to_dir` must exist, or the listing fails. It needs room for the new files; a
+  file that is being received lies in the same directory until it is checked.
+
+Network:
+
+- The sending agent connects to `to:port`, so `port` must be open from the
+  sending to the receiving agent, and the sending agent must be able to resolve
+  `to`. Nothing has to be opened in the other direction, nor towards the
+  run-jobs host.
+- Give each collection that can overlap another at the same receiving agent a
+  port of its own.
+
+On the run-jobs host:
+
+- Build the run-jobs image with `ce-file-transfer` in the build context (see the
+  run-jobs README), or have `ctrl-exec-cli`, `ce-file-transfer`, `curl` and `jq`
+  in the job's `PATH`.
+- Both tools read `CTRL_EXEC_API_URL` (or `CTRL_EXEC_API_SOCKET`),
+  `CTRL_EXEC_TOKEN` and `CTRL_EXEC_USERNAME` from the container's environment.
+- Copy the job under a name of its own, with its configuration beside it:
+
+```bash
+install -m 755 run-jobs/collect-files.sh           <scripts dir>/app-01-exports.sh
+install -m 644 run-jobs/collect-files.conf.example <scripts dir>/app-01-exports.conf
+```
+
+  One pair per collection: the script reads the `.conf` that has its own name.
+  Edit the `.conf`, then check it with `run-jobs.sh --explain app-01-exports`.
+
+### Long transfers
+
+Two limits decide how long one file may take. Both must cover the largest file
+at the slowest rate you expect, with a margin.
+
+`timeout` in the `.conf`
+: Bounds the transfer on both agents. The receiver also has this long again
+  to finish its checksum.
+
+`read_timeout` of the dispatcher
+: ctrl-exec waits for the sender's run until the whole file is sent, and gives
+  up after `read_timeout`: **60 seconds by default**. The job then fails with
+  `read timeout after 60s` and the receiver discards what it had. Raise it for
+  the sending agent, above `timeout`:
+
+```bash
+ced edit-agent app-01 --read-timeout 3700
+```
+
+  or for every agent with `read_timeout` in `ctrl-exec.conf`. With
+  `run_deadline = on` the agent also stops the run a few seconds before
+  `read_timeout`. The receiving agent needs nothing: its calls return at once.
+
+Keep `background = yes` as well: without it, run-jobs waits for the whole
+collection before it runs another job.
+
+ctrl-exec sets no other limit: the agent and the API have none of their own on
+how long a run may last, and neither has `ce-file-transfer` on the call. A proxy
+in front of the API may have one.
+
+### Two collections at once
+
+ctrl-exec runs a script once at a time on an agent. Two collections **from** the
+same sending agent therefore cannot send at the same moment: the second fails
+each file with `agent-file-transfer is already running on <agent>`, and a later
+run sends them. Schedule them apart, or make them one collection. Collections
+from different agents into one receiving agent can overlap, each on its own port;
+the short calls to the receiver are repeated when they meet.
+
+### Limits
+
+- A link or a directory in `to_dir` is not in the listing. A file of the same
+  name replaces the link; a directory makes the transfer fail.
+- A file that appears in `to_dir` between the listing and the end of a transfer
+  is replaced.
+- For a name with a backslash, write the bare hash to the `.sha256`:
+  `sha256sum` marks its line for such a name with a leading backslash, and the
+  sender refuses that.
+- Use plain ASCII file names. ctrl-exec (as of 0.14.32) does not carry other
+  characters in a script's arguments unchanged, so a file such as `café.bin` is
+  listed but then refused with `path not permitted`, at every run. Nothing is
+  left at the receiver, and the other files are collected.
+
 ## Identity and integrity of these transfers
 
 The data connection is not a ctrl-exec connection: the dispatcher's agent
@@ -510,6 +686,7 @@ Where each file is installed:
 | `agent-file-receive.sh` and its `.schema.json` | the receiving agent; also the dispatcher host for `ce-collect-blob` | Receiver |
 | `agent-file-list.sh` and its `.schema.json` | the sending and the receiving agent, where directories are to be listed | Lister |
 | `ce-file-transfer`, `ce-push-blob`, `ce-collect-blob` | the dispatcher host | Coordinators |
+| `run-jobs/collect-files.sh` and its `.conf` | the run-jobs scripts directory | Scheduled collection |
 
 Dispatcher host:
 
@@ -525,8 +702,8 @@ Dispatcher host:
 
 Copy `agent-file-transfer.sh` and `agent-file-transfer.sh.schema.json` to the
 agent's script directory (root-owned, not group- or world-writable), and
-create the map of what may be sent (see above), root-owned, mode 0644 or
-0600:
+create the map of what may be sent (see above), root-owned and mode 0644, since
+the profile's `run_as` user reads it:
 
 ```bash
 sudo install -m 755 agent-file-transfer.sh /opt/ctrl-exec-scripts/
@@ -535,6 +712,19 @@ sudo install -m 644 -o root -g root /dev/null /etc/ctrl-exec-agent/agent-file-tr
 ```
 
 then list the permitted paths in it.
+
+The packages install `/etc/ctrl-exec-agent` with mode 0750 and group
+`ctrl-exec-agent`, so an unprivileged `run_as` user cannot reach the map in it,
+and every call is refused with `no map of permitted paths on this host`. Let
+that user pass through the directory, and nothing more (`setfacl` is in the
+`acl` package):
+
+```bash
+sudo setfacl -m u:filesend:x /etc/ctrl-exec-agent
+```
+
+Do not add the user to the `ctrl-exec-agent` group instead: that group can read
+the agent's private key.
 
 ### Receiving agent
 

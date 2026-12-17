@@ -8,7 +8,9 @@
 # the ctrl-exec API that runs the real receiver), and --raw (one file sent
 # unchanged, checked against its .sha256 sidecar), and agent-file-list.sh (what
 # it lists, its refusals, odd names), and a held transfer (--hold, --commit,
-# --discard) with what ce-file-transfer --raw does with it. Loopback ports only.
+# --discard) with what ce-file-transfer --raw does with it, and the job
+# run-jobs/collect-files.sh. Loopback ports only. collect-container.sh runs the
+# job with real agents, in containers.
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RECV="$DIR/agent-file-receive.sh"
@@ -162,6 +164,11 @@ if [ "$(id -u)" != 0 ]; then
   out="$(lst --dir "$LW/locked")"; rc=$?
   ok "list: a directory that cannot be read -> exit 1, not an empty list" 1 "$rc"
   chmod 755 "$LW/locked"
+  mkdir "$LW/shut"; cp "$LW/map" "$LW/shut/map"; chmod 600 "$LW/shut"
+  LMAP="$LW/shut/map" lst --dir "$LD" >/dev/null; rc=$?; out="$(cat "$LW/err")"
+  ok "list: a map its user cannot reach -> exit 1, and says so" "1 said" \
+     "$rc $([[ "$out" == *"or user $(id -un) cannot reach it"* ]] && echo said || echo "$out")"
+  chmod 755 "$LW/shut"
 fi
 # the map rules are one text in both scripts
 rules(){ sed -n '/^check_map() {/,/^}/p; /^is_protected() {/,/^}/p; /^permitted() {/,/^}/p; /^PROTECTED=/p; /^MAP=/p' "$1"; }
@@ -1076,6 +1083,158 @@ PY
   interrupt "while sending"                      STUB_SEND_DELAY=20 TERM 143
   interrupt "while sending"                      STUB_SEND_DELAY=20 INT 130
   interrupt "while the receiver is being started" STUB_START_DELAY=4 TERM 143
+
+  # === run-jobs/collect-files.sh (T-172) ====================================
+  # The job with the real ce-file-transfer, sender, receiver and lister, on the
+  # stub API. ctrl-exec-cli is a stand-in that runs the real lister; "agents"
+  # are directories of this machine.
+  if command -v jq >/dev/null 2>&1; then
+  J="$W/job"; mkdir -p "$J/bin" "$J/jobs" "$J/out" "$J/in"
+  cp "$DIR/run-jobs/collect-files.sh" "$J/jobs/nightly.sh" 2>/dev/null
+  ln -s "$DIR/ce-file-transfer" "$J/bin/ce-file-transfer"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$J/syslog" > "$J/bin/logger"
+  cat > "$J/bin/ctrl-exec-cli" <<CLI
+#!/bin/bash
+# run <agent> --script <name> --json -- <args>; FAKE_<from|to> change the answer
+printf '%s\n' "\$*" >> "$J/calls"
+agent="\$2"; script="\$4"; shift 6
+side=from; [[ " \$* " != *" --all "* ]] || side=to
+how="FAKE_\$side"; how="\${!how:-}"
+case "\$how" in
+  down)    echo "Connection error: Could not connect to 'api:7445' \$CTRL_EXEC_TOKEN" >&2; exit 1 ;;
+  missing) jq -nc '{ok:true,results:[{exit:-1,error:"script not permitted: not in scripts.conf"}]}'; exit 0 ;;
+  locked)  if [[ ! -e "$J/unlocked" ]]; then touch "$J/unlocked"; echo "Lock conflict - script already running on: \$agent:\$script" >&2; exit 1; fi ;;
+  refused) jq -nc '{ok:true,results:[{exit:1,stdout:"",stderr:"Error: path not permitted\n"}]}'; exit 0 ;;
+  "{"*|junk*) jq -nc --arg o "\$how" '{ok:true,results:[{exit:0,stdout:\$o,stderr:""}]}'; exit 0 ;;
+esac
+out="\$("$LIST" "\$@" 2>"$J/cli.err")"; rc=\$?
+jq -nc --arg o "\$out" --argjson rc "\$rc" --rawfile e "$J/cli.err" '{ok:true,results:[{exit:\$rc,stdout:\$o,stderr:\$e}]}'
+CLI
+  chmod +x "$J/bin/"* "$J/jobs/"*.sh 2>/dev/null
+  JP="$(freeport)"; PORTS="$PORTS|$JP"
+  conf(){ # conf [key=value ...]: the standard .conf with these keys changed (key= drops it)
+    local k v kv; local -A c=([schedule]='0 2 * * *' [background]=yes [from]=agent-01 [from_dir]="$J/out" [to]=127.0.0.1 [to_dir]="$J/in" [port]="$JP" [timeout]=60)
+    for kv in "$@"; do c["${kv%%=*}"]="${kv#*=}"; done
+    for k in "${!c[@]}"; do v="${c[$k]}"; [ -z "$v" ] || printf '%s = %s\n' "$k" "$v"; done
+  }
+  job(){ # job [name]: run it; sets rc, out (stdout), err, last
+    : > "$J/calls"; : > "$J/syslog"; : > "$W/log"; rm -f "$J/unlocked"
+    out="$(PATH="$J/bin:$PATH" CTRL_EXEC_API_URL="$API" CTRL_EXEC_TOKEN=sekrit timeout 120 bash "$J/jobs/${1:-nightly}.sh" </dev/null 2>"$J/err")"; rc=$?
+    err="$(cat "$J/err")"; last="$(echo "$out" | tail -1)"
+    ! grep -q sekrit "$J/err" "$J/syslog" <<<"$out" 2>/dev/null && [ "${out/sekrit/}" = "$out" ] || LEAK="${LEAK:-} $rc"
+  }
+  inerr(){ case "$err" in *"$1"*) echo said;; *) echo "$err";; esac; }
+  put(){ # put <name> <content> [sha]: a ready file
+    printf '%s' "$2" > "$J/out/$1"
+    ( cd "$J/out" && { [ -n "${3:-}" ] && echo "$3" || sha256sum < "./$1" | cut -d' ' -f1; } > "./$1.sha256" )
+  }
+  sends(){ grep -c 'run script=agent-file-transfer ' "$W/log"; }
+  LEAK=''
+  printf '%s\n%s\n' "$J/out" "$J/in" >> "$W/s/map"
+  conf > "$J/jobs/nightly.conf"
+  start_real sync
+
+  job
+  ok "job: nothing to send -> exit 0 and a summary" "0 complete: sent 0, skipped 0, failed 0, bytes 0" "$rc $last"
+  for n in a.bin 'two words' "it's" 'q"uo\te' '-rf' '*' '$(id)'; do put "$n" "data of $n"; done
+  printf 'not finished' > "$J/out/unfinished.bin"
+  job
+  size="$(cd "$J/out" && cat a.bin 'two words' "it's" 'q"uo\te' ./-rf './*' '$(id)' | wc -c)"
+  ok "job: new files are sent, whatever their names" "0 complete: sent 7, skipped 0, failed 0, bytes $size" "$rc $last"
+  same=0; for n in a.bin 'two words' "it's" 'q"uo\te' '-rf' '*' '$(id)'; do cmp -s "$J/out/$n" "$J/in/$n" && same=$((same+1)); done
+  ok "job: every file arrived whole, under its own name" 7 "$same"
+  ok "job: a file without .sha256 is left alone" absent "$(has "$J/in/unfinished.bin")"
+  ok "job: nothing but the files is in the directory" 7 "$(ls "$J/in" | wc -l)"
+  grep -q -- '-t run-jobs.nightly -p local0.info -- complete: sent 7' "$J/syslog" && r=logged || r="$(cat "$J/syslog")"
+  ok "job: the summary is in syslog, under the job's name" logged "$r"
+  job
+  ok "job: a repeat sends nothing" "0 complete: sent 0, skipped 7, failed 0, bytes 0" "$rc $last"
+  ok "job: a repeat asks for no transfer" 0 "$(sends)"
+
+  # one failure does not stop the others; b-bad sorts between a.bin and c.bin
+  put b-bad.bin 'damaged' "$(printf '%064d' 1)"; put c.bin 'fine'
+  job
+  ok "job: a file that does not match its .sha256 fails the run, the next one is sent" "1 complete: sent 1, skipped 7, failed 1, bytes 4" "$rc $last"
+  ok "job: the mismatch is named" said "$(inerr "failed: 'b-bad.bin'")"
+  ok "job: the mismatching file is absent under its final name" "absent there" "$(has "$J/in/b-bad.bin") $(has "$J/in/c.bin")"
+  ls -A "$J/in" | grep -q '\.part$\|\.failed' && r=left || r=none
+  ok "job: and leaves nothing behind" none "$r"
+  rm -f "$J/out/"b-bad.bin*
+  printf 'another size' > "$J/in/a.bin"; put d.bin 'also fine'
+  job
+  ok "job: same name, another size: an error, and the others are sent" "1 complete: sent 1, skipped 7, failed 1, bytes 9" "$rc $last"
+  ok "job: same name, another size: named" said "$(inerr "'a.bin' is already in $J/in on 127.0.0.1 with another size")"
+  ok "job: same name, another size: not overwritten, not sent" "another size 1" "$(cat "$J/in/a.bin") $(sends)"
+  rm -f "$J/in/a.bin"; job
+  put $'new\nline' x; put e.bin 'fine too'
+  job
+  ok "job: a name that cannot be listed fails the run, the others are sent" "1 complete: sent 1, skipped 9, failed 1, bytes 8" "$rc $last"
+  ok "job: a name that cannot be listed is reported" said "$(inerr "cannot be listed and were left out")"
+  rm -f "$J/out/"$'new\nline'*
+
+  # a list that failed is a failure, never "nothing to do"
+  put f.bin 'waiting'
+  for side in from to; do
+    for how in down missing refused 'junk' '{"files":{}}' '{"files":[{"name":"../up","size":1}]}' '{"files":[{"name":"a\u000ab","size":1}]}' '{"files":[{"name":"x","size":-1}]}'; do
+      export "FAKE_$side=$how"; job; unset "FAKE_$side"
+      ok "job: the list on '$side' is [$how]: exit 1, nothing sent" "1 complete: sent 0, skipped 0, failed 1, bytes 0 0" "$rc $last $(sends)"
+    done
+  done
+  export FAKE_to=missing; job; unset FAKE_to
+  ok "job: a missing agent script is named" said "$(inerr "agent-file-list is missing on 127.0.0.1: install it there and add it to that agent's scripts.conf")"
+  export FAKE_from=refused; job; unset FAKE_from
+  ok "job: a refused directory is named with the agent's reason" said "$(inerr "cannot list $J/out on agent-01: Error: path not permitted")"
+  export FAKE_from=locked; job; unset FAKE_from
+  ok "job: a list refused because another is running is asked again" "0 complete: sent 1, skipped 10, failed 0, bytes 7" "$rc $last"
+  stop_stub
+  export STUB_SEND_EDIT=notpermitted; start_real sync; unset STUB_SEND_EDIT
+  rm -f "$J/in/f.bin"; job
+  ok "job: a missing sender is named" said "$(inerr "agent-file-transfer is missing on agent-01: install it there")"
+  stop_stub
+
+  # the .conf is checked before anything is called
+  API=http://127.0.0.1:1
+  badconf(){ # <label> <text> <conf args...>
+    local l="$1" t="$2"; shift 2; conf "$@" > "$J/jobs/nightly.conf"; job
+    ok "job: $l: exit 1, named, nothing called" "1 said 0" "$rc $(inerr "$t") $(wc -l < "$J/calls")"
+  }
+  for k in from from_dir to to_dir port timeout; do badconf "no $k" "no $k in" "$k="; done
+  badconf "a relative directory"    "from_dir 'out' is not a plain absolute path" from_dir=out
+  badconf "a directory with .."     "to_dir '/srv/../etc' is not a plain absolute path" to_dir=/srv/../etc
+  badconf "the root directory"      "to_dir must not be /" to_dir=/
+  badconf "an agent like an option" "from '--x' is not an agent name" from=--x
+  badconf "a port out of range"     "port '70000' is not a port" port=70000
+  badconf "a timeout of words"      "timeout '5 minutes' is not a number" "timeout=5 minutes"
+  badconf "an unknown key"          "unknown key 'form'" form=agent-01
+  conf > "$J/jobs/nightly.conf"; echo 'port = 9' >> "$J/jobs/nightly.conf"; job
+  ok "job: a key set twice: exit 1, named" "1 said" "$rc $(inerr "port is set more than once")"
+  cp "$J/jobs/nightly.sh" "$J/jobs/weekly.sh" 2>/dev/null; job weekly
+  ok "job: a copy reads the .conf with its own name" "1 said" "$rc $(inerr "cannot read $J/jobs/weekly.conf")"
+  conf > "$J/jobs/nightly.conf"
+  mv "$J/bin/ce-file-transfer" "$J/cft"; job
+  ok "job: a missing tool is named" "1 said 0" "$rc $(inerr "ce-file-transfer not found in PATH") $(wc -l < "$J/calls")"
+  mv "$J/cft" "$J/bin/ce-file-transfer"
+
+  # told to stop while a file is being sent
+  export STUB_SEND_DELAY=20; start_real sync; unset STUB_SEND_DELAY
+  : > "$W/log"
+  PATH="$J/bin:$PATH" CTRL_EXEC_API_URL="$API" CTRL_EXEC_TOKEN=sekrit bash "$J/jobs/nightly.sh" </dev/null >"$J/stop.out" 2>&1 &
+  JPID=$!
+  n=0; while [ "$(sends)" = 0 ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+  t0=$SECONDS; kill -TERM "$JPID"; wait "$JPID"; rc=$?
+  [ $((SECONDS - t0)) -lt 8 ] && r=quick || r=slow
+  ok "job: told to stop, it ends at once, not as a success" "143 quick" "$rc $r"
+  ls -A "$J/in" | grep -q '\.part$' && r=left || r=none
+  ok "job: told to stop, it has the receiver discard the file" "none absent closed" "$r $(has "$J/in/f.bin") $(listening "$JP")"
+  stop_stub
+  ok "job: the token is in no output and no log line" "" "$LEAK"
+  [ -x "$DIR/run-jobs/collect-files.sh" ] && r=yes || r=no
+  ok "job: the script is executable" yes "$r"
+  keys(){ sed -n 's/^\([a-z_]*\) *= .*/\1/p' "$1" 2>/dev/null | sort | tr '\n' ' '; }
+  ok "job: the example sets every key" "background from from_dir port schedule timeout to to_dir " "$(keys "$DIR/run-jobs/collect-files.conf.example")"
+  else
+    echo "  SKIP  jq unavailable - collect-files.sh checks skipped"
+  fi
 
   # an agent whose sender predates --raw: a clear error, nothing left behind
   sed '/^ *--raw) /d' "$SEND" > "$W/old-sender.sh"; chmod +x "$W/old-sender.sh"

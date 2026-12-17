@@ -17,7 +17,8 @@ callable from the ctrl-exec control host.
 : Move files between agents without staging through the dispatcher, push
   one from the dispatcher host to an agent, or pull one from an agent to the
   dispatcher host. The sending agent reads only what its own map lists. A
-  read-only script lists the files in a permitted directory.
+  read-only script lists the files in a permitted directory, and a run-jobs job
+  collects finished files from one agent to another on a schedule.
 
 `cert-deploy`
 : Issue a certificate once and push it to the hosts that need it, restart
