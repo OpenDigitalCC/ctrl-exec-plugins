@@ -132,7 +132,7 @@ while read -r name image fmt; do
     if [ "$fmt" = apk ] && ! apk_fixtures "$T/in/apkfix"; then
         echo "  INFO  no apk test packages (openssl, docker or the builder image missing): their checks SKIP"
     fi
-    docker run --rm --cpus 1 --memory 512m --network none \
+    docker run --rm --pull never --cpus 1 --memory 512m --network none \
         -v "$T/in:/in:ro" "$image" /bin/sh /in/check.sh "/in/plugin.$fmt" "$fmt" > "$T/out" 2>&1
     rc=$?
     cat "$T/out"
@@ -160,7 +160,7 @@ while read -r name image fmt; do
         cp "$DIR/test/$dnsf" "$T/in/$dnsf"
         cname="ce-openwrt-dns-$$"
         docker rm -f "$cname" > /dev/null 2>&1
-        docker run -d --name "$cname" --cap-add NET_ADMIN --cpus 1 --memory 512m --network none "$image" /sbin/init > /dev/null
+        docker run -d --pull never --name "$cname" --cap-add NET_ADMIN --cpus 1 --memory 512m --network none "$image" /sbin/init > /dev/null
         sleep 10
         docker cp "$T/in/scripts" "$cname:/in-scripts" > /dev/null
         docker cp "$T/in/$dnsf" "$cname:/in-dns.sh" > /dev/null

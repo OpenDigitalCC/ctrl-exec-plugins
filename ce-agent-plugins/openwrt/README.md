@@ -830,7 +830,8 @@ a remove touches only those sections.
   `name`, `ip`, `ce_managed 'openwrt-dns-host'`. NAME is a DNS name in lower
   case (labels of `a-z 0-9 -`, joined by `.`); ADDRESS is IPv4 or IPv6, so
   a name can have one of each. Refused when the name has an address of the
-  same family already (remove it first: dnsmasq would answer both). IPv6
+  same family already (remove it first: dnsmasq would answer both); a name
+  stored with capitals (LuCI keeps them) counts as the same name. IPv6
   addresses are compared as written (lower case), not expanded. From 0.3.29
   the change is applied with rollback (confirm token `dns_host`): `APPLIED -
   rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_host`,
@@ -840,7 +841,10 @@ a remove touches only those sections.
 : Removes every record named NAME, or only the one with ADDRESS: any
   `domain` section, also one made by LuCI or by hand (the request asked for
   "remove a host record"); each removed record is printed with `ours=yes`
-  or `ours=no`. None: exit 4. Applied with rollback as `add` is
+  or `ours=no`. NAME may be given in any case and matches the stored name in
+  any case, as DNS does: `printer-01` and `Printer-01` both remove a record
+  LuCI stored as `Printer-01`. The output shows the name as it was stored.
+  None: exit 4. Applied with rollback as `add` is
   (`openwrt-network-confirm confirm dns_host`).
 
 ### Port forwards

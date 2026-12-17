@@ -10,11 +10,14 @@
 #         ce_managed 'openwrt-dns-host'.
 # remove  deletes the records named NAME (only the one with ADDRESS when it
 #         is given): any domain section, ours or made by LuCI or by hand
-#         (the request is "remove a host record").
+#         (the request is "remove a host record"). NAME may be given in any
+#         case: nas.lan and NAS.lan both remove a record stored as Nas.lan.
 #
-# NAME: a DNS name in lower case, labels of a-z 0-9 "-" (not first or last)
-# joined by ".", at most 253. A record that is there already, identical, is
-# not added twice: "NO CHANGE", exit 0.
+# NAME: a DNS name, labels of a-z 0-9 "-" (not first or last) joined by
+# ".", at most 253; add takes it in lower case only. Names are compared
+# without regard to case, as DNS compares them (LuCI stores capitals), and
+# the output shows a record's name as it is stored. A record that is there
+# already, identical, is not added twice: "NO CHANGE", exit 0.
 #
 # Refused (exit 3, nothing changed): NAME has a record of the same family
 # (IPv4 or IPv6) with another address already (remove that first: dnsmasq
@@ -58,11 +61,11 @@ usage() {
 }
 bad() { echo "openwrt-dns-host-change: $1" >&2; usage; }
 
-# dname_ok VALUE: lower-case DNS name: labels a-z 0-9 "-" (not first or
-# last), 1-63 each, joined by ".", at most 253
+# dname_ok VALUE: DNS name in any case: labels a-z A-Z 0-9 "-" (not first
+# or last), 1-63 each, joined by ".", at most 253
 dname_ok() {
     case "$1" in
-        ''|.*|*.|*..*|*[!a-z0-9.-]*|-*|*-|*.-*|*-.*) return 1 ;;
+        ''|.*|*.|*..*|*[!A-Za-z0-9.-]*|-*|*-|*.-*|*-.*) return 1 ;;
     esac
     [ "${#1}" -le 253 ] || return 1
     awk -v n="$1" 'BEGIN { k = split(n, l, "."); for (i = 1; i <= k; i++) if (length(l[i]) > 63) exit 1; exit 0 }'
@@ -81,7 +84,13 @@ while [ $# -gt 0 ]; do
         *) bad "unknown argument" ;;
     esac
     case "$1" in
-        --name) dname_ok "$2" || bad "--name: a DNS name in lower case (nas.lan), labels of a-z 0-9 -"; name="$2" ;;
+        --name)
+            if [ "$sub" = remove ]; then
+                dname_ok "$2" || bad "--name: a DNS name (nas.lan, in any case), labels of a-z A-Z 0-9 -"
+            else
+                case "$2" in *[!a-z0-9.-]*) false ;; *) dname_ok "$2" ;; esac || bad "--name: a DNS name in lower case (nas.lan), labels of a-z 0-9 -"
+            fi
+            name="$2" ;;
         --window) window_ok "$2" || bad "--window: seconds, 10-600"; window="$2" ;;
         --address) ip4_ok "$2" || ip6_ok "$2" || bad "--address: an IPv4 or IPv6 address"; addr="$(echo "$2" | tr 'A-F' 'a-f')" ;;
     esac
@@ -110,10 +119,12 @@ $1 == "O" && ($2 in idx) {
     else if ($3 == "ce_managed") ou[i] = ($4 == "openwrt-dns-host")
 }
 function fam(a) { return index(a, ":") ? 6 : 4 }
+# same(i): record i has the name asked for, whatever the case of either
+function same(i) { return tolower(nm[i]) == tolower(name) }
 END {
     if (sub_ == "remove") {
         for (i = 1; i <= n; i++) {
-            if (nm[i] != name || (addr != "" && ip[i] != addr)) continue
+            if (!same(i) || (addr != "" && ip[i] != addr)) continue
             s = sec[i]
             if (s ~ /^@/) { if (!(s in real)) { print "the real name of " s " is unknown (uci -X show dhcp)" > whyf; exit }; s = real[s] }
             printf "del\tdhcp\t%s\n", s
@@ -123,8 +134,8 @@ END {
         if (h == 0) exit 4
         exit
     }
-    for (i = 1; i <= n; i++) if (nm[i] == name && ip[i] == addr) { print "NO CHANGE - " name " has address " addr " already (section " sec[i] ")" > nof; exit }
-    for (i = 1; i <= n; i++) if (nm[i] == name && ip[i] != "" && fam(ip[i]) == fam(addr)) print name " has IPv" fam(addr) " address " ip[i] " already (dhcp." sec[i] "); remove that first" > whyf
+    for (i = 1; i <= n; i++) if (same(i) && ip[i] == addr) { print "NO CHANGE - " nm[i] " has address " addr " already (section " sec[i] ")" > nof; exit }
+    for (i = 1; i <= n; i++) if (same(i) && ip[i] != "" && fam(ip[i]) == fam(addr)) print nm[i] " has IPv" fam(addr) " address " ip[i] " already (dhcp." sec[i] "); remove that first" > whyf
     s = base
     for (k = 2; s in secs; k++) s = base "_" k
     printf "add\tdhcp\tdomain\t%s\n", s

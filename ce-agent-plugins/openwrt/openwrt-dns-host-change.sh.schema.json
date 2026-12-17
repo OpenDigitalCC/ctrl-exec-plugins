@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Add or remove a local DNS host record (dnsmasq answers the name with the address). add: name and address (IPv4 or IPv6). remove: by name, optionally only the record with address; removes any record, also one made by LuCI or by hand. Refused (exit 3, nothing changed) when the name has another address of the same family already, or an apply with rollback is pending. An identical record that exists is 'NO CHANGE' (exit 0). Applied with OpenWrt's rollback (rpcd), then dnsmasq is reloaded: returns at once with 'APPLIED - rollback in N s unless confirmed: openwrt-network-confirm confirm dns_host', the uci changes and the resulting or removed records; run openwrt-network-confirm confirm dns_host within the window, or the router restores its dhcp config by itself. The confirm keeps the change only while dnsmasq runs and answers a local name, else rolls it back. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (remove), 10 preview. Needs root.",
+  "description": "Add or remove a local DNS host record (dnsmasq answers the name with the address). add: name and address (IPv4 or IPv6). remove: by name in any case, optionally only the record with address; removes any record, also one made by LuCI or by hand. Names are compared without regard to case, and the output shows a record's name as stored. Refused (exit 3, nothing changed) when the name has another address of the same family already, or an apply with rollback is pending. An identical record that exists is 'NO CHANGE' (exit 0). Applied with OpenWrt's rollback (rpcd), then dnsmasq is reloaded: returns at once with 'APPLIED - rollback in N s unless confirmed: openwrt-network-confirm confirm dns_host', the uci changes and the resulting or removed records; run openwrt-network-confirm confirm dns_host within the window, or the router restores its dhcp config by itself. The confirm keeps the change only while dnsmasq runs and answers a local name, else rolls it back. With preview, prints 'PREVIEW - nothing changed' and the uci changes, and exits 10. Exit 0 applied pending confirm or no change, 1 failed (nothing changed), 2 usage, 3 refused, 4 not found (remove), 10 preview. Needs root.",
   "read_only": false,
   "destructive": true,
   "idempotent": true,
@@ -14,8 +14,8 @@
       },
       "name": {
         "type": "string",
-        "description": "The DNS name in lower case, such as nas.lan.",
-        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+        "description": "The DNS name, such as nas.lan. add: in lower case. remove: in any case (Nas.lan and nas.lan both match a record stored as Nas.lan).",
+        "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$",
         "maxLength": 253
       },
       "address": {

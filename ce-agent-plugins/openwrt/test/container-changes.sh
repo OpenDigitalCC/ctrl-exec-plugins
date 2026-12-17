@@ -213,6 +213,32 @@ check "remove again: not found (exit 4)" 4 "$RC"
 check "nothing left staged in /tmp/.uci" "" "$(uci changes)"
 cp /tmp/dhcp.base /etc/config/dhcp
 same base "dns-host: back to the base config"
+# names stored with capitals, as LuCI keeps them: removed by either spelling, with and without the address (T-169)
+for dn in Grandstream-cordless:grandstream-cordless:192.0.2.103 archer-MR600:archer-mr600:192.0.2.2; do
+    stored="${dn%%:*}" addr="${dn##*:}" low="${dn#*:}"
+    low="${low%%:*}"
+    cp /tmp/dhcp.base /etc/config/dhcp
+    printf "\nconfig domain\n\toption name '%s'\n\toption ip '%s'\n" "$stored" "$addr" >> /etc/config/dhcp
+    cp /etc/config/dhcp /tmp/dhcp.caps
+    r openwrt-dns-host-change add --name "$low" --address "$addr"
+    check "add --name $low: NO CHANGE, $stored is there" "0 NO CHANGE - $stored has address $addr already (section @domain[1])" "$RC $OUT"
+    r openwrt-network-confirm rollback dns_host
+    r openwrt-dns-host-change add --name "$low" --address 192.0.2.77
+    check "add --name $low with another address: refused, naming $stored" "3 yes" "$RC $(printf '%s\n' "$ERR" | grep -q "$stored has IPv4 address $addr already" && echo yes || echo no)"
+    r openwrt-network-confirm rollback dns_host
+    for given in "$stored" "$low" "$stored --address $addr" "$low --address $addr"; do
+        cp /tmp/dhcp.caps /etc/config/dhcp
+        # shellcheck disable=SC2086  # name and address split into words on purpose
+        r openwrt-dns-host-change remove --name $given
+        check "remove --name $given: exit 0" 0 "$RC"
+        has "  the name as stored" "$OUT" "removed: host $stored address=$addr section="
+        r openwrt-network-confirm confirm dns_host
+        check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
+        check "  it is gone, the other record is still there" "printer" "$(uci -q show dhcp | sed -n "s/^dhcp\.@domain\[[0-9]*\]\.name='\(.*\)'$/\1/p" | tr '\n' ' ' | sed 's/ $//')"
+    done
+done
+cp /tmp/dhcp.base /etc/config/dhcp
+same base "dns-host, names with capitals: back to the base config"
 
 # --- port-forward (rollback) --------------------------------------------------------
 PF="add --name web --zone wan --proto tcp --port 8080 --to 192.0.2.20 --to-port 80 --from 203.0.113.5,198.51.100.0/24"

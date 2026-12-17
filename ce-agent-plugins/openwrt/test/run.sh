@@ -1376,6 +1376,61 @@ rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
 run "$SH" openwrt-dns-host-change remove --name nas --address 192.0.2.99
 expect_eq "remove of no such record: exit 4" 4 "$RC"
 expect_has "  said" "$ERR" "not found: no host record nas with address 192.0.2.99"
+# names stored with capitals (T-169): LuCI keeps them as typed, DNS ignores case
+cat >> "$D/uci.export.dhcp" <<'EOF'
+
+config domain
+	option name 'Grandstream-cordless'
+	option ip '192.0.2.103'
+
+config domain
+	option name 'archer-MR600'
+	option ip '192.0.2.2'
+
+config domain 'archer6'
+	option name 'Archer-mr600'
+	option ip '2001:db8::2'
+EOF
+while IFS='|' read -r given want; do
+    # shellcheck disable=SC2086  # the case is split into words on purpose
+    run "$SH" openwrt-dns-host-change remove --name $given
+    expect_eq "remove --name $given: found, the name printed as stored" "0|$want" "$RC|$(tail -n +2 <<< "$OUT" | paste -sd '|')"
+    rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+done <<'NAMES'
+Grandstream-cordless|uci delete dhcp.cfg060006|removed: host Grandstream-cordless address=192.0.2.103 section=cfg060006 ours=no
+grandstream-cordless|uci delete dhcp.cfg060006|removed: host Grandstream-cordless address=192.0.2.103 section=cfg060006 ours=no
+Grandstream-cordless --address 192.0.2.103|uci delete dhcp.cfg060006|removed: host Grandstream-cordless address=192.0.2.103 section=cfg060006 ours=no
+grandstream-cordless --address 192.0.2.103|uci delete dhcp.cfg060006|removed: host Grandstream-cordless address=192.0.2.103 section=cfg060006 ours=no
+archer-MR600|uci delete dhcp.cfg070007|uci delete dhcp.archer6|removed: host archer-MR600 address=192.0.2.2 section=cfg070007 ours=no|removed: host Archer-mr600 address=2001:db8::2 section=archer6 ours=no
+archer-mr600|uci delete dhcp.cfg070007|uci delete dhcp.archer6|removed: host archer-MR600 address=192.0.2.2 section=cfg070007 ours=no|removed: host Archer-mr600 address=2001:db8::2 section=archer6 ours=no
+archer-MR600 --address 192.0.2.2|uci delete dhcp.cfg070007|removed: host archer-MR600 address=192.0.2.2 section=cfg070007 ours=no
+archer-mr600 --address 192.0.2.2|uci delete dhcp.cfg070007|removed: host archer-MR600 address=192.0.2.2 section=cfg070007 ours=no
+NAS --address 192.0.2.20|uci delete dhcp.cfg040004|removed: host nas address=192.0.2.20 section=cfg040004 ours=no
+NAMES
+run "$SH" openwrt-dns-host-change remove --name Archer-MR600 --address 192.0.2.99
+expect_eq "remove, another address: exit 4, the name as given" "4|not found: no host record Archer-MR600 with address 192.0.2.99; nothing changed" "$RC|$ERR"
+run "$SH" openwrt-dns-host-change remove --name Archer
+expect_eq "remove, only the start of a stored name: exit 4" "4|not found: no host record Archer; nothing changed" "$RC|$ERR"
+for bad in "remove --name Nas..lan" "remove --name -Nas" "remove --name Nas-.lan" "remove --name Na_s" \
+    "remove --name A234567890123456789012345678901234567890123456789012345678901234.lan"; do
+    # shellcheck disable=SC2086
+    run "$SH" openwrt-dns-host-change $bad
+    expect_eq "dns-host '$bad' refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-dns-host-change remove --name "nas
+"
+expect_eq "remove of a name ending in a newline refused (exit 2)" 2 "$RC"
+run "$SH" openwrt-dns-host-change add --name Printer.lan --address 192.0.2.30
+expect_has "add keeps the lower-case rule, and says so" "$RC $ERR" "2 openwrt-dns-host-change: --name: a DNS name in lower case (nas.lan)"
+run "$SH" openwrt-dns-host-change add --name archer-mr600 --address 192.0.2.2
+expect_eq "add of a name stored with capitals, the same address: NO CHANGE" "0|NO CHANGE - archer-MR600 has address 192.0.2.2 already (section @domain[3])" "$RC|$OUT"
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+chg_refused "add of a name stored with capitals, another IPv4 address" "archer-MR600 has IPv4 address 192.0.2.2 already (dhcp.@domain[3]); remove that first" openwrt-dns-host-change add --name archer-mr600 --address 192.0.2.3
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+chg_refused "add of a name stored with capitals, another IPv6 address" "Archer-mr600 has IPv6 address 2001:db8::2 already (dhcp.archer6); remove that first" openwrt-dns-host-change add --name archer-mr600 --address 2001:db8::3
+rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"
+run "$SH" openwrt-dns-host-change add --name grandstream-cordless --address 2001:db8::103 --preview
+expect_has "  an address of the other family is added, in lower case" "$RC $OUT" "uci set dhcp.cedns_grandstream_cordless.name='grandstream-cordless'"
 echo 'ffffffffffffffffffffffffffffffff' > "$D/rpcd.pending"
 chg_refused "an add while an apply with rollback is pending" "another apply with rollback is pending" openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
 done
@@ -2559,6 +2614,11 @@ EOF
     check_render openwrt-dns-host-list '{"json": true}' 0
     check_render openwrt-dns-host-change '{"action": "add", "name": "printer.lan", "address": "2001:db8::30", "preview": true}' 10
     check_render openwrt-dns-host-change '{"action": "remove", "name": "nas", "address": "192.0.2.20", "preview": true}' 10
+    check_render openwrt-dns-host-change '{"action": "remove", "name": "NAS", "preview": true}' 10
+    expect_eq "dns-host-change schema: the name pattern takes capitals (remove), and no other new character" "True True False False" "$(python3 -c '
+import json, re, sys
+p = json.load(open(sys.argv[1]))["arguments"]["properties"]["name"]["pattern"]
+print(*[bool(re.search(p, n)) for n in ("Grandstream-cordless", "nas.lan", "Na_s", "-Nas")])' "$DIR/openwrt-dns-host-change.sh.schema.json")"
     fw_router
     check_render openwrt-port-forward-list '{"json": true}' 0
     check_render openwrt-port-forward-change '{"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true}' 10

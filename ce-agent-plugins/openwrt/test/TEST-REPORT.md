@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-07T13:13:18Z
+Generated: 2026-12-17T18:34:51Z
 
 ## Static checks
 
@@ -1563,6 +1563,30 @@ Generated: 2026-12-07T13:13:18Z
   PASS    health=dns
   PASS  remove of no such record: exit 4
   PASS    said
+  PASS  remove --name Grandstream-cordless: found, the name printed as stored
+  PASS  remove --name grandstream-cordless: found, the name printed as stored
+  PASS  remove --name Grandstream-cordless --address 192.0.2.103: found, the name printed as stored
+  PASS  remove --name grandstream-cordless --address 192.0.2.103: found, the name printed as stored
+  PASS  remove --name archer-MR600: found, the name printed as stored
+  PASS  remove --name archer-mr600: found, the name printed as stored
+  PASS  remove --name archer-MR600 --address 192.0.2.2: found, the name printed as stored
+  PASS  remove --name archer-mr600 --address 192.0.2.2: found, the name printed as stored
+  PASS  remove --name NAS --address 192.0.2.20: found, the name printed as stored
+  PASS  remove, another address: exit 4, the name as given
+  PASS  remove, only the start of a stored name: exit 4
+  PASS  dns-host 'remove --name Nas..lan' refused (exit 2)
+  PASS  dns-host 'remove --name -Nas' refused (exit 2)
+  PASS  dns-host 'remove --name Nas-.lan' refused (exit 2)
+  PASS  dns-host 'remove --name Na_s' refused (exit 2)
+  PASS  dns-host 'remove --name A234567890123456789012345678901234567890123456789012345678901234.lan' refused (exit 2)
+  PASS  remove of a name ending in a newline refused (exit 2)
+  PASS  add keeps the lower-case rule, and says so
+  PASS  add of a name stored with capitals, the same address: NO CHANGE
+  PASS  add of a name stored with capitals, another IPv4 address: refused (exit 3)
+  PASS  add of a name stored with capitals, another IPv4 address: reason given
+  PASS  add of a name stored with capitals, another IPv6 address: refused (exit 3)
+  PASS  add of a name stored with capitals, another IPv6 address: reason given
+  PASS    an address of the other family is added, in lower case
   PASS  an add while an apply with rollback is pending: refused (exit 3)
   PASS  an add while an apply with rollback is pending: reason given
 
@@ -1618,6 +1642,30 @@ Generated: 2026-12-07T13:13:18Z
   PASS    health=dns
   PASS  remove of no such record: exit 4
   PASS    said
+  PASS  remove --name Grandstream-cordless: found, the name printed as stored
+  PASS  remove --name grandstream-cordless: found, the name printed as stored
+  PASS  remove --name Grandstream-cordless --address 192.0.2.103: found, the name printed as stored
+  PASS  remove --name grandstream-cordless --address 192.0.2.103: found, the name printed as stored
+  PASS  remove --name archer-MR600: found, the name printed as stored
+  PASS  remove --name archer-mr600: found, the name printed as stored
+  PASS  remove --name archer-MR600 --address 192.0.2.2: found, the name printed as stored
+  PASS  remove --name archer-mr600 --address 192.0.2.2: found, the name printed as stored
+  PASS  remove --name NAS --address 192.0.2.20: found, the name printed as stored
+  PASS  remove, another address: exit 4, the name as given
+  PASS  remove, only the start of a stored name: exit 4
+  PASS  dns-host 'remove --name Nas..lan' refused (exit 2)
+  PASS  dns-host 'remove --name -Nas' refused (exit 2)
+  PASS  dns-host 'remove --name Nas-.lan' refused (exit 2)
+  PASS  dns-host 'remove --name Na_s' refused (exit 2)
+  PASS  dns-host 'remove --name A234567890123456789012345678901234567890123456789012345678901234.lan' refused (exit 2)
+  PASS  remove of a name ending in a newline refused (exit 2)
+  PASS  add keeps the lower-case rule, and says so
+  PASS  add of a name stored with capitals, the same address: NO CHANGE
+  PASS  add of a name stored with capitals, another IPv4 address: refused (exit 3)
+  PASS  add of a name stored with capitals, another IPv4 address: reason given
+  PASS  add of a name stored with capitals, another IPv6 address: refused (exit 3)
+  PASS  add of a name stored with capitals, another IPv6 address: reason given
+  PASS    an address of the other family is added, in lower case
   PASS  an add while an apply with rollback is pending: refused (exit 3)
   PASS  an add while an apply with rollback is pending: reason given
 
@@ -3475,6 +3523,8 @@ Generated: 2026-12-07T13:13:18Z
   PASS  openwrt-dns-host-list schema argv for {"json": true} runs (exit 0)
   PASS  openwrt-dns-host-change schema argv for {"action": "add", "name": "printer.lan", "address": "2001:db8::30", "preview": true} runs (exit 10)
   PASS  openwrt-dns-host-change schema argv for {"action": "remove", "name": "nas", "address": "192.0.2.20", "preview": true} runs (exit 10)
+  PASS  openwrt-dns-host-change schema argv for {"action": "remove", "name": "NAS", "preview": true} runs (exit 10)
+  PASS  dns-host-change schema: the name pattern takes capitals (remove), and no other new character
   PASS  openwrt-port-forward-list schema argv for {"json": true} runs (exit 0)
   PASS  openwrt-port-forward-change schema argv for {"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true} runs (exit 10)
   PASS  openwrt-port-forward-change schema argv for {"action": "remove", "name": "dns", "preview": true} runs (exit 10)
@@ -5038,5 +5088,5 @@ Generated: 2026-12-07T13:13:18Z
   PASS    with the health reason
   PASS    rpcd's rollback ran, no confirm
 
-Results: 4617 passed, 0 failed, 0 skipped
+Results: 4667 passed, 0 failed, 0 skipped
 VERDICT: PASS
