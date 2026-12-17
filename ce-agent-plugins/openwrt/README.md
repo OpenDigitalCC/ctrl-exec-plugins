@@ -1404,8 +1404,17 @@ another target: remove it first; not ours: refused; the same alias and target
 of ours is `NO CHANGE`; dnsmasq stops on a duplicate `cname`, too); an alias
 that is a host record, an address entry or a static host of the configuration
 (a cname would hide it); `remove` of a `cname` this plugin did not make. An
-alias or target that is an address, in upper case or not a name is a usage
-error (exit 2). `remove` of an alias with no section: exit 4.
+alias or target that is an address or not a name is a usage error (exit 2),
+and so is one in upper case given to `add`. `remove` of an alias with no
+section: exit 4.
+
+Names are compared without regard to case, as DNS compares them; LuCI keeps
+a name as it was typed. A host record stored as `Printer.lan`, a static host,
+an address entry or a `cname` in another case counts as the same name for every
+refusal above and for the loop check, and the refusal names it as it is
+stored. `remove` takes the alias in any case: `old.lan` and `Old.lan` both
+remove an alias of ours stored as `Old.lan`. `add` writes the alias and the
+target in lower case, as before.
 
 The mechanism is OpenWrt's own: the dnsmasq init script of both releases turns
 each `cname` section (options `cname` and `target`, no `instance` or the

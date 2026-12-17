@@ -239,6 +239,73 @@ for dn in Grandstream-cordless:grandstream-cordless:192.0.2.103 archer-MR600:arc
 done
 cp /tmp/dhcp.base /etc/config/dhcp
 same base "dns-host, names with capitals: back to the base config"
+# names stored with capitals in the alias script (T-173)
+# refused WHAT WHY SCRIPT ARGS...: exit 3, WHY on stderr
+refused() {
+    rw="$1" ry="$2"
+    shift 2
+    r "$@"
+    check "$rw: refused, naming it as stored" "3 yes" "$RC $(printf '%s\n' "$ERR" | grep -qF -- "$ry" && echo yes || echo no)"
+}
+cp /tmp/dhcp.base /etc/config/dhcp
+cat >> /etc/config/dhcp <<'EOF'
+
+config domain
+	option name 'Printer.lan'
+	option ip '192.0.2.31'
+
+config host
+	option name 'Cam-01'
+	option mac 'aa:bb:cc:00:00:09'
+	option ip '192.0.2.40'
+
+config cname
+	option cname 'ByHand.example'
+	option target 'nas-01'
+
+config cname 'cealias_old_example'
+	option cname 'Old.example'
+	option target 'Node1.lan'
+	option ce_managed 'openwrt-dns-alias'
+
+config cname
+	option cname 'Loop.example'
+	option target 'Back.example'
+EOF
+uci set 'dhcp.@dnsmasq[0].domain=Lan'
+uci set 'dhcp.@dnsmasq[0].local=/lan/'
+uci add_list 'dhcp.@dnsmasq[0].address=/Hand.lan/192.0.2.99'
+uci add_list 'dhcp.@dnsmasq[0].address=/Mine.lan/192.0.2.97'
+uci add_list 'dhcp.@dnsmasq[0].ce_dns_address=mine.lan'
+uci add_list 'dhcp.@dnsmasq[0].server=/Lab.example/192.0.2.9'
+uci add_list 'dhcp.@dnsmasq[0].rebind_domain=Lab.example'
+uci commit dhcp
+cp /etc/config/dhcp /tmp/dhcp.caps173
+snap caps173
+refused "alias add beside a host record Printer.lan" "Printer.lan is a host record already (dhcp.@domain[1], 192.0.2.31)" openwrt-dns-alias-change add --name printer.lan --target node1.lan --preview
+refused "alias add beside a static host Cam-01" "Cam-01 is the name of a static host already (dhcp.@host[1])" openwrt-dns-alias-change add --name cam-01 --target node1.lan --preview
+refused "alias add beside a static host Cam-01 in the domain Lan" "Cam-01.Lan is the name of a static host already (dhcp.@host[1])" openwrt-dns-alias-change add --name cam-01.lan --target node1.lan --preview
+refused "alias add beside an address entry /Hand.lan/" "Hand.lan has an address entry already (dhcp.@dnsmasq[0], /Hand.lan/192.0.2.99)" openwrt-dns-alias-change add --name hand.lan --target node1.lan --preview
+refused "alias add beside a cname by hand ByHand.example" "a cname for ByHand.example exists already: ByHand.example -> nas-01 (dhcp.@cname[0], not made by openwrt-dns-alias-change)" openwrt-dns-alias-change add --name byhand.example --target node1.lan --preview
+refused "alias add beside our Old.example, another target" "an alias Old.example exists already: Old.example -> Node1.lan (dhcp.cealias_old_example, made by this plugin); remove it first" openwrt-dns-alias-change add --name old.example --target node2.lan --preview
+refused "alias add closing a loop through Loop.example" "loop.example already leads to back.example through the cnames Loop.example -> Back.example" openwrt-dns-alias-change add --name back.example --target loop.example --preview
+r openwrt-dns-alias-change add --name old.example --target node1.lan
+check "alias add of our Old.example, the same target: NO CHANGE, as stored" "0 NO CHANGE - alias Old.example -> Node1.lan is there already (dhcp.cealias_old_example)" "$RC $OUT"
+r openwrt-network-confirm rollback dns_alias
+refused "alias remove of the cname by hand ByHand.example" "the alias ByHand.example -> nas-01 (dhcp.@cname[0]) was not made by openwrt-dns-alias-change: not removed" openwrt-dns-alias-change remove --name byhand.example
+same caps173 "alias: the refusals changed nothing"
+for given in old.example Old.example OLD.EXAMPLE; do
+    cp /tmp/dhcp.caps173 /etc/config/dhcp
+    r openwrt-dns-alias-change remove --name "$given"
+    check "alias remove --name $given: exit 0" 0 "$RC"
+    has "  the alias as stored" "$OUT" "removed: alias Old.example -> Node1.lan (dhcp.cealias_old_example) ours=yes"
+    r openwrt-network-confirm confirm dns_alias
+    check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
+    check "  it is gone, the other cnames are still there" "|ByHand.example Loop.example" "$(uci -q get dhcp.cealias_old_example)|$(uci -q show dhcp | sed -n "s/^dhcp\.@cname\[[0-9]*\]\.cname='\(.*\)'$/\1/p" | tr '\n' ' ' | sed 's/ $//')"
+done
+check "nothing left staged in /tmp/.uci" "" "$(uci changes)"
+cp /tmp/dhcp.base /etc/config/dhcp
+same base "names with capitals (T-173): back to the base config"
 
 # --- port-forward (rollback) --------------------------------------------------------
 PF="add --name web --zone wan --proto tcp --port 8080 --to 192.0.2.20 --to-port 80 --from 203.0.113.5,198.51.100.0/24"

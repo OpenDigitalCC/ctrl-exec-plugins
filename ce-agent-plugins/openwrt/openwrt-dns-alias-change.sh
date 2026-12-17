@@ -14,12 +14,18 @@
 #         TARGET's address, as it has it now: a lease that changes moves the
 #         alias with it. The router's dnsmasq is reloaded as soon as the change
 #         is applied.
-# remove  deletes the section of ALIAS, only when this plugin made it.
+# remove  deletes the section of ALIAS, only when this plugin made it. ALIAS
+#         may be given in any case: old.lan and Old.lan both remove an alias
+#         of ours stored as Old.lan.
 # list    every cname section of the configuration (ours, LuCI's, by hand):
 #         alias, target, "ours".
 #
-# ALIAS and TARGET: a DNS name in lower case, labels of a-z 0-9 "-" (not first
-# or last) joined by ".", at most 253. ALIAS may be outside the router's domain
+# ALIAS and TARGET: a DNS name, labels of a-z 0-9 "-" (not first or last)
+# joined by ".", at most 253; add takes both in lower case only, remove takes
+# ALIAS in any case. Names are compared without regard to case, as DNS
+# compares them (LuCI stores capitals): ALIAS against every cname, host
+# record, static host and address entry, and the loop check; the output shows
+# a stored name as it is stored. ALIAS may be outside the router's domain
 # (registry.aidev.internal). TARGET must be a name dnsmasq knows itself: a DHCP
 # lease (host or host.DOMAIN), a host record, another alias. When it knows none
 # by that name the alias answers a CNAME and no address (NODATA, nothing else
@@ -73,11 +79,11 @@ usage() {
 }
 bad() { echo "openwrt-dns-alias-change: $1" >&2; usage; }
 
-# dname_ok VALUE: lower-case DNS name: labels a-z 0-9 "-" (not first or
-# last), 1-63 each, joined by ".", at most 253
+# dname_ok VALUE: DNS name in any case: labels a-z A-Z 0-9 "-" (not first
+# or last), 1-63 each, joined by ".", at most 253
 dname_ok() {
     case "$1" in
-        ''|.*|*.|*..*|*[!a-z0-9.-]*|-*|*-|*.-*|*-.*) return 1 ;;
+        ''|.*|*.|*..*|*[!A-Za-z0-9.-]*|-*|*-|*.-*|*-.*) return 1 ;;
     esac
     [ "${#1}" -le 253 ] || return 1
     awk -v n="$1" 'BEGIN { k = split(n, l, "."); for (i = 1; i <= k; i++) if (length(l[i]) > 63) exit 1; exit 0 }'
@@ -102,7 +108,11 @@ while [ $# -gt 0 ]; do
             case "$2" in
                 *\**) wild=1; name="$2"; shift 2; continue ;;
             esac
-            dname_ok "$2" || bad "--name: a DNS name in lower case (registry.aidev.internal), labels of a-z 0-9 -"
+            if [ "$sub" = remove ]; then
+                dname_ok "$2" || bad "--name: a DNS name (registry.aidev.internal, in any case), labels of a-z A-Z 0-9 -"
+            else
+                case "$2" in *[!a-z0-9.-]*) false ;; *) dname_ok "$2" ;; esac || bad "--name: a DNS name in lower case (registry.aidev.internal), labels of a-z 0-9 -"
+            fi
             ip4_ok "$2" && bad "--name: a name, not an address"
             name="$2" ;;
         --target)
@@ -110,7 +120,7 @@ while [ $# -gt 0 ]; do
             case "$2" in
                 *\**) wild=1; target="$2"; shift 2; continue ;;
             esac
-            dname_ok "$2" || bad "--target: a DNS name in lower case (node1.lab.hps), labels of a-z 0-9 -"
+            case "$2" in *[!a-z0-9.-]*) false ;; *) dname_ok "$2" ;; esac || bad "--target: a DNS name in lower case (node1.lab.hps), labels of a-z 0-9 -"
             ip4_ok "$2" && bad "--target: a name dnsmasq knows, not an address"
             target="$2" ;;
         --window) window_ok "$2" || bad "--window: seconds, 10-600"; window="$2" ;;
@@ -140,6 +150,8 @@ dnsm_rows "$T/rows"
 awk -F "$TAB" -v sub_="$sub" -v json="$JSON" -v name="$name" -v target="$target" -v whyf="$T/why" -v nof="$T/noop" \
     -v infof="$T/info" "$AWK_LIB$DNSM_AWK"'
 function no(m) { print m > whyf; bad = 1 }
+# is(x, y): the same DNS name, whatever the case of either
+function is(x, y) { return tolower(x) == tolower(y) }
 $1 == "X" || $1 == "S" { dm_row($1, $2, $3, ""); next }
 { dm_row($1, $2, $3, $4) }
 END {
@@ -165,7 +177,7 @@ END {
         exit
     }
     found = 0
-    for (i = 1; i <= n; i++) if (al[i] == name) { found++; fi_[found] = i }
+    for (i = 1; i <= n; i++) if (is(al[i], name)) { found++; fi_[found] = i }
     if (sub_ == "remove") {
         if (!found) exit 4
         for (k = 1; k <= found; k++) { i = fi_[k]; if (!ou[i]) no("the alias " al[i] " -> " dash(tg[i]) " (dhcp." sec[i] ") was not made by openwrt-dns-alias-change: not removed") }
@@ -181,28 +193,29 @@ END {
     # add
     for (k = 1; k <= found; k++) {
         i = fi_[k]
-        if (ou[i] && tg[i] == target && found == 1) { print "NO CHANGE - alias " name " -> " target " is there already (dhcp." sec[i] ")" > nof; continue }
-        if (ou[i]) no("an alias " name " exists already: " name " -> " dash(tg[i]) " (dhcp." sec[i] ", made by this plugin); remove it first")
-        else no("a cname for " name " exists already: " name " -> " dash(tg[i]) " (dhcp." sec[i] ", not made by openwrt-dns-alias-change)")
+        if (ou[i] && is(tg[i], target) && found == 1) { print "NO CHANGE - alias " al[i] " -> " tg[i] " is there already (dhcp." sec[i] ")" > nof; continue }
+        if (ou[i]) no("an alias " al[i] " exists already: " al[i] " -> " dash(tg[i]) " (dhcp." sec[i] ", made by this plugin); remove it first")
+        else no("a cname for " al[i] " exists already: " al[i] " -> " dash(tg[i]) " (dhcp." sec[i] ", not made by openwrt-dns-alias-change)")
     }
-    if (name == target) no(name " is its own target: dnsmasq would stop with a CNAME loop")
+    if (is(name, target)) no(name " is its own target: dnsmasq would stop with a CNAME loop")
     else {
         cur = target
         for (st = 0; st < 30; st++) {
             nx = ""
-            for (i = 1; i <= n; i++) if (al[i] == cur) { nx = tg[i]; break }
+            for (i = 1; i <= n; i++) if (is(al[i], cur)) { nx = tg[i]; ca = al[i]; break }
             if (nx == "") break
-            if (nx == name) { no(target " already leads to " name " through the cnames " cur " -> " nx ": " name " -> " target " would be a CNAME loop, and dnsmasq would stop"); break }
+            if (is(nx, name)) { no(target " already leads to " name " through the cnames " ca " -> " nx ": " name " -> " target " would be a CNAME loop, and dnsmasq would stop"); break }
             cur = nx
         }
     }
     # a name the configuration answers already: a cname hides it
     for (i = 1; i <= dm_n; i++) {
         s = dm_sec[i]
-        if (dm_type[s] == "domain" && dm_o(s, "name") == name) no(name " is a host record already (dhcp." s ", " dash(dm_o(s, "ip")) "): an alias would hide it")
+        if (dm_type[s] == "domain" && is(dm_o(s, "name"), name)) no(dm_o(s, "name") " is a host record already (dhcp." s ", " dash(dm_o(s, "ip")) "): an alias would hide it")
         if (dm_type[s] == "host") {
             hn = dm_o(s, "name")
-            if (hn != "" && (hn == name || (dom != "" && hn "." dom == name))) no(name " is the name of a static host already (dhcp." s "): an alias would hide it")
+            if (hn != "" && is(hn, name)) no(hn " is the name of a static host already (dhcp." s "): an alias would hide it")
+            else if (hn != "" && dom != "" && is(hn "." dom, name)) no(hn "." dom " is the name of a static host already (dhcp." s "): an alias would hide it")
         }
         if (dm_type[s] == "dnsmasq") {
             m = dm_c(s, "address")
@@ -210,7 +223,7 @@ END {
                 it = dm_i(s, "address", j)
                 if (substr(it, 1, 1) != "/") continue
                 it = substr(it, 2); p = index(it, "/")
-                if (p > 0 && substr(it, 1, p - 1) == name) no(name " has an address entry already (dhcp." s ", /" substr(it, 1, p - 1) "/" substr(it, p + 1) "): an alias would hide it")
+                if (p > 0 && is(substr(it, 1, p - 1), name)) no(substr(it, 1, p - 1) " has an address entry already (dhcp." s ", /" substr(it, 1, p - 1) "/" substr(it, p + 1) "): an alias would hide it")
             }
         }
     }

@@ -2675,6 +2675,13 @@ EOF
 import json, re, sys
 p = json.load(open(sys.argv[1]))["arguments"]["properties"]["name"]["pattern"]
 print(*[bool(re.search(p, n)) for n in ("Grandstream-cordless", "nas.lan", "Na_s", "-Nas")])' "$DIR/openwrt-dns-host-change.sh.schema.json")"
+    check_render openwrt-dns-alias-change '{"action": "remove", "name": "Registry.aidev.internal", "preview": true}' 4
+    expect_eq "dns-alias-change schema: the name pattern takes capitals (remove), and no other new character; the target pattern does not" "True True False False False|False True" "$(python3 -c '
+import json, re, sys
+a = json.load(open(sys.argv[1]))["arguments"]["properties"]
+p = a["name"]["pattern"]; t = a["target"]["pattern"]
+print(*[bool(re.search(p, n)) for n in ("Registry.aidev.internal", "registry.aidev.internal", "Re_g", "-Reg", "*.reg")], end="|")
+print(*[bool(re.search(t, n)) for n in ("Node1.lab", "node1.lab")])' "$DIR/openwrt-dns-alias-change.sh.schema.json")"
     fw_router
     check_render openwrt-port-forward-list '{"json": true}' 0
     check_render openwrt-port-forward-change '{"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true}' 10
@@ -3995,6 +4002,87 @@ touch "$D/fail.apply"
 run "$SH" openwrt-dns-alias-change add --name registry.aidev.internal --target node1
 expect_eq "an apply failure: exit 1" 1 "$RC"
 expect_has "  nothing changed" "$ERR" "failed, nothing changed: ubus call uci apply failed"
+done
+
+
+# T-173: names stored with capitals (LuCI keeps them as typed, DNS ignores case), in the
+# alias script
+rmpend() { rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"; }
+t173_alias_router() {
+    dns_router "$@"
+    cat >> "$D/uci.export.dhcp" <<'EOF'
+
+config domain
+	option name 'Printer.aidev.lab.hps'
+	option ip '192.0.2.30'
+
+config host
+	option name 'Cam-01'
+	option mac 'aa:bb:cc:00:00:09'
+	option ip '192.0.2.40'
+
+config cname
+	option cname 'ByHand.aidev.internal'
+	option target 'nas-01.aidev.lab.hps'
+
+config cname 'cealias_old_aidev_internal'
+	option cname 'Old.aidev.internal'
+	option target 'Node1.aidev.lab.hps'
+	option ce_managed 'openwrt-dns-alias'
+
+config cname
+	option cname 'Loop.aidev.internal'
+	option target 'Back.aidev.internal'
+EOF
+}
+for SH in "${SHELLS[@]}"; do
+heading "openwrt-dns-alias-change: names in any case (T-173) ($SH)"
+t173_alias_router "$DOM" "$LOC" "$CED" "list address '/Hand.aidev.lab.hps/192.0.2.99'"
+A="openwrt-dns-alias-change add --target node1.aidev.lab.hps --preview --name"
+# shellcheck disable=SC2086  # $A split into words on purpose
+{
+chg_refused "add beside a host record stored with capitals" "Printer.aidev.lab.hps is a host record already (dhcp.@domain[1], 192.0.2.30): an alias would hide it" $A printer.aidev.lab.hps
+chg_refused "add beside a static host stored with capitals (bare)" "Cam-01 is the name of a static host already (dhcp.@host[1]): an alias would hide it" $A cam-01
+chg_refused "add beside a static host stored with capitals (with the domain)" "Cam-01.aidev.lab.hps is the name of a static host already (dhcp.@host[1]): an alias would hide it" $A cam-01.aidev.lab.hps
+chg_refused "add beside an address entry stored with capitals" "Hand.aidev.lab.hps has an address entry already (dhcp.@dnsmasq[0], /Hand.aidev.lab.hps/192.0.2.99): an alias would hide it" $A hand.aidev.lab.hps
+chg_refused "add beside a cname by hand stored with capitals" "a cname for ByHand.aidev.internal exists already: ByHand.aidev.internal -> nas-01.aidev.lab.hps (dhcp.@cname[0], not made by openwrt-dns-alias-change)" $A byhand.aidev.internal
+chg_refused "add beside an alias of ours stored with capitals, another target" "an alias Old.aidev.internal exists already: Old.aidev.internal -> Node1.aidev.lab.hps (dhcp.cealias_old_aidev_internal, made by this plugin); remove it first" openwrt-dns-alias-change add --name old.aidev.internal --target node2.aidev.lab.hps --preview
+chg_refused "add that closes a loop through cnames stored with capitals" "loop.aidev.internal already leads to back.aidev.internal through the cnames Loop.aidev.internal -> Back.aidev.internal: back.aidev.internal -> loop.aidev.internal would be a CNAME loop" openwrt-dns-alias-change add --name back.aidev.internal --target loop.aidev.internal --preview
+}
+run "$SH" openwrt-dns-alias-change add --name old.aidev.internal --target node1.aidev.lab.hps
+expect_eq "add of an alias of ours stored with capitals, the same target: NO CHANGE, as stored" "0|NO CHANGE - alias Old.aidev.internal -> Node1.aidev.lab.hps is there already (dhcp.cealias_old_aidev_internal)" "$RC|$OUT"
+rmpend
+run "$SH" openwrt-dns-alias-change add --name printer2.aidev.lab.hps --target node1.aidev.lab.hps --preview
+expect_eq "  a name only like a stored one is not refused" 10 "$RC"
+for given in old.aidev.internal Old.aidev.internal OLD.AIDEV.INTERNAL; do
+    run "$SH" openwrt-dns-alias-change remove --name "$given" --preview
+    expect_eq "remove --name $given: the alias stored as Old.aidev.internal" "10|PREVIEW - nothing changed|uci delete dhcp.cealias_old_aidev_internal" "$RC|$(paste -sd '|' <<< "$OUT")"
+done
+run "$SH" openwrt-dns-alias-change remove --name old.aidev.internal
+expect_eq "remove applied: the alias named as stored" "0|removed: alias Old.aidev.internal -> Node1.aidev.lab.hps (dhcp.cealias_old_aidev_internal) ours=yes" "$RC|$(tail -n 1 <<< "$OUT")"
+rmpend
+chg_refused "remove of a cname by hand stored with capitals, by its lower-case name" "the alias ByHand.aidev.internal -> nas-01.aidev.lab.hps (dhcp.@cname[0]) was not made by openwrt-dns-alias-change: not removed" openwrt-dns-alias-change remove --name byhand.aidev.internal --preview
+run "$SH" openwrt-dns-alias-change remove --name Nosuch.aidev.internal
+expect_eq "remove of no such alias: exit 4, the name as given" "4|not found: no alias Nosuch.aidev.internal; nothing changed" "$RC|$ERR"
+run "$SH" openwrt-dns-alias-change remove --name Old
+expect_eq "remove, only the start of a stored name: exit 4" 4 "$RC"
+for bad in "remove --name Old..internal" "remove --name -Old.x" "remove --name Old-.x" "remove --name O_ld.x" "remove --name Old.x." \
+    "remove --name A234567890123456789012345678901234567890123456789012345678901234.x" "remove --name 192.0.2.5" \
+    "add --name Old.aidev.internal --target node1" "add --name old.aidev.internal --target Node1"; do
+    # shellcheck disable=SC2086
+    run "$SH" openwrt-dns-alias-change $bad
+    expect_eq "alias '$bad' refused (exit 2)" 2 "$RC"
+done
+run "$SH" openwrt-dns-alias-change remove --name "old
+"
+expect_eq "remove of a name ending in a newline refused (exit 2)" 2 "$RC"
+run "$SH" openwrt-dns-alias-change add --name Old.aidev.internal --target node1
+expect_has "add keeps the lower-case rule, and says so" "$RC $ERR" "2 openwrt-dns-alias-change: --name: a DNS name in lower case (registry.aidev.internal)"
+# the router's domain stored with capitals
+t173_alias_router "option domain 'Aidev.Lab.hps'" "option local '/aidev.lab.hps/'"
+# shellcheck disable=SC2086  # $A split into words on purpose
+chg_refused "add beside a static host, the domain stored with capitals" "Cam-01.Aidev.Lab.hps is the name of a static host already (dhcp.@host[1]): an alias would hide it" $A cam-01.aidev.lab.hps
+
 done
 
 
