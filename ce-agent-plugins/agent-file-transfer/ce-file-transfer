@@ -41,7 +41,8 @@
 #   --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET);
 #                       mutually exclusive with --api-url. The peer uid is then
 #                       the caller's identity, as with ctrl-exec-cli --socket
-#   --token <token>     Auth token (default: $CTRL_EXEC_TOKEN)
+#   --token <token>     Auth token (default: $CTRL_EXEC_TOKEN);
+#                       prefer the variable: an argument is visible to every local user in ps
 #   --username <n>      Username (default: $CTRL_EXEC_USERNAME or $USER)
 #
 # Environment:
@@ -83,7 +84,7 @@ Usage: ce-file-transfer --from <agent> --to <agent> --path <path> --output <path
   --raw               One regular file, sent unchanged (no tar); checked against <file>.sha256 if present
   --api-url <url>     ctrl-exec API base URL
   --socket <path>     ctrl-exec API unix socket (not with --api-url)
-  --token <token>     Auth token
+  --token <token>     Auth token (prefer CTRL_EXEC_TOKEN: an argument is visible to every local user in ps)
   --username <n>      Username for auth hook
 
 Environment variables: CTRL_EXEC_API_URL, CTRL_EXEC_API_SOCKET, CTRL_EXEC_TOKEN,
@@ -151,11 +152,30 @@ API_URL="${API_URL%/}"
 # Helpers
 # ---------------------------------------------------------------------------
 
+# The token is never put on a command line, where ps shows it to every local
+# user: jq reads it from its environment, curl reads the request body from its
+# stdin and the status call's Authorization header from a file only this user
+# can read. That file is removed on exit (bash runs the EXIT trap also when
+# INT or TERM ends the script).
+AUTH_DIR=''
+# With no token there is nothing to hide: the empty header goes as before.
+AUTH_HEADER=(-H 'Authorization: Bearer ')
+auth_cleanup() {
+    [[ -z "$AUTH_DIR" ]] || rm -rf -- "$AUTH_DIR"
+    AUTH_DIR=''
+}
+if [[ -n "$TOKEN" ]]; then
+    trap auth_cleanup EXIT
+    AUTH_DIR="$(umask 077; mktemp -d)"
+    (umask 077; printf 'Authorization: Bearer %s\n' "$TOKEN" > "$AUTH_DIR/header")
+    AUTH_HEADER=(-H "@$AUTH_DIR/header")
+fi
+
 api_run() {
     local request="$1"
     curl -s ${CURL_API[@]+"${CURL_API[@]}"} -X POST "${API_URL}/run" \
         -H 'Content-Type: application/json' \
-        -d "$request"
+        --data-binary @- < <(printf '%s' "$request")
 }
 
 # wait_run <request>: api_run for a run that may last long. The call goes in
@@ -167,7 +187,7 @@ wait_run() {
     CALL_DIR="$(mktemp -d)"
     # exec, so that the process that is stopped is curl itself.
     { exec curl -s ${CURL_API[@]+"${CURL_API[@]}"} -X POST "${API_URL}/run" \
-        -H 'Content-Type: application/json' -d "$1"; } > "$CALL_DIR/response" &
+        -H 'Content-Type: application/json' --data-binary @- < <(printf '%s' "$1"); } > "$CALL_DIR/response" &
     CALL_PID=$!
     wait "$CALL_PID" || true
     CALL_PID=''
@@ -179,7 +199,7 @@ wait_run() {
 api_status() {
     local reqid="$1"
     # The API reads the status token from the Authorization header, not the body.
-    curl -s ${CURL_API[@]+"${CURL_API[@]}"} -H "Authorization: Bearer ${TOKEN}" "${API_URL}/status/${reqid}"
+    curl -s ${CURL_API[@]+"${CURL_API[@]}"} ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} "${API_URL}/status/${reqid}"
 }
 
 # await_result <response> <reqid> <limit>
@@ -223,16 +243,15 @@ receiver_call() {
     local limit="$1" start req resp refused
     shift
     start=$(date +%s)
-    req=$(jq -n \
+    req=$(CE_TOKEN="$TOKEN" jq -n \
         --arg host "$TO_HOST" \
         --arg username "$USERNAME" \
-        --arg token "$TOKEN" \
         '{
             hosts:    [$host],
             script:   "agent-file-receive",
             args:     $ARGS.positional,
             username: $username,
-            token:    $token
+            token:    env.CE_TOKEN
         }' --args -- "$@")
     while :; do
         resp=$(api_run "$req") || true
@@ -262,10 +281,9 @@ fi
 
 echo "==> Starting receiver on $TO_HOST (port $TRANSFER_PORT) ..."
 
-RECV_REQUEST=$(jq -n \
+RECV_REQUEST=$(CE_TOKEN="$TOKEN" jq -n \
     --arg host "$TO_HOST" \
     --arg username "$USERNAME" \
-    --arg token "$TOKEN" \
     --arg port "$TRANSFER_PORT" \
     --arg output "$OUTPUT" \
     --arg timeout "$TIMEOUT" \
@@ -276,7 +294,7 @@ RECV_REQUEST=$(jq -n \
         args:     (["--port", $port, "--output", $output, "--timeout", $timeout]
                    + (if $raw == 1 then ["--raw", "--hold"] else [] end)),
         username: $username,
-        token:    $token
+        token:    env.CE_TOKEN
     }')
 
 RECV_RESPONSE=$(api_run "$RECV_REQUEST")
@@ -341,10 +359,9 @@ echo "==> Receiver ready. Fingerprint: $FINGERPRINT"
 RECV_OPEN=0
 stop_receiver() {
     local req resp
-    req=$(jq -n \
+    req=$(CE_TOKEN="$TOKEN" jq -n \
         --arg host "$TO_HOST" \
         --arg username "$USERNAME" \
-        --arg token "$TOKEN" \
         --arg id "$TRANSFER_ID" \
         --arg output "$OUTPUT" \
         '{
@@ -352,7 +369,7 @@ stop_receiver() {
             script:   "agent-file-receive",
             args:     ["--stop", $id, "--output", $output],
             username: $username,
-            token:    $token
+            token:    env.CE_TOKEN
         }')
     resp=$(api_run "$req") || true
     resp=$(await_result "$resp" "$(echo "$resp" | jq -r '.reqid // ""' 2>/dev/null)" 15) || true
@@ -388,6 +405,7 @@ on_exit() {
         # name stays, and this call is then refused.
         2) receiver_call 15 --discard "$TRANSFER_ID" --output "$OUTPUT" ;;
     esac
+    auth_cleanup
 }
 (( RAW )) || RECV_OPEN=1
 (( RAW == 0 )) || HELD=1
@@ -404,10 +422,9 @@ fi
 
 echo "==> Dispatching sender on $FROM_HOST ..."
 
-SEND_REQUEST=$(jq -n \
+SEND_REQUEST=$(CE_TOKEN="$TOKEN" jq -n \
     --arg host "$FROM_HOST" \
     --arg username "$USERNAME" \
-    --arg token "$TOKEN" \
     --arg path "$COLLECT_PATH" \
     --arg dest "${TO_HOST}:${TRANSFER_PORT}" \
     --arg fp "$FINGERPRINT" \
@@ -419,7 +436,7 @@ SEND_REQUEST=$(jq -n \
         args:     (["--path", $path, "--dest", $dest, "--cert-fingerprint", $fp]
                    + (if $raw == 1 then ["--raw", "--timeout", $timeout] else [] end)),
         username: $username,
-        token:    $token
+        token:    env.CE_TOKEN
     }')
 
 if (( RAW )); then
@@ -493,10 +510,9 @@ CONFIRM_LIMIT=30
 # stream ends: allow it up to --timeout to confirm.
 (( RAW == 0 || TIMEOUT <= CONFIRM_LIMIT )) || CONFIRM_LIMIT=$TIMEOUT
 
-STATUS_REQUEST=$(jq -n \
+STATUS_REQUEST=$(CE_TOKEN="$TOKEN" jq -n \
     --arg host "$TO_HOST" \
     --arg username "$USERNAME" \
-    --arg token "$TOKEN" \
     --arg id "$TRANSFER_ID" \
     --arg output "$OUTPUT" \
     '{
@@ -504,7 +520,7 @@ STATUS_REQUEST=$(jq -n \
         script:   "agent-file-receive",
         args:     ["--status", $id, "--output", $output],
         username: $username,
-        token:    $token
+        token:    env.CE_TOKEN
     }')
 
 while :; do

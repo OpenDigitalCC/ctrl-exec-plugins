@@ -28,7 +28,8 @@
 #   --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET);
 #                       mutually exclusive with --api-url. The peer uid is then
 #                       the caller's identity, as with ctrl-exec-cli --socket
-#   --token <token>     Auth token (default: $CTRL_EXEC_TOKEN)
+#   --token <token>     Auth token (default: $CTRL_EXEC_TOKEN);
+#                       prefer the variable: an argument is visible to every local user in ps
 #   --username <n>      Username (default: $CTRL_EXEC_USERNAME or $USER)
 #
 # Environment:
@@ -72,7 +73,7 @@ Usage: ce-push-blob --host <agent> --file <path> --output <path> --port <n> [opt
   --script <entry>    Receiver entry in the agent's scripts.conf (default: agent-file-receive)
   --api-url <url>     ctrl-exec API base URL
   --socket <path>     ctrl-exec API unix socket (not with --api-url)
-  --token <token>     Auth token
+  --token <token>     Auth token (prefer CTRL_EXEC_TOKEN: an argument is visible to every local user in ps)
   --username <n>      Username for auth hook
 
 Environment variables: CTRL_EXEC_API_URL, CTRL_EXEC_API_SOCKET, CTRL_EXEC_TOKEN,
@@ -142,7 +143,7 @@ API_URL="${API_URL%/}"
 # Temp files and cleanup
 # ---------------------------------------------------------------------------
 
-TMPDIR_COORD=$(mktemp -d)
+TMPDIR_COORD=$(umask 077; mktemp -d)
 DISPATCH_LOG="$TMPDIR_COORD/dispatch.log"
 
 cleanup() {
@@ -151,6 +152,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The token is never put on a command line, where ps shows it to every local
+# user: jq reads it from its environment, curl reads the request body from its
+# stdin and the status call's Authorization header from a file only this user
+# can read, removed with TMPDIR_COORD (bash runs the EXIT trap also when INT or
+# TERM ends the script).
+# With no token there is nothing to hide: the empty header goes as before.
+AUTH_HEADER=(-H 'Authorization: Bearer ')
+if [[ -n "$TOKEN" ]]; then
+    (umask 077; printf 'Authorization: Bearer %s\n' "$TOKEN" > "$TMPDIR_COORD/header")
+    AUTH_HEADER=(-H "@$TMPDIR_COORD/header")
+fi
+
 # ---------------------------------------------------------------------------
 # API helpers
 # ---------------------------------------------------------------------------
@@ -158,12 +171,12 @@ trap cleanup EXIT
 api_run() {
     curl -s ${CURL_API[@]+"${CURL_API[@]}"} -X POST "${API_URL}/run" \
         -H 'Content-Type: application/json' \
-        -d "$1"
+        --data-binary @- < <(printf '%s' "$1")
 }
 
 # The API reads the status token from the Authorization header, not the body.
 api_status() {
-    curl -s ${CURL_API[@]+"${CURL_API[@]}"} -H "Authorization: Bearer ${TOKEN}" "${API_URL}/status/$1"
+    curl -s ${CURL_API[@]+"${CURL_API[@]}"} ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} "${API_URL}/status/$1"
 }
 
 # await_result <response> <reqid> <limit>
@@ -191,11 +204,10 @@ await_result() {
 
 echo "==> Dispatching $SCRIPT to $AGENT_HOST ..."
 
-REQUEST=$(jq -n \
+REQUEST=$(CE_TOKEN="$TOKEN" jq -n \
     --arg host "$AGENT_HOST" \
     --arg script "$SCRIPT" \
     --arg username "$USERNAME" \
-    --arg token "$TOKEN" \
     --arg port "$TRANSFER_PORT" \
     --arg output "$OUTPUT" \
     --arg timeout "$TIMEOUT" \
@@ -204,7 +216,7 @@ REQUEST=$(jq -n \
         script:   $script,
         args:     ["--port", $port, "--output", $output, "--timeout", $timeout],
         username: $username,
-        token:    $token
+        token:    env.CE_TOKEN
     }')
 
 RESPONSE=$(api_run "$REQUEST")
@@ -256,11 +268,10 @@ echo "==> Agent receiver ready. Fingerprint: $FINGERPRINT"
 RECV_OPEN=0
 stop_receiver() {
     local req resp
-    req=$(jq -n \
+    req=$(CE_TOKEN="$TOKEN" jq -n \
         --arg host "$AGENT_HOST" \
         --arg script "$SCRIPT" \
         --arg username "$USERNAME" \
-        --arg token "$TOKEN" \
         --arg id "$TRANSFER_ID" \
         --arg output "$OUTPUT" \
         '{
@@ -268,7 +279,7 @@ stop_receiver() {
             script:   $script,
             args:     ["--stop", $id, "--output", $output],
             username: $username,
-            token:    $token
+            token:    env.CE_TOKEN
         }')
     resp=$(api_run "$req") || true
     resp=$(await_result "$resp" "$(echo "$resp" | jq -r '.reqid // ""' 2>/dev/null)" 15) || true
@@ -378,11 +389,10 @@ RECEIVED_SHA=''
 CONFIRM_START=$(date +%s)
 CONFIRM_LIMIT=30
 
-STATUS_REQUEST=$(jq -n \
+STATUS_REQUEST=$(CE_TOKEN="$TOKEN" jq -n \
     --arg host "$AGENT_HOST" \
     --arg script "$SCRIPT" \
     --arg username "$USERNAME" \
-    --arg token "$TOKEN" \
     --arg id "$TRANSFER_ID" \
     --arg output "$OUTPUT" \
     '{
@@ -390,7 +400,7 @@ STATUS_REQUEST=$(jq -n \
         script:   $script,
         args:     ["--status", $id, "--output", $output],
         username: $username,
-        token:    $token
+        token:    env.CE_TOKEN
     }')
 
 while :; do

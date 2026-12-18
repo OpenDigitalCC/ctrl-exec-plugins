@@ -1084,6 +1084,118 @@ PY
   interrupt "while sending"                      STUB_SEND_DELAY=20 INT 130
   interrupt "while the receiver is being started" STUB_START_DELAY=4 TERM 143
 
+  # === T-175: the token is on no command line ===============================
+  # curl and jq are shims first on PATH: each logs its argv and the header file
+  # it is given, reads the command line of every process it can, and runs the
+  # real tool from the rest of PATH. The token is given in the environment only
+  # (the stub too takes it from there), so a command line that holds it is one
+  # a coordinator made.
+  TK="t175-$$-only-in-the-environment"
+  TD="$W/t175"; SH="$TD/shim"; TT="$TD/tmp"; mkdir -p "$SH" "$TT"
+  cat > "$SH/curl" <<'SHIM'
+#!/bin/bash
+# T-175 test shim: log argv and any header file, record every command line
+# that holds the token, then run the real tool found on PATH after this dir.
+name="${0##*/}"
+printf '%s %s\n' "$name" "$*" >> "$SHIM_LOG/argv"
+prev=''
+for a in "$@"; do
+  if [ "$prev" = -H ] && [ "${a#@}" != "$a" ]; then
+    f="${a#@}"
+    printf 'header %s %s\n' "$(stat -c %a "$f" 2>/dev/null || echo none)" \
+      "$(stat -c %a "${f%/*}" 2>/dev/null || echo none)" >> "$SHIM_LOG/header"
+  fi
+  prev="$a"
+done
+for c in /proc/[0-9]*/cmdline; do
+  { while IFS= read -r -d '' w || [ -n "$w" ]; do
+      case "$w" in *"$SHIM_TOKEN"*) printf '%s saw %s\n' "$name" "$c" >> "$SHIM_LOG/seen"; break ;; esac
+    done < "$c"; } 2>/dev/null
+done
+IFS=: read -ra dirs <<< "$PATH"
+for d in "${dirs[@]}"; do
+  [ "$d" = "${0%/*}" ] && continue
+  [ -x "$d/$name" ] && exec "$d/$name" "$@"
+done
+echo "shim: no $name on PATH" >&2
+exit 127
+SHIM
+  cp "$SH/curl" "$SH/jq"; chmod +x "$SH/curl" "$SH/jq"
+  t175_stub(){ # mode: the stub with the real sender, its token from the environment
+    : > "$W/log"; rm -f "$W/port"
+    STUB_SENDER="$SEND" STUB_TOKEN="$TK" python3 "$DIR/test/stub-api.py" - "$W/port" "$W/log" "$RECV" "$1" & STUB=$!
+    for _ in $(seq 1 100); do [ -s "$W/port" ] && break; sleep 0.1; done
+    API="http://127.0.0.1:$(cat "$W/port" 2>/dev/null)"
+  }
+  t175_logs(){ : > "$TD/argv"; : > "$TD/seen"; : > "$TD/header"; }
+  # t175_check <label>: the token in no argv and no command line, and the shims ran
+  t175_check(){
+    grep -q '^curl ' "$TD/argv" && grep -q '^jq ' "$TD/argv" && r=yes || r=no
+    ok "T-175 $1: curl and jq ran through the shims" yes "$r"
+    ok "T-175 $1: the token is in no curl or jq argv" 0 "$(grep -c -F -e "$TK" "$TD/argv")"
+    ok "T-175 $1: the token is in no command line seen while curl and jq ran" "" "$(sort -u "$TD/seen" | tr '\n' ' ')"
+  }
+  # t175_run <label> <tool> [args]: one run with the token in CTRL_EXEC_TOKEN only
+  t175_run(){
+    local label="$1"; shift
+    P="$(freeport)"; PORTS="$PORTS|$P"
+    PATH="$SH:$PATH" TMPDIR="$TT" SHIM_LOG="$TD" SHIM_TOKEN="$TK" CTRL_EXEC_API_URL="$API" CTRL_EXEC_TOKEN="$TK" \
+      timeout 60 "$@" --port "$P" --timeout 60 </dev/null >"$TD/out" 2>&1; rc=$?
+    ok "T-175 $label: completes" 0 "$rc"
+    [ -n "$(find "$TT" -name header)" ] && r=left || r=removed
+    ok "T-175 $label: no header file is left" removed "$r"
+  }
+  for mode in sync async; do
+    t175_logs; t175_stub "$mode"; mkdir -p "$TD/$mode"
+    t175_run "ce-push-blob ($mode)" "$DIR/ce-push-blob" --host 127.0.0.1 --file "$W/a.tar.gz" --output "$TD/$mode/p.tar.gz"
+    t175_run "ce-file-transfer ($mode)" "$DIR/ce-file-transfer" --from agent-01 --to 127.0.0.1 --path "$W/s/tree" --output "$TD/$mode/x.tar.gz"
+    t175_run "ce-file-transfer --raw ($mode)" "$DIR/ce-file-transfer" --raw --from agent-01 --to 127.0.0.1 --path "$R/dump.bin" --output "$TD/$mode/x.bin"
+    cmp -s "$R/dump.bin" "$TD/$mode/x.bin" && r=same || r=differs
+    ok "T-175 ce-file-transfer --raw ($mode): the file arrives unchanged" same "$r"
+    t175_run "ce-collect-blob ($mode)" "$DIR/ce-collect-blob" --host agent-01 --path "$W/s/tree" --output "$TD/$mode/c.tar.gz" --address 127.0.0.1
+    stop_stub
+    t175_check "($mode)"
+    [ "$(grep -c '^run script=' "$W/log")" -ge 10 ] && r=accepted || r="only $(grep -c '^run script=' "$W/log")"
+    ok "T-175 ($mode): the stub took the token from every run body" accepted "$r"
+    if [ "$mode" = async ]; then
+      grep -q -F -e "auth=[Bearer $TK]" "$W/log" && r=bearer || r=none
+      ok "T-175 (async): status polls carry the Bearer token" bearer "$r"
+      ok "T-175 (async): no status poll goes without it" 0 "$(grep -c 'auth=\[\]' "$W/log")"
+      ok "T-175 (async): the header file is mode 600 in a mode 700 directory" "header 600 700" "$(sort -u "$TD/header" | tr '\n' ' ' | sed 's/ $//')"
+    fi
+  done
+
+  # t175_term <label> <stub delay setting> <tool> [args]: TERM while curl waits
+  # on a slow call; the header file is there before and gone after
+  t175_term(){
+    local label="$1" delay="$2"; shift 2
+    export "$delay"; t175_stub async; unset "${delay%%=*}"
+    P="$(freeport)"; PORTS="$PORTS|$P"; rm -rf "${TT:?}"/*
+    r="$(PATH="$SH:$PATH" TMPDIR="$TT" SHIM_LOG="$TD" SHIM_TOKEN="$TK" CTRL_EXEC_API_URL="$API" CTRL_EXEC_TOKEN="$TK" \
+      python3 - "$TD/term.out" "$TT" "$@" --port "$P" --timeout 60 <<'PY'
+import glob, signal, subprocess, sys, time
+signal.signal(signal.SIGINT, signal.default_int_handler)
+out, tt = sys.argv[1], sys.argv[2]
+seen = lambda: "present" if glob.glob(tt + "/*/header") else "absent"
+with open(out, "w") as f:
+    p = subprocess.Popen(sys.argv[3:], stdout=f, stderr=f, stdin=subprocess.DEVNULL)
+    time.sleep(3)
+    before = seen()
+    p.send_signal(signal.SIGTERM)
+    p.wait(60)
+print(before, seen())
+PY
+)"
+    stop_stub
+    ok "T-175 TERM while curl waits, $label: the header file is there, then gone" "present absent" "$r"
+  }
+  t175_logs; mkdir -p "$TD/term"
+  t175_term "ce-file-transfer" STUB_SEND_DELAY=10 "$DIR/ce-file-transfer" --from agent-01 --to 127.0.0.1 --path "$W/s/tree" --output "$TD/term/x.tar.gz"
+  t175_term "ce-file-transfer --raw" STUB_SEND_DELAY=10 "$DIR/ce-file-transfer" --raw --from agent-01 --to 127.0.0.1 --path "$R/dump.bin" --output "$TD/term/x.bin"
+  t175_term "ce-push-blob" STUB_START_DELAY=10 "$DIR/ce-push-blob" --host 127.0.0.1 --file "$W/a.tar.gz" --output "$TD/term/p.tar.gz"
+  t175_term "ce-collect-blob" STUB_SEND_DELAY=10 "$DIR/ce-collect-blob" --host agent-01 --path "$W/s/tree" --output "$TD/term/c.tar.gz" --address 127.0.0.1
+  t175_check "(TERM runs)"
+
   # === run-jobs/collect-files.sh (T-172) ====================================
   # The job with the real ce-file-transfer, sender, receiver and lister, on the
   # stub API. ctrl-exec-cli is a stand-in that runs the real lister; "agents"

@@ -1,5 +1,5 @@
 # Container test report: collect-files.sh (agent-file-transfer)
-Generated: 2026-12-17T21:19:26Z
+Generated: 2026-12-18T08:01:22Z
 ctrl-exec packages: ctrl-exec-agent_0.14.32_amd64.deb ctrl-exec-common_0.14.32_all.deb ctrl-exec-dispatcher_0.14.32_all.deb
 
   PASS  the run-jobs image builds with only ctrl-exec-cli copied in

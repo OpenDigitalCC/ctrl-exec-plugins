@@ -930,7 +930,9 @@ tool, 3 listed but with names left out.
 
 The coordinators (`ce-file-transfer`, `ce-push-blob` and `ce-collect-blob`) pass the token as
 the API requires: in the body of `POST /run`, and as `Authorization: Bearer`
-on every `GET /status` poll.
+on every `GET /status` poll. From 0.3.35 the token is on none of the command
+lines they start; give it in `CTRL_EXEC_TOKEN` rather than `--token`, because a
+command-line argument is visible to every local user in `ps`.
 
 ## Examples
 

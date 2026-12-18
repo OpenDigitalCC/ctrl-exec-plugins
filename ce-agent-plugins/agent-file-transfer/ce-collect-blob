@@ -42,7 +42,8 @@
 #   --api-url <url>     ctrl-exec API base URL (default: $CTRL_EXEC_API_URL)
 #   --socket <path>     ctrl-exec API unix socket (default: $CTRL_EXEC_API_SOCKET);
 #                       mutually exclusive with --api-url
-#   --token <token>     Auth token (default: $CTRL_EXEC_TOKEN)
+#   --token <token>     Auth token (default: $CTRL_EXEC_TOKEN);
+#                       prefer the variable: an argument is visible to every local user in ps
 #   --username <n>      Username (default: $CTRL_EXEC_USERNAME or $USER)
 
 set -euo pipefail
@@ -72,7 +73,7 @@ Usage: ce-collect-blob --host <agent> --path <path> --output <file> --address <a
   --receiver <path>   agent-file-receive.sh on this host (default: beside this tool, else PATH)
   --api-url <url>     ctrl-exec API base URL
   --socket <path>     ctrl-exec API unix socket (not with --api-url)
-  --token <token>     Auth token
+  --token <token>     Auth token (prefer CTRL_EXEC_TOKEN: an argument is visible to every local user in ps)
   --username <n>      Username for auth hook
 
 Environment variables: CTRL_EXEC_API_URL, CTRL_EXEC_API_SOCKET, CTRL_EXEC_TOKEN,
@@ -154,12 +155,12 @@ API_URL="${API_URL%/}"
 api_run() {
     curl -s ${CURL_API[@]+"${CURL_API[@]}"} -X POST "${API_URL}/run" \
         -H 'Content-Type: application/json' \
-        -d "$1"
+        --data-binary @- < <(printf '%s' "$1")
 }
 
 # The API reads the status token from the Authorization header, not the body.
 api_status() {
-    curl -s ${CURL_API[@]+"${CURL_API[@]}"} -H "Authorization: Bearer ${TOKEN}" "${API_URL}/status/$1"
+    curl -s ${CURL_API[@]+"${CURL_API[@]}"} ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} "${API_URL}/status/$1"
 }
 
 # await_result <response> <reqid> <limit>: the run result, from the /run
@@ -196,8 +197,23 @@ cleanup() {
     if [[ -n "$TRANSFER_ID" ]]; then
         rm -f -- "$(dirname "$OUTPUT")/.agent-file-receive.${TRANSFER_ID}.status"
     fi
+    [[ -z "$AUTH_DIR" ]] || rm -rf -- "$AUTH_DIR"
 }
+AUTH_DIR=''
 trap cleanup EXIT
+
+# The token is never put on a command line, where ps shows it to every local
+# user: jq reads it from its environment, curl reads the request body from its
+# stdin and the status call's Authorization header from a file only this user
+# can read. That file is removed on exit (bash runs the EXIT trap also when
+# INT or TERM ends the script).
+# With no token there is nothing to hide: the empty header goes as before.
+AUTH_HEADER=(-H 'Authorization: Bearer ')
+if [[ -n "$TOKEN" ]]; then
+    AUTH_DIR="$(umask 077; mktemp -d)"
+    (umask 077; printf 'Authorization: Bearer %s\n' "$TOKEN" > "$AUTH_DIR/header")
+    AUTH_HEADER=(-H "@$AUTH_DIR/header")
+fi
 
 WHAT=archive
 CONFIRM_LIMIT=30
@@ -275,10 +291,9 @@ fi
 
 echo "==> Dispatching agent-file-transfer on $AGENT_HOST ..."
 
-SEND_REQUEST=$(jq -n \
+SEND_REQUEST=$(CE_TOKEN="$TOKEN" jq -n \
     --arg host "$AGENT_HOST" \
     --arg username "$USERNAME" \
-    --arg token "$TOKEN" \
     --arg path "$REMOTE_PATH" \
     --arg dest "${DEST_ADDR}:${TRANSFER_PORT}" \
     --arg fp "$FINGERPRINT" \
@@ -290,7 +305,7 @@ SEND_REQUEST=$(jq -n \
         args:     (["--path", $path, "--dest", $dest, "--cert-fingerprint", $fp, "--timeout", $timeout]
                    + (if $raw == 1 then ["--raw"] else [] end)),
         username: $username,
-        token:    $token
+        token:    env.CE_TOKEN
     }')
 
 SEND_RESPONSE=$(api_run "$SEND_REQUEST")

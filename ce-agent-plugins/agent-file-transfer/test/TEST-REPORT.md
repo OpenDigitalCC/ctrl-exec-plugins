@@ -1,5 +1,5 @@
 # Test report: agent-file-transfer (ce-agent-plugins)
-Generated: 2026-12-17T21:32:56Z
+Generated: 2026-12-18T07:48:55Z
 
   PASS  no args -> exit 2 (--port required)
   PASS  missing --output -> exit 2
@@ -427,6 +427,42 @@ Generated: 2026-12-17T21:32:56Z
   PASS  interrupted while the receiver is being started (TERM): ends at once, exit 143
   PASS  interrupted while the receiver is being started (TERM): the existing file untouched, nothing left
   PASS  interrupted while the receiver is being started (TERM): the listener is closed
+  PASS  T-175 ce-push-blob (sync): completes
+  PASS  T-175 ce-push-blob (sync): no header file is left
+  PASS  T-175 ce-file-transfer (sync): completes
+  PASS  T-175 ce-file-transfer (sync): no header file is left
+  PASS  T-175 ce-file-transfer --raw (sync): completes
+  PASS  T-175 ce-file-transfer --raw (sync): no header file is left
+  PASS  T-175 ce-file-transfer --raw (sync): the file arrives unchanged
+  PASS  T-175 ce-collect-blob (sync): completes
+  PASS  T-175 ce-collect-blob (sync): no header file is left
+  PASS  T-175 (sync): curl and jq ran through the shims
+  PASS  T-175 (sync): the token is in no curl or jq argv
+  PASS  T-175 (sync): the token is in no command line seen while curl and jq ran
+  PASS  T-175 (sync): the stub took the token from every run body
+  PASS  T-175 ce-push-blob (async): completes
+  PASS  T-175 ce-push-blob (async): no header file is left
+  PASS  T-175 ce-file-transfer (async): completes
+  PASS  T-175 ce-file-transfer (async): no header file is left
+  PASS  T-175 ce-file-transfer --raw (async): completes
+  PASS  T-175 ce-file-transfer --raw (async): no header file is left
+  PASS  T-175 ce-file-transfer --raw (async): the file arrives unchanged
+  PASS  T-175 ce-collect-blob (async): completes
+  PASS  T-175 ce-collect-blob (async): no header file is left
+  PASS  T-175 (async): curl and jq ran through the shims
+  PASS  T-175 (async): the token is in no curl or jq argv
+  PASS  T-175 (async): the token is in no command line seen while curl and jq ran
+  PASS  T-175 (async): the stub took the token from every run body
+  PASS  T-175 (async): status polls carry the Bearer token
+  PASS  T-175 (async): no status poll goes without it
+  PASS  T-175 (async): the header file is mode 600 in a mode 700 directory
+  PASS  T-175 TERM while curl waits, ce-file-transfer: the header file is there, then gone
+  PASS  T-175 TERM while curl waits, ce-file-transfer --raw: the header file is there, then gone
+  PASS  T-175 TERM while curl waits, ce-push-blob: the header file is there, then gone
+  PASS  T-175 TERM while curl waits, ce-collect-blob: the header file is there, then gone
+  PASS  T-175 (TERM runs): curl and jq ran through the shims
+  PASS  T-175 (TERM runs): the token is in no curl or jq argv
+  PASS  T-175 (TERM runs): the token is in no command line seen while curl and jq ran
   PASS  job: nothing to send -> exit 0 and a summary
   PASS  job: new files are sent, whatever their names
   PASS  job: every file arrived whole, under its own name
@@ -577,5 +613,5 @@ Generated: 2026-12-17T21:32:56Z
   PASS  restart/sigkill-group-while-waiting: a new receive on the port works
   PASS  teardown: no receiver listener or server of this test is left running
 
-Results: 575 passed, 0 failed
+Results: 611 passed, 0 failed
 VERDICT: PASS

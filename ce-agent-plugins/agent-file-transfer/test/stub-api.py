@@ -42,12 +42,16 @@ Environment:
 
 Writes its port to the port file once listening.
 Usage: stub-api.py <token> <port-file> <log-file> <receive-script> [sync|async]
+A <token> of "-" takes the token from STUB_TOKEN, so that it is on no command
+line (the T-175 test looks for it in every process's).
 """
 import json, os, re, socketserver, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN, PORTFILE, LOG, RECV = sys.argv[1:5]
 MODE = sys.argv[5] if len(sys.argv) > 5 else "sync"
+if TOKEN == "-":
+    TOKEN = os.environ.get("STUB_TOKEN", "")
 RESULTS, LOCK, SEQ = {}, threading.Lock(), [0]
 ADDR, SOCK = os.environ.get("STUB_ADDR"), os.environ.get("STUB_SOCKET")
 # receiver entry names: the default, plus one more when STUB_RECV_NAME is set
