@@ -77,7 +77,7 @@ plugin ok_p 'echo "OK - all fine | a=1;;;0;10"; exit 0'
 plugin warn_p 'echo "WARNING - getting full"; exit 1'
 plugin crit_p 'echo "CRITICAL - gone"; exit 2'
 plugin unk_p 'echo "UNKNOWN - cannot tell"; exit 3'
-plugin exit7_p 'echo boom; exit 7'
+plugin exit7_p 'echo oops; exit 7'
 plugin sig_p 'kill -9 $$'
 plugin args_p 'echo "OK - args"; for a in "$@"; do echo "[${a//|/<pipe>}]"; done'
 plugin stdin_p 'read -t 1 x; echo "OK - stdin=[${x:-}]"'
@@ -201,7 +201,7 @@ SPID="$(cat "$T/slow.pid" 2> /dev/null || echo 0)"
 for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$SPID" 2> /dev/null || break; sleep 0.1; done
 kill -0 "$SPID" 2> /dev/null && fail "timeout: the plugin's child is killed too" || pass "timeout: the plugin's child is killed too"
 nc exit7
-jis "exit 7: UNKNOWN, reason and output" '[$d->{checks}[0]{state}, $d->{checks}[0]{summary}]' '["UNKNOWN","exit code 7 is outside 0-3: boom"]'
+jis "exit 7: UNKNOWN, reason and output" '[$d->{checks}[0]{state}, $d->{checks}[0]{summary}]' '["UNKNOWN","exit code 7 is outside 0-3: oops"]'
 nc sig
 jis "killed by signal: UNKNOWN" '[$d->{checks}[0]{state}, $d->{checks}[0]{summary}]' '["UNKNOWN","killed by signal 9"]'
 nc missing

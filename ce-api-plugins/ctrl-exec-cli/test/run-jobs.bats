@@ -189,7 +189,7 @@ add_job() {
 }
 
 @test "keys other than schedule and runat are left to the job" {
-    add_job certs 'schedule = 0 2 * * *' 'agent = hestia-01' 'deploy = example.com web-01'
+    add_job certs 'schedule = 0 2 * * *' 'agent = app-01' 'deploy = example.com web-01'
     RUN_JOBS_NOW=$(at '2026-10-19 02:00') run bash "$RUN_JOBS"
     grep -q '^exit_code=0$' "$W/state/certs.state"
     run ! grep -q problem "$LOG"
@@ -337,7 +337,7 @@ explain() {
 @test "explain reports problems and exits 1" {
     add_job typo 'schedule = 0 2 * * mon'
     add_job never 'schedule = 0 0 30 2 *'
-    add_job blank 'agent = hestia-01'
+    add_job blank 'agent = app-01'
     add_job noexec 'schedule = 0 2 * * *'
     chmod 644 "$W/scripts/noexec.sh"
     add_job orphan

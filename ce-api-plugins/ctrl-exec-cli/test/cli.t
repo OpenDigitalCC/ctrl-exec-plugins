@@ -80,7 +80,7 @@ sub run_status {
         complete => 1,
         hosts    => {
             'web-01' => { status => 'done', exit => 0 },
-            'db-01'  => { status => 'done', exit => 3, stderr => "boom\n" },
+            'db-01'  => { status => 'done', exit => 3, stderr => "oops\n" },
         },
     });
     is($rc, 1, "async complete with a nonzero host exit -> rc 1");

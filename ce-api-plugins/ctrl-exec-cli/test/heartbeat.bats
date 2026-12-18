@@ -101,10 +101,10 @@ fleet() {
 }
 
 @test "discovery failing is reported as an API failure" {
-    echo "boom" > "$W/discovery.fail"
+    echo "oops" > "$W/discovery.fail"
     run bash "$HEARTBEAT"
     [ "$status" -eq 1 ]
-    [ "$output" = 'status=fail api=down error="discovery: boom"' ]
+    [ "$output" = 'status=fail api=down error="discovery: oops"' ]
 }
 
 @test "zero registered agents: warn, never ok" {

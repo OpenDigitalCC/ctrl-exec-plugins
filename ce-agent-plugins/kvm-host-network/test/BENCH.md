@@ -54,7 +54,7 @@ command.
 
 ## Bench answers (2026-12-01, Debian 13, ifupdown, libvirt, agent 0.14.11)
 
-The first bench run (T-111, `hps-testbench/runs/2026-12-01-kvm-host-network-proof.md`)
+The first bench run (T-111, the bench log of 2026-12-01)
 answered the formats and found four defects, fixed in this version.
 
 - `ip -o -d link`: one line per link; the detail fields follow a literal `\`

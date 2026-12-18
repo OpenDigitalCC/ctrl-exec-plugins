@@ -7,7 +7,7 @@ brand: odcc
 # kvm-vm - design
 
 Design only. Nothing is built yet. The requirements come from R-057 (the
-"kvm" section and "What would make any command usable from HPS"). The
+"kvm" section and "What would make any command usable from a cluster manager"). The
 conventions are those of `kvm-host-network` and `openwrt`, of `CONTRIBUTING.md`,
 of `SCHEMA-SIDECAR.md` and of the agent's `scripts.conf`.
 
@@ -22,8 +22,8 @@ The plugin manages libvirt guests (`qemu:///system`) on one Debian host:
 - whole host disks, volumes, NICs and PCI devices handed to it
 - snapshots of its volumes
 
-It serves two kinds of host: a virtualisation host that HPS does not manage
-(a VM host, a GPU host), and the bootstrap layer of an HPS disk host, which
+It serves two kinds of host: a virtualisation host that the cluster manager does not manage
+(a VM host, a GPU host), and the bootstrap layer of a cluster disk host, which
 starts one cluster VM with whole disks and devices.
 
 The plugin does not:
@@ -32,7 +32,7 @@ The plugin does not:
   definition, no command run in a guest, and no file read from a guest's
   disk.
 - do live migration.
-- run on HPS's own nodes, which keep their own scripts. Nothing in the
+- run on the cluster manager's own nodes, which keep their own scripts. Nothing in the
   plugin detects this. The host's `scripts.conf` simply does not list it.
 - prepare the host: kernel command line (IOMMU), vfio modules, huge pages,
   package installation and libvirt configuration. `kvm-vm-host-info` reports
@@ -190,7 +190,7 @@ Phase 1 is R-057's bootstrap short list, together with:
 - the detach half of each attach it lists, because an attach needs its undo
 - `kvm-vm-host-devices`, because a device attach needs it to choose a device
 
-Phase 2 is what a host that HPS does not manage needs. Phase 3 is the rest.
+Phase 2 is what a host that the cluster manager does not manage needs. Phase 3 is the rest.
 
 | Script | Subcommands | Changes | Phase | R-057 |
 |---|---|---|---|---|
@@ -764,9 +764,9 @@ What the tests cover:
 - the sidecars against the scripts (argv and enum against dispatch)
 - `install.sh` in a temporary root
 
-### Bench (HPS testbench KVM host VM)
+### Bench (testbench KVM host VM)
 
-The HPS testbench KVM host is a Debian 13 VM. It has no nested KVM, so
+The testbench KVM host is a Debian 13 VM. It has no nested KVM, so
 guests run under QEMU TCG (`--accel tcg`), as in the `kvm-host-network`
 bench. The steps go in `test/BENCH.md`, run through ctrl-exec with the two
 profiles, starting from a recorded baseline:
@@ -821,7 +821,7 @@ The bench cannot prove:
 - a whole physical disk under load
 
 These are proved on the first real host: a GPU host for passthrough, or an
-HPS disk host's bootstrap layer for `byid:` disks, a passed-through
+a cluster disk host's bootstrap layer for `byid:` disks, a passed-through
 controller and NIC, autostart after a power cut, and the watchdog reset. The
 plugin is marked "bench-proven (TCG)" until then.
 

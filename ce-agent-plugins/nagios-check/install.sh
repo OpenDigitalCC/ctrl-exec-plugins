@@ -4,7 +4,7 @@
 #   install.sh [--script-dir DIR] [--dry-run]
 #
 # Run as root from a copy of this plugin folder. --script-dir is where the
-# agent script goes (default /opt/ctrl-exec-scripts; cloudient uses
+# agent script goes (default /opt/ctrl-exec-scripts; a client project uses
 # /srv/scripts). --dry-run checks everything and changes nothing.
 #
 # Nothing a host already has is overwritten without being asked: an existing

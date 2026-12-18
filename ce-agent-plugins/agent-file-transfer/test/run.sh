@@ -446,20 +446,20 @@ if [ "$have_all" = 1 ]; then
   stop_stub
 
   # --script x-y: the same three runs name x-y, and none names the default
-  export STUB_RECV_NAME=agent-file-receive-boomlab
+  export STUB_RECV_NAME=agent-file-receive-app
   start_stub sync
   unset STUB_RECV_NAME
   P="$(freeport)"; PORTS="$PORTS|$P"; O="$W/script/b.tar.gz"
   out="$(CTRL_EXEC_API_URL=$API CTRL_EXEC_TOKEN=sekrit timeout 60 "$DIR/ce-push-blob" \
       --host 127.0.0.1 --file "$W/a.tar.gz" --output "$O" --port "$P" --timeout 60 \
-      --script agent-file-receive-boomlab 2>&1)"; rc=$?
+      --script agent-file-receive-app 2>&1)"; rc=$?
   ok "--script: push to a second entry completes" 0 "$rc"
   cmp -s "$W/a.tar.gz" "$O" && r=same || r=differs
   ok "--script: the file arrives intact" same "$r"
-  ok "--script: the start run names the entry" 1 "$(grep -c 'run script=agent-file-receive-boomlab args=\["--port"' "$W/log" || true)"
-  ok "--script: the status runs name the entry" ge1 "$([ "$(grep -c 'run script=agent-file-receive-boomlab args=\["--status"' "$W/log" || true)" -ge 2 ] && echo ge1 || echo less)"
+  ok "--script: the start run names the entry" 1 "$(grep -c 'run script=agent-file-receive-app args=\["--port"' "$W/log" || true)"
+  ok "--script: the status runs name the entry" ge1 "$([ "$(grep -c 'run script=agent-file-receive-app args=\["--status"' "$W/log" || true)" -ge 2 ] && echo ge1 || echo less)"
   ok "--script: no run names the default entry" 0 "$(grep -c 'run script=agent-file-receive args=' "$W/log" || true)"
-  case "$out" in *"Dispatching agent-file-receive-boomlab to"*) r=named;; *) r="missing: $out";; esac
+  case "$out" in *"Dispatching agent-file-receive-app to"*) r=named;; *) r="missing: $out";; esac
   ok "--script: the progress line names the entry" named "$r"
   stop_stub
 

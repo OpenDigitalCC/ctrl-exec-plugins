@@ -22,7 +22,7 @@ use CtrlExecMCP::Server;
     sub new { bless {}, shift }
     sub call {
         my ($self, $name, $args) = @_;
-        die "boom\n" if $name eq 'explode';
+        die "oops\n" if $name eq 'explode';
         return { content => [ { type => 'text', text => "ran $name" } ] };
     }
 }
@@ -122,7 +122,7 @@ sub init { $_[0]->handle({ jsonrpc => '2.0', id => 0, method => 'initialize', pa
         params => { name => 'explode' } });
     ok !exists $r->{error}, 'execution failure is not a JSON-RPC error';
     ok $r->{result}{isError}, 'execution failure sets isError';
-    like $r->{result}{content}[0]{text}, qr/boom/, 'failure detail surfaced';
+    like $r->{result}{content}[0]{text}, qr/oops/, 'failure detail surfaced';
 }
 
 # --- unknown method -> method not found ---
@@ -197,7 +197,7 @@ sub init { $_[0]->handle({ jsonrpc => '2.0', id => 0, method => 'initialize', pa
     our @ISA = ('FakeRunner');
     sub call_async {
         my ($self, $name, $args, $ctx, $done) = @_;
-        return $done->(undef, "boom\n") if $name eq 'explode';
+        return $done->(undef, "oops\n") if $name eq 'explode';
         $ctx->{io}->(sub { 1 }, sub { $done->({ content => [ { type => 'text', text => "ran $name" } ] }) });
     }
 }
@@ -252,7 +252,7 @@ sub run_async {
     is $r->{error}{code}, CtrlExecMCP::JsonRpc::JR_INVALID_PARAMS(), 'async: missing name -> -32602';
 
     ($r) = run_async($s, { jsonrpc => '2.0', id => 7, method => 'tools/call', params => { name => 'explode' } });
-    ok $r->{result}{isError} && $r->{result}{content}[0]{text} =~ /tool execution failed: boom/,
+    ok $r->{result}{isError} && $r->{result}{content}[0]{text} =~ /tool execution failed: oops/,
         'async: runner failure -> isError result';
 
     ($r) = run_async($s, { jsonrpc => '2.0', id => 8, method => 'resources/list' });

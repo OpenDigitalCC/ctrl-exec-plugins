@@ -826,13 +826,13 @@ exit 2 before anything runs. One agent that carries two applications has two
 entries for the one script, each with its own profile:
 
 ```
-agent-file-receive         = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=odoo-dev-transfer-in
-agent-file-receive-boomlab = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=boomlab-transfer-in
+agent-file-receive         = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=web-transfer-in
+agent-file-receive-app = /opt/ctrl-exec-scripts/agent-file-receive.sh profile=app-transfer-in
 ```
 
 ```
-ce-push-blob --host app-01 --file ./site.tar.gz --output /srv/boomlab/transfer/in/site.tar.gz \
-  --port 9100 --script agent-file-receive-boomlab
+ce-push-blob --host app-01 --file ./site.tar.gz --output /srv/app/transfer/in/site.tar.gz \
+  --port 9100 --script agent-file-receive-app
 ```
 
 Without `--script` the push goes to `agent-file-receive`, whose profile is the

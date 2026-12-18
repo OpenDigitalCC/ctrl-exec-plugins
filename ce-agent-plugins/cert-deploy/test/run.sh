@@ -534,7 +534,7 @@ for a in "$@"; do
 done
 echo "$rec" >> "$CALLS"
 case $script in
-    ctrl-exec-hestia)
+    ctrl-exec-hestia) # ce-names: ok
         case ${ISSUE_MODE:-ok} in
             silent)   # exit 1, nothing on stderr, a key on stdout (the field case)
                 jq -n '{ok:true,results:[{exit:1,stdout:"### CERT ###\n-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n### KEY ###\n-----BEGIN PRIVATE KEY-----\nKEYDATA-SECRET\n-----END PRIVATE KEY-----\nKEYDATA-SECRET-LINE\ncertificate validity for example.test: 64% used | No renewal required\n",stderr:""}]}'
@@ -594,7 +594,7 @@ STUB
         env PATH="$J/bin:$PATH" TMPDIR="$SDIR/tmp" CALLS="$SDIR/calls" SYSLOG="$SDIR/syslog" D="$SDIR" \
             CERT_OUTPUT_DIR="$SDIR/out" VERIFY_WAIT=0 "$@" \
             bash "$SDIR/deploy-cert.sh" ${filter:+"$filter"} > "$SDIR/stdout" 2>&1 || RC=$?
-        CALLS_TXT="$(grep -v ctrl-exec-hestia "$SDIR/calls" 2> /dev/null)"
+        CALLS_TXT="$(grep -v ctrl-exec-hestia "$SDIR/calls" 2> /dev/null)" # ce-names: ok
         LOG_TXT="$(cat "$SDIR/syslog" 2> /dev/null)"
     }
     count() { grep -c -- "$2" <<< "$1"; }   # count <text> <fixed pattern>

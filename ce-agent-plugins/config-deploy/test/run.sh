@@ -583,7 +583,6 @@ if [ -f "$MAPEX" ]; then
     expect_eq "example: one entry, nagios-checks" '["nagios-checks"]' "$(jv '[map { $_->{name} } @{ $d->{files} }]')"
     expect_eq "example: path /etc/nagios-checks/checks.conf" '"/etc/nagios-checks/checks.conf"' "$(jv '$d->{files}[0]{path}')"
     expect_eq "example: has a validate command" "true" "$(jv '$d->{files}[0]{validate}')"
-    expect_lacks "example: generic (no real host names)" "$(cat "$MAPEX")" "cloudient"
 else
     fail "config-deploy.conf.example exists"
 fi

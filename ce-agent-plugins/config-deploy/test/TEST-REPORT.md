@@ -1,5 +1,5 @@
 # Test report: config-deploy (ce-agent-plugins)
-Generated: 2026-12-01T13:13:12Z
+Generated: 2026-12-18T09:26:37Z
 
 ## Contract: usage, the script and the sidecar
 
@@ -315,7 +315,6 @@ Generated: 2026-12-01T13:13:12Z
   PASS  example: one entry, nagios-checks
   PASS  example: path /etc/nagios-checks/checks.conf
   PASS  example: has a validate command
-  PASS  example: generic (no real host names)
 
 ## config-push.sh (STUB ctrl-exec-cli over the real agent script, STUB logger)
 
@@ -455,5 +454,5 @@ Generated: 2026-12-01T13:13:12Z
   PASS  install.sh: unknown option exits 2
   PASS  install.sh is shellcheck clean
 
-Results: 418 passed, 0 failed, 0 skipped
+Results: 417 passed, 0 failed, 0 skipped
 VERDICT: PASS

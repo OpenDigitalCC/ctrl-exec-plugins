@@ -62,7 +62,7 @@ use CtrlExecMCP::Api;
 
 # --- failure -> ok false, data undef-safe ---
 {
-    my $ua = FakeUA->new({ success => 0, status => 500, content => 'boom' });
+    my $ua = FakeUA->new({ success => 0, status => 500, content => 'oops' });
     my $api = CtrlExecMCP::Api->new(ua => $ua);
     my $res = $api->status('r1');
     ok !$res->{ok},        'unsuccessful response -> ok false';

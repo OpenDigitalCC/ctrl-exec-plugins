@@ -79,7 +79,7 @@ EOF
 cat > "$B/ifdown" <<'EOF'
 #!/bin/bash
 echo "ifdown $*" >> "$STUB_LOG"
-[ -f "$STUB_DATA/ifdown.fail" ] && { echo "ifdown: boom" >&2; exit 1; }
+[ -f "$STUB_DATA/ifdown.fail" ] && { echo "ifdown: oops" >&2; exit 1; }
 id="${1#br-}"
 grep -Ev "^[0-9]+: (br-$id|vlan$id)[@:]" "$STUB_DATA/links" > "$STUB_DATA/links.new" || true
 mv "$STUB_DATA/links.new" "$STUB_DATA/links"

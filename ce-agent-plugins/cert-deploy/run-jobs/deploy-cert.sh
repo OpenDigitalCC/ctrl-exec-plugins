@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deploy-cert.sh
-# Issues SSL certificates via a Hestia ctrl-exec agent, deploys the resulting
+# Issues SSL certificates via a Hestia ctrl-exec agent, deploys the resulting # ce-names: ok
 # cert, key, and CA to destination agents, then restarts the services that
 # use them.
 #
@@ -9,7 +9,7 @@
 #
 # conf keys:
 #   schedule    = <cron expression>
-#   agent       = <hestia agent hostname>
+#   agent       = <hestia agent hostname> # ce-names: ok
 #   certificate = <domain> [wildcard]
 #   target      = <name> <dest-agent> <target-dir> <group|-> [named|pem]
 #   deploy      = <domain> <target-name>
@@ -46,7 +46,7 @@
 # another host.
 #
 # Environment overrides:
-#   CE_AGENT_SCRIPT    agent script on Hestia (default: ctrl-exec-hestia)
+#   CE_AGENT_SCRIPT    agent script on Hestia (default: ctrl-exec-hestia) # ce-names: ok
 #   CE_DEPLOY_SCRIPT   agent script on destination hosts (default: agent-cert-deploy)
 #   CE_RESTART_SCRIPT  agent script for restarts (default: agent-service-restart)
 #   CE_CHECK_SCRIPT    agent script for verify (default: agent-cert-check)
@@ -64,7 +64,7 @@ umask 077
 
 SYSLOG_TAG="run-jobs.deploy-cert"
 CERT_OUTPUT_DIR="${CERT_OUTPUT_DIR:-/tmp/ssl-renewal}"
-CE_AGENT_SCRIPT="${CE_AGENT_SCRIPT:-ctrl-exec-hestia}"
+CE_AGENT_SCRIPT="${CE_AGENT_SCRIPT:-ctrl-exec-hestia}" # ce-names: ok
 CE_DEPLOY_SCRIPT="${CE_DEPLOY_SCRIPT:-agent-cert-deploy}"
 CE_RESTART_SCRIPT="${CE_RESTART_SCRIPT:-agent-service-restart}"
 CE_CHECK_SCRIPT="${CE_CHECK_SCRIPT:-agent-cert-check}"
@@ -141,7 +141,7 @@ done
 
 mkdir -p "$CERT_OUTPUT_DIR"
 
-# Extract a named section from Hestia stdout
+# Extract a named section from Hestia stdout # ce-names: ok
 # Usage: extract_section <stdout> <SECTION>
 extract_section() {
     local content="$1"

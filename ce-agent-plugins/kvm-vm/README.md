@@ -35,7 +35,7 @@ changes, undefine, suspend, stats and confinement are later phases.
 
 Status
 : bench-proven (TCG) is the target; see Tests for what has been proven
-  where. A real host (a GPU host for passthrough, or an HPS disk host's
+  where. A real host (a GPU host for passthrough, or a cluster disk host's
   bootstrap layer) proves the `kvm` accelerator, real passthrough and
   autostart after a power cut.
 
@@ -407,5 +407,5 @@ QEMU TCG.
   record comparison treats an `itco,reset` watchdog the record does not name
   as that one.
 - The plugin does not look inside a guest (no guest agent channel), does no
-  live migration, and is not for HPS's own nodes (their `scripts.conf` does
+  live migration, and is not for the cluster manager's own nodes (their `scripts.conf` does
   not list it).
