@@ -99,19 +99,19 @@ info "before the serve: example.com asked on the wan address: $(echo "$r" | tr '
 has "  the main instance recurses there: its upstream answers" "$r" "93.184.216.34"
 
 # --- the plugin makes the configuration -----------------------------------------------------
-go dns_domain openwrt-dns-domain-change set --domain lab.hps
-go dns_address openwrt-dns-address-change add --name web.lab.hps --address 192.0.2.50
-go dns_host openwrt-dns-host-change add --name nas.lab.hps --address 10.20.30.40
+go dns_domain openwrt-dns-domain-change set --domain site.example.lan
+go dns_address openwrt-dns-address-change add --name web.site.example.lan --address 192.0.2.50
+go dns_host openwrt-dns-host-change add --name nas.site.example.lan --address 10.20.30.40
 snap hostrec
 # the names, asked on the LAN address of the one instance (the serve script's own checks are in
 # container-0324-dns.sh)
-r="$(q leasehost.lab.hps 10.77.1.1)"
+r="$(q leasehost.site.example.lan 10.77.1.1)"
 has "a lease name" "$r" "10.77.1.50"
-r="$(q web.lab.hps 10.77.1.1)"
+r="$(q web.site.example.lan 10.77.1.1)"
 has "an address entry" "$r" "192.0.2.50"
-r="$(q deep.sub.web.lab.hps 10.77.1.1)"
+r="$(q deep.sub.web.site.example.lan 10.77.1.1)"
 has "  and its wildcard" "$r" "192.0.2.50"
-r="$(q nas.lab.hps 10.77.1.1)"
+r="$(q nas.site.example.lan 10.77.1.1)"
 has "a host record, a private address" "$r" "10.20.30.40"
 r="$(q example.com 10.77.1.1)"
 has "a name outside the domain recurses to the upstream" "$r" "93.184.216.34"
@@ -138,8 +138,8 @@ r="$(q priv.fwd.test 10.77.1.1)"
 lacks "forwarder removed: no answer again" "$r" "10.1.2.3"
 kill "$(cat /tmp/upstream1.pid)" "$(cat /tmp/upstream2.pid)" 2> /dev/null
 
-go dns_host openwrt-dns-host-change remove --name nas.lab.hps
-go dns_address openwrt-dns-address-change remove --name web.lab.hps
+go dns_host openwrt-dns-host-change remove --name nas.site.example.lan
+go dns_address openwrt-dns-address-change remove --name web.site.example.lan
 go dns_domain openwrt-dns-domain-change clear
 same base "the domain, the address entry, the host record and the forwarders, all undone: dhcp, firewall and network byte for byte as they were"
 mv /sbin/ujail.off /sbin/ujail 2> /dev/null

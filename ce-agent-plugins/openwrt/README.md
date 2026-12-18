@@ -1206,8 +1206,8 @@ adds `forwarders`, `rebind`, `serve` and `aliases` (the `cname` sections: `alias
   instance (0.3.23) exists (deny it first). A domain change moves the serve instances
   with it. `clear` with no domain: exit 4. The stored `domain` and `local`
   are compared with DOMAIN and with the marker without regard to case, as
-  DNS compares names: `domain 'Aidev.lab.hps'` with `local '/aidev.lab.hps/'`
-  is `NO CHANGE` for `aidev.lab.hps`. The stock pair is `lan` and `/lan/`
+  DNS compares names: `domain 'Site.example.lan'` with `local '/site.example.lan/'`
+  is `NO CHANGE` for `site.example.lan`. The stock pair is `lan` and `/lan/`
   exactly.
 
 `openwrt-dns-address-change.sh add --name NAME --address IPV4 | remove --name NAME | list [--json]`
@@ -1221,9 +1221,9 @@ adds `forwarders`, `rebind`, `serve` and `aliases` (the `cname` sections: `alias
   The `address` and `ce_dns_address` lists are rewritten whole, so a remove
   gives back the lists as they were (an emptied list is deleted). Names are
   compared without regard to case, as DNS compares them (LuCI keeps
-  capitals): an entry `/Lab.aidev.lab.hps/...` is an entry for
-  `lab.aidev.lab.hps`, and a domain stored as `Aidev.lab.hps` holds
-  `x.aidev.lab.hps`. Of two entries for NAME in different case the one
+  capitals): an entry `/Lab.site.example.lan/...` is an entry for
+  `lab.site.example.lan`, and a domain stored as `Site.example.lan` holds
+  `x.site.example.lan`. Of two entries for NAME in different case the one
   written exactly as NAME is taken; the output shows an entry as stored.
 
 ### Letting an outside zone ask the router's dnsmasq
@@ -1398,7 +1398,7 @@ serve: exit 4.
   the alias has the address the target has now: a target that is known only
   from a DHCP lease follows the lease, and a lease that changes address moves
   the alias with it, with no change to the alias. The alias may be outside the
-  router's domain (`registry.aidev.internal` for `node1.lab.hps`). `add` makes
+  router's domain (`registry.example.internal` for `node1.example.lan`). `add` makes
   `dhcp.cealias_<ALIAS>` (each `.` and `-` as `_`; `_2`, `_3` when that name is
   taken): a `config cname` section with `option cname ALIAS`, `option target
   NAME` and `option ce_managed 'openwrt-dns-alias'`. `remove` deletes the
@@ -1438,11 +1438,11 @@ filter_dnsmasq cname dhcp_cname_add "$cfg"`) and at lines 777-788 on 25.12.6
 
 Wildcards are refused, with the reason in the message. `dnsmasq --help` of
 2.90 (24.10.4) and 2.93 (25.12.6) shows `--cname=<alias>,<target>[,<ttl>]`, no
-wildcard form. Both versions start with `cname=*.wild.aidev.internal,T`
-without a complaint, and then answer nothing for `a.wild.aidev.internal` or
-`wild.aidev.internal` (REFUSED; tested with both images' dnsmasq, a lease
+wildcard form. Both versions start with `cname=*.wild.example.internal,T`
+without a complaint, and then answer nothing for `a.wild.example.internal` or
+`wild.example.internal` (REFUSED; tested with both images' dnsmasq, a lease
 name as the target): the `*` is a literal character of
-the alias, which only the query for the name `*.wild.aidev.internal` itself
+the alias, which only the query for the name `*.wild.example.internal` itself
 matches. A wildcard that follows a lease does not exist in dnsmasq; name each
 alias. (`openwrt-dns-address-change` answers a wildcard, but with a fixed IPv4
 address, so it cannot follow a lease.)
@@ -1452,8 +1452,8 @@ dnsmasq knows itself, from a host record, a DHCP lease (the host name, and
 `host.DOMAIN` when a domain is set) or another `cname`. When it knows none by
 that name (a lease that has not been issued yet, a client that has gone, the
 wrong spelling) the alias still answers, with the CNAME record to the target
-and no address record: a lookup gives `registry.aidev.internal canonical name =
-node1.lab.hps` and nothing more, and a client cannot connect. The alias
+and no address record: a lookup gives `registry.example.internal canonical name =
+node1.example.lan` and nothing more, and a client cannot connect. The alias
 answers with an address from the moment the target has a lease, with no change
 to the alias (shown in the container test). The script does not look for the
 target: a lease that is not there yet cannot be seen, so a target dnsmasq does

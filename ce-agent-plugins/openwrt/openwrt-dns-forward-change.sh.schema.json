@@ -17,7 +17,7 @@
       },
       "domain": {
         "type": "string",
-        "description": "The domain to forward, in lower case, such as aidev-lan.lab.hps.",
+        "description": "The domain to forward, in lower case, such as site-lan.example.net.",
         "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
         "maxLength": 253
       },

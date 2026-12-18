@@ -123,7 +123,7 @@ snap base
 info "the image's dhcp config, main instance: $(uci -q show dhcp.@dnsmasq[0] | grep -v "^dhcp.@dnsmasq\[0\]=" | sed 's/^dhcp.@dnsmasq\[0\]\.//' | tr '\n' ' ')"
 
 # --- T-158 (R-072): a second dnsmasq instance already bound to the zone -----------------------------
-# aidev-edge: dhcp.dns_lan (interface lan, notinterface wan) and dhcp.dns_wan (interface wan). 0.3.26's allow
+# edge-router: dhcp.dns_lan (interface lan, notinterface wan) and dhcp.dns_wan (interface wan). 0.3.26's allow
 # took wan out of dns_lan's notinterface list and put it in its interface list: both instances then bind the
 # wan address, dns_lan dies "failed to create listening socket ... Address in use" and nothing answers on the
 # LAN. 0.3.27: allow refuses (nothing changed), and the confirm proves dnsmasq answers before it keeps a change.
@@ -215,8 +215,8 @@ lacks "  no serve record left" "$(uci -q show dhcp)" "ce_serve"
 # set with dnsmasq healthy is kept and the LAN still answers; a clear followed by dnsmasq stopped before the confirm
 # is rolled back, the domain as it was and dnsmasq answering again.
 semsnap one
-go dns_domain openwrt-dns-domain-change set --domain aidev.lab.hps
-check "domain set: kept, the domain is in the config" "aidev.lab.hps" "$(uci -q get dhcp.dns_lan.domain)"
+go dns_domain openwrt-dns-domain-change set --domain site.example.lan
+check "domain set: kept, the domain is in the config" "site.example.lan" "$(uci -q get dhcp.dns_lan.domain)"
 answers "  the LAN address still answers after the confirm (the health check passed)" localhost 10.77.1.1 127.0.0.1
 semsnap domset
 r openwrt-dns-domain-change clear
@@ -239,11 +239,11 @@ semsame domset "  dhcp, firewall and network as before the clear (the domain is 
 # --- T-160: the host script carries the same check -----------------------------------------------------
 # add is kept (confirm dns_host) and the LAN address answers the new name; a remove followed by dnsmasq unable to start
 # is rolled back at the confirm: the record is back and the dhcp config equals the config before the remove.
-go dns_host openwrt-dns-host-change add --name box.aidev.lab.hps --address 10.77.1.60
-check "host add: kept, the record is in the config" "10.77.1.60" "$(uci -q get dhcp.cedns_box_aidev_lab_hps.ip)"
-answers "  the LAN address answers the new name after the confirm (the health check passed)" box.aidev.lab.hps 10.77.1.1 10.77.1.60
+go dns_host openwrt-dns-host-change add --name box.site.example.lan --address 10.77.1.60
+check "host add: kept, the record is in the config" "10.77.1.60" "$(uci -q get dhcp.cedns_box_site_example_lan.ip)"
+answers "  the LAN address answers the new name after the confirm (the health check passed)" box.site.example.lan 10.77.1.1 10.77.1.60
 snap hostadd
-r openwrt-dns-host-change remove --name box.aidev.lab.hps
+r openwrt-dns-host-change remove --name box.site.example.lan
 check "host remove: applied" 0 "$RC"
 chmod -x /usr/sbin/dnsmasq
 /etc/init.d/dnsmasq stop > /dev/null 2>&1
@@ -256,5 +256,5 @@ lacks "  not CONFIRMED" "$OUT" "CONFIRMED"
 chmod +x /usr/sbin/dnsmasq
 /etc/init.d/dnsmasq restart > /dev/null 2>&1
 waitfor 20 sh -c 'netstat -lnu | grep -q "10.77.1.1:53"' && pass "  dnsmasq answers on the LAN address again" || fail "  dnsmasq answers on the LAN address again"
-answers "  the removed record is back: the name answers" box.aidev.lab.hps 10.77.1.1 10.77.1.60
+answers "  the removed record is back: the name answers" box.site.example.lan 10.77.1.1 10.77.1.60
 same hostadd "  dhcp, firewall and network byte for byte as before the remove (sha256)"

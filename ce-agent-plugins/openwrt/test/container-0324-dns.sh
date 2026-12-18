@@ -129,9 +129,9 @@ snap base
 info "the image's dhcp config, main instance: $(uci -q show dhcp.@dnsmasq[0] | grep -v "^dhcp.@dnsmasq\[0\]=" | sed 's/^dhcp.@dnsmasq\[0\]\.//' | tr '\n' ' ')"
 
 # --- the names the router answers ------------------------------------------------------------
-go dns_domain openwrt-dns-domain-change set --domain lab.hps
-go dns_address openwrt-dns-address-change add --name web.lab.hps --address 192.0.2.50
-go dns_host openwrt-dns-host-change add --name nas.lab.hps --address 10.20.30.40
+go dns_domain openwrt-dns-domain-change set --domain site.example.lan
+go dns_address openwrt-dns-address-change add --name web.site.example.lan --address 192.0.2.50
+go dns_host openwrt-dns-host-change add --name nas.site.example.lan --address 10.20.30.40
 snap names
 oneproc "one dnsmasq process, one generated config"
 has "  its --local-service (stock localservice 1) is in the generated config" "$(conf)" "local-service"
@@ -143,17 +143,17 @@ has "allow: the main instance line says nothing changed on it" "$GOOUT" "main in
 has "  localservice untouched, wan answered already" "$GOOUT" "unchanged (it answers on wan already)"
 lacks "  no second instance made" "$(uci -q show dhcp | grep ceserve)" "ceserve_wan=dnsmasq"
 has "  the rule" "$GOOUT" "firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.77.2.0/24 ACCEPT"
-answers "a lease name, asked on the wan address" leasehost.lab.hps 10.77.2.1 10.77.1.50
+answers "a lease name, asked on the wan address" leasehost.site.example.lan 10.77.2.1 10.77.1.50
 oneproc "one dnsmasq process, one generated config"
-r="$(q web.lab.hps 10.77.2.1)"
+r="$(q web.site.example.lan 10.77.2.1)"
 has "an address entry" "$r" "192.0.2.50"
-r="$(q deep.sub.web.lab.hps 10.77.2.1)"
+r="$(q deep.sub.web.site.example.lan 10.77.2.1)"
 has "  and its wildcard" "$r" "192.0.2.50"
-r="$(q nas.lab.hps 10.77.2.1)"
+r="$(q nas.site.example.lan 10.77.2.1)"
 has "a host record, a private address" "$r" "10.20.30.40"
 r="$(q example.com 10.77.2.1)"
 has "a name outside the domain is answered too (recursion for the source, the firewall rule is the control)" "$r" "93.184.216.34"
-r="$(q leasehost.lab.hps 10.77.1.1)"
+r="$(q leasehost.site.example.lan 10.77.1.1)"
 has "the LAN still answers: a lease name" "$r" "10.77.1.50"
 r="$(q example.com 10.77.1.1)"
 has "  and recurses" "$r" "93.184.216.34"
@@ -168,7 +168,7 @@ check "run it again: NO CHANGE" "0|NO CHANGE" "$(r openwrt-dns-serve-change allo
 go dns_serve openwrt-dns-serve-change deny --zone wan
 same names "deny: dhcp, firewall and network byte for byte as before allow (sha256)"
 oneproc "  one dnsmasq process, one generated config"
-r="$(q leasehost.lab.hps 10.77.1.1)"
+r="$(q leasehost.site.example.lan 10.77.1.1)"
 has "  the LAN answers" "$r" "10.77.1.50"
 
 # --- B: wan in the main instance's notinterface list (it does not answer there) -----------------
@@ -178,16 +178,16 @@ restart_dnsmasq
 snap nif
 has "the main instance's config keeps dnsmasq off the wan device" "$(conf)" "except-interface=dmwan"
 lacks "  it does not hold the wan address" "$(udp53)" "10.77.2.1:53"
-r="$(q leasehost.lab.hps 10.77.2.1)"
+r="$(q leasehost.site.example.lan 10.77.2.1)"
 lacks "  and a query there is not answered" "$r" "10.77.1.50"
 go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.77.2.0/24
 has "allow: wan out of notinterface" "$GOOUT" "notinterface -wan"
 has "  the uci list is gone" "$(uci -q show dhcp.@dnsmasq[0] | grep notinterface | wc -l | tr -d ' ')" "0"
-answers "the lease name answered on the wan address once the change is confirmed (no second instance to start)" leasehost.lab.hps 10.77.2.1 10.77.1.50
+answers "the lease name answered on the wan address once the change is confirmed (no second instance to start)" leasehost.site.example.lan 10.77.2.1 10.77.1.50
 lacks "  the generated config no longer has --except-interface for it" "$(conf)" "except-interface=dmwan"
 oneproc "  one dnsmasq process, one generated config"
 answers "  recursion answered for the source" example.com 10.77.2.1 93.184.216.34
-r="$(q leasehost.lab.hps 10.77.1.1)"
+r="$(q leasehost.site.example.lan 10.77.1.1)"
 has "  the LAN answers" "$r" "10.77.1.50"
 go dns_serve openwrt-dns-serve-change deny --zone wan
 same nif "deny: the three files byte for byte as before allow, wan in notinterface again (sha256)"
@@ -197,7 +197,7 @@ waitfor 15 sh -c '! netstat -lnu | grep -q "10.77.2.1:53"' && pass "  and the ma
 r openwrt-dns-serve-change allow --zone wan --src-ip 10.77.2.0/24 --window 10
 has "rollback path: allow, not confirmed" "$OUT" "APPLIED - rollback in 10 s unless confirmed: openwrt-network-confirm confirm dns_serve"
 if nftok; then rule_in && pass "  the rule is loaded when the script returns" || fail "  the rule is loaded when the script returns"; fi
-lat_ms leasehost.lab.hps 10.77.2.1 10.77.1.50
+lat_ms leasehost.site.example.lan 10.77.2.1 10.77.1.50
 [ "$LATOK" = 1 ] && [ "$LAT" -lt "$LAT_MAX" ] && pass "  inside the window the first query answers in $LAT ms (limit $LAT_MAX ms)" || fail "  inside the window the first query answers within $LAT_MAX ms" "answered=$LATOK, $LAT ms"
 waitfor 40 sh -c '! netstat -lnu | grep -q "10.77.2.1:53"' && pass "  not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)" || fail "  not confirmed: after the window the zone stops answering" "$(udp53)"
 if nftok; then waitfor 20 sh -c '! nft list chain inet fw4 input_wan | grep -q "10.77.2.0/24"' && pass "  and the firewall rule is gone" || fail "  and the firewall rule is gone"; fi
@@ -218,7 +218,7 @@ snap ifl
 lacks "an interface list: the main instance does not hold the wan address" "$(udp53)" "10.77.2.1:53"
 go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.77.2.0/24
 has "allow: wan added to the list" "$GOOUT" "interface +wan"
-answers "the lease name answered on the wan address after the change" leasehost.lab.hps 10.77.2.1 10.77.1.50
+answers "the lease name answered on the wan address after the change" leasehost.site.example.lan 10.77.2.1 10.77.1.50
 has "  interface=dmwan in the generated config" "$(conf)" "interface=dmwan"
 go dns_serve openwrt-dns-serve-change deny --zone wan
 same ifl "deny: the three files byte for byte as before allow (sha256)"
@@ -235,7 +235,7 @@ has "stock: --local-service is in the generated config" "$(conf)" "local-service
 go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
 has "allow from a source across a router: localservice 1 -> 0" "$GOOUT" "localservice 1 -> 0"
 lacks "  --local-service is gone from the generated config" "$(conf)" "local-service"
-answers "  still answering" leasehost.lab.hps 10.77.2.1 10.77.1.50
+answers "  still answering" leasehost.site.example.lan 10.77.2.1 10.77.1.50
 oneproc "  one dnsmasq process, one generated config"
 go dns_serve openwrt-dns-serve-change deny --zone wan
 same names3 "deny: the three files byte for byte as before allow (sha256)"
@@ -248,7 +248,7 @@ has "  --local-service is back in the generated config" "$(conf)" "local-service
 r openwrt-dns-serve-change allow --zone wan --src-ip 10.77.2.0/24
 check "allow (not confirmed yet): exits 0" 0 "$RC"
 if nftok; then rule_in && pass "allow: the firewall rule is loaded when the script returns (no wait)" || fail "allow: the firewall rule is loaded when the script returns" "fw4 holds no rule for 10.77.2.0/24"; else info "nft cannot be read here: the loaded rule is not shown"; fi
-lat_ms leasehost.lab.hps 10.77.2.1 10.77.1.50
+lat_ms leasehost.site.example.lan 10.77.2.1 10.77.1.50
 [ "$LATOK" = 1 ] && [ "$LAT" -lt "$LAT_MAX" ] && pass "  the first query answers in $LAT ms (limit $LAT_MAX ms)" || fail "  the first query answers within $LAT_MAX ms" "answered=$LATOK, $LAT ms"
 r openwrt-network-confirm confirm dns_serve
 has "  confirmed" "$OUT" "CONFIRMED"
@@ -277,7 +277,7 @@ legacy() {
     uci set dhcp.ceserve_wan.boguspriv=0
     uci set dhcp.ceserve_wan.cachesize=0
     uci set dhcp.ceserve_wan.leasefile=/tmp/dhcp.leases.ceserve_wan
-    uci add_list dhcp.ceserve_wan.server=/lab.hps/127.0.0.1
+    uci add_list dhcp.ceserve_wan.server=/site.example.lan/127.0.0.1
     uci add_list dhcp.@dnsmasq[0].notinterface=wan
     uci commit dhcp
     uci set firewall.ceserve_wan=rule
@@ -304,7 +304,7 @@ has "allow over it converts it: the instance said removed" "$GOOUT" "the 0.3.23 
 has "  the main instance's notinterface" "$GOOUT" "notinterface -wan"
 waitfor 10 sh -c '[ "$(ps | grep -c "[/]usr/sbin/dnsmasq")" = 1 ]' && pass "  one dnsmasq process (the removed instance's generated config stays on disk, nothing runs from it)" || fail "  one dnsmasq process" "$(ps | grep '[d]nsmasq')"
 lacks "  no ceserve_wan dnsmasq section" "$(uci -q show dhcp | grep 'ceserve_wan=')" "dnsmasq"
-answers "  the lease name answered on the wan address after the conversion" leasehost.lab.hps 10.77.2.1 10.77.1.50
+answers "  the lease name answered on the wan address after the conversion" leasehost.site.example.lan 10.77.2.1 10.77.1.50
 answers "  and recursion is answered for the source" example.com 10.77.2.1 93.184.216.34
 go dns_serve openwrt-dns-serve-change deny --zone wan
 same pre23 "deny of the converted serve: byte for byte as before 0.3.23's allow (sha256)"
@@ -313,12 +313,12 @@ go dns_serve openwrt-dns-serve-change deny --zone wan
 has "deny of a 0.3.23 serve: the instance removed" "$GOOUT" "the 0.3.23 serve instance dhcp.ceserve_wan removed"
 waitfor 20 sh -c '[ "$(ps | grep -c "[/]usr/sbin/dnsmasq")" = 1 ]' && pass "  one dnsmasq process again" || fail "  one dnsmasq process again" "$(ps | grep '[d]nsmasq')"
 same pre23 "  byte for byte as before 0.3.23's allow (sha256)"
-r="$(q leasehost.lab.hps 10.77.2.1)"
+r="$(q leasehost.site.example.lan 10.77.2.1)"
 has "  the main instance answers the wan address again" "$r" "10.77.1.50"
 
 kill "$(cat /tmp/upstream1.pid)" 2> /dev/null
-go dns_host openwrt-dns-host-change remove --name nas.lab.hps
-go dns_address openwrt-dns-address-change remove --name web.lab.hps
+go dns_host openwrt-dns-host-change remove --name nas.site.example.lan
+go dns_address openwrt-dns-address-change remove --name web.site.example.lan
 go dns_domain openwrt-dns-domain-change clear
 same base "everything undone: dhcp, firewall and network byte for byte as at the start (sha256)"
 mv /sbin/ujail.off /sbin/ujail 2> /dev/null

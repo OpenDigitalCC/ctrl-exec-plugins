@@ -18,7 +18,7 @@
       },
       "name": {
         "type": "string",
-        "description": "The DNS name in lower case, such as lab.aidev.lab.hps (add, remove).",
+        "description": "The DNS name in lower case, such as lab.site.example.lan (add, remove).",
         "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
         "maxLength": 253
       },

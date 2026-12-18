@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-17T22:33:40Z
+Generated: 2026-12-18T08:55:47Z
 
 ## Static checks
 
@@ -3637,7 +3637,7 @@ Generated: 2026-12-17T22:33:40Z
   PASS  openwrt-dns-host-change schema argv for {"action": "remove", "name": "nas", "address": "192.0.2.20", "preview": true} runs (exit 10)
   PASS  openwrt-dns-host-change schema argv for {"action": "remove", "name": "NAS", "preview": true} runs (exit 10)
   PASS  dns-host-change schema: the name pattern takes capitals (remove), and no other new character
-  PASS  openwrt-dns-alias-change schema argv for {"action": "remove", "name": "Registry.aidev.internal", "preview": true} runs (exit 4)
+  PASS  openwrt-dns-alias-change schema argv for {"action": "remove", "name": "Registry.example.internal", "preview": true} runs (exit 4)
   PASS  dns-alias-change schema: the name pattern takes capitals (remove), and no other new character; the target pattern does not
   PASS  openwrt-port-forward-list schema argv for {"json": true} runs (exit 0)
   PASS  openwrt-port-forward-change schema argv for {"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true} runs (exit 10)
@@ -3896,15 +3896,15 @@ Generated: 2026-12-17T22:33:40Z
 
   PASS  domain-change '' refused (exit 2)
   PASS  domain-change 'set' refused (exit 2)
-  PASS  domain-change 'clear --domain aidev.lab.hps' refused (exit 2)
-  PASS  domain-change 'set --domain Aidev.lab.hps' refused (exit 2)
+  PASS  domain-change 'clear --domain site.example.lan' refused (exit 2)
+  PASS  domain-change 'set --domain Site.example.lan' refused (exit 2)
   PASS  domain-change 'set --domain .lab' refused (exit 2)
-  PASS  domain-change 'set --domain lab..hps' refused (exit 2)
-  PASS  domain-change 'set --domain -lab.hps' refused (exit 2)
-  PASS  domain-change 'set --domain lab_hps' refused (exit 2)
-  PASS  domain-change 'set --domain aidev.lab.hps --window 5' refused (exit 2)
-  PASS  domain-change 'set --domain aidev.lab.hps --window 601' refused (exit 2)
-  PASS  domain-change 'set --domain aidev.lab.hps --bogus' refused (exit 2)
+  PASS  domain-change 'set --domain lab..lan' refused (exit 2)
+  PASS  domain-change 'set --domain -example.lan' refused (exit 2)
+  PASS  domain-change 'set --domain lab_lan' refused (exit 2)
+  PASS  domain-change 'set --domain site.example.lan --window 5' refused (exit 2)
+  PASS  domain-change 'set --domain site.example.lan --window 601' refused (exit 2)
+  PASS  domain-change 'set --domain site.example.lan --bogus' refused (exit 2)
   PASS  domain-change 'set --domain' refused (exit 2)
   PASS  domain-change 'show' refused (exit 2)
   PASS  domain-change 'clear extra' refused (exit 2)
@@ -3979,15 +3979,15 @@ Generated: 2026-12-17T22:33:40Z
 
   PASS  domain-change '' refused (exit 2)
   PASS  domain-change 'set' refused (exit 2)
-  PASS  domain-change 'clear --domain aidev.lab.hps' refused (exit 2)
-  PASS  domain-change 'set --domain Aidev.lab.hps' refused (exit 2)
+  PASS  domain-change 'clear --domain site.example.lan' refused (exit 2)
+  PASS  domain-change 'set --domain Site.example.lan' refused (exit 2)
   PASS  domain-change 'set --domain .lab' refused (exit 2)
-  PASS  domain-change 'set --domain lab..hps' refused (exit 2)
-  PASS  domain-change 'set --domain -lab.hps' refused (exit 2)
-  PASS  domain-change 'set --domain lab_hps' refused (exit 2)
-  PASS  domain-change 'set --domain aidev.lab.hps --window 5' refused (exit 2)
-  PASS  domain-change 'set --domain aidev.lab.hps --window 601' refused (exit 2)
-  PASS  domain-change 'set --domain aidev.lab.hps --bogus' refused (exit 2)
+  PASS  domain-change 'set --domain lab..lan' refused (exit 2)
+  PASS  domain-change 'set --domain -example.lan' refused (exit 2)
+  PASS  domain-change 'set --domain lab_lan' refused (exit 2)
+  PASS  domain-change 'set --domain site.example.lan --window 5' refused (exit 2)
+  PASS  domain-change 'set --domain site.example.lan --window 601' refused (exit 2)
+  PASS  domain-change 'set --domain site.example.lan --bogus' refused (exit 2)
   PASS  domain-change 'set --domain' refused (exit 2)
   PASS  domain-change 'show' refused (exit 2)
   PASS  domain-change 'clear extra' refused (exit 2)
@@ -4061,21 +4061,21 @@ Generated: 2026-12-17T22:33:40Z
 ## openwrt-dns-address-change (sh)
 
   PASS  address-change '' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan' refused (exit 2)
   PASS  address-change 'add --address 192.0.2.50' refused (exit 2)
-  PASS  address-change 'add --name Lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
-  PASS  address-change 'add --name lab..hps --address 192.0.2.50' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.256' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 2001:db8::1' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50/24' refused (exit 2)
+  PASS  address-change 'add --name Lab.site.example.lan --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab..lan --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 192.0.2.256' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 2001:db8::1' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 192.0.2.50/24' refused (exit 2)
   PASS  address-change 'remove' refused (exit 2)
-  PASS  address-change 'remove --name lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'remove --name lab.site.example.lan --address 192.0.2.50' refused (exit 2)
   PASS  address-change 'list --name x' refused (exit 2)
   PASS  address-change 'list --preview' refused (exit 2)
-  PASS  address-change 'add --name a.aidev.lab.hps --address 192.0.2.50 --json' refused (exit 2)
+  PASS  address-change 'add --name a.site.example.lan --address 192.0.2.50 --json' refused (exit 2)
   PASS  address-change 'list --window 30' refused (exit 2)
   PASS  address-change 'set' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50 --window 9' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 192.0.2.50 --window 9' refused (exit 2)
   PASS  no ubus call for any usage error
   PASS  list: the entry made by hand
   PASS  list --json
@@ -4136,21 +4136,21 @@ Generated: 2026-12-17T22:33:40Z
 ## openwrt-dns-address-change (busybox ash)
 
   PASS  address-change '' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan' refused (exit 2)
   PASS  address-change 'add --address 192.0.2.50' refused (exit 2)
-  PASS  address-change 'add --name Lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
-  PASS  address-change 'add --name lab..hps --address 192.0.2.50' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.256' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 2001:db8::1' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50/24' refused (exit 2)
+  PASS  address-change 'add --name Lab.site.example.lan --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab..lan --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 192.0.2.256' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 2001:db8::1' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 192.0.2.50/24' refused (exit 2)
   PASS  address-change 'remove' refused (exit 2)
-  PASS  address-change 'remove --name lab.aidev.lab.hps --address 192.0.2.50' refused (exit 2)
+  PASS  address-change 'remove --name lab.site.example.lan --address 192.0.2.50' refused (exit 2)
   PASS  address-change 'list --name x' refused (exit 2)
   PASS  address-change 'list --preview' refused (exit 2)
-  PASS  address-change 'add --name a.aidev.lab.hps --address 192.0.2.50 --json' refused (exit 2)
+  PASS  address-change 'add --name a.site.example.lan --address 192.0.2.50 --json' refused (exit 2)
   PASS  address-change 'list --window 30' refused (exit 2)
   PASS  address-change 'set' refused (exit 2)
-  PASS  address-change 'add --name lab.aidev.lab.hps --address 192.0.2.50 --window 9' refused (exit 2)
+  PASS  address-change 'add --name lab.site.example.lan --address 192.0.2.50 --window 9' refused (exit 2)
   PASS  no ubus call for any usage error
   PASS  list: the entry made by hand
   PASS  list --json
@@ -4929,29 +4929,29 @@ Generated: 2026-12-17T22:33:40Z
 ## openwrt-dns-alias-change (sh)
 
   PASS  alias-change '' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal' refused (exit 2)
-  PASS  alias-change 'add --target node1.aidev.lab.hps' refused (exit 2)
-  PASS  alias-change 'add --name Registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal' refused (exit 2)
+  PASS  alias-change 'add --target node1.site.example.lan' refused (exit 2)
+  PASS  alias-change 'add --name Registry.example.internal --target node1' refused (exit 2)
   PASS  alias-change 'add --name registry..internal --target node1' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target Node1' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target 192.0.2.5' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target Node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target 192.0.2.5' refused (exit 2)
   PASS  alias-change 'add --name 192.0.2.5 --target node1' refused (exit 2)
   PASS  alias-change 'remove' refused (exit 2)
-  PASS  alias-change 'remove --name registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'remove --name registry.example.internal --target node1' refused (exit 2)
   PASS  alias-change 'list --name x' refused (exit 2)
   PASS  alias-change 'list --preview' refused (exit 2)
   PASS  alias-change 'add --name a.b --target c --json' refused (exit 2)
   PASS  alias-change 'list --window 30' refused (exit 2)
   PASS  alias-change 'set' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target node1 --window 9' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target node1 --bogus' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target node1 --window 9' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target node1 --bogus' refused (exit 2)
   PASS  alias-change 'add --name -a.b --target node1' refused (exit 2)
   PASS  no ubus call for any usage error
-  PASS  wildcard 'add --name *.registry.aidev.internal --target node1': refused (exit 3)
+  PASS  wildcard 'add --name *.registry.example.internal --target node1': refused (exit 3)
   PASS    with the reason
-  PASS  wildcard 'add --name registry.aidev.internal --target *.node1': refused (exit 3)
+  PASS  wildcard 'add --name registry.example.internal --target *.node1': refused (exit 3)
   PASS    with the reason
-  PASS  wildcard 'remove --name *.registry.aidev.internal': refused (exit 3)
+  PASS  wildcard 'remove --name *.registry.example.internal': refused (exit 3)
   PASS    with the reason
   PASS  list: a cname by hand
   PASS  list --json
@@ -5023,29 +5023,29 @@ Generated: 2026-12-17T22:33:40Z
 ## openwrt-dns-alias-change (busybox ash)
 
   PASS  alias-change '' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal' refused (exit 2)
-  PASS  alias-change 'add --target node1.aidev.lab.hps' refused (exit 2)
-  PASS  alias-change 'add --name Registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal' refused (exit 2)
+  PASS  alias-change 'add --target node1.site.example.lan' refused (exit 2)
+  PASS  alias-change 'add --name Registry.example.internal --target node1' refused (exit 2)
   PASS  alias-change 'add --name registry..internal --target node1' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target Node1' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target 192.0.2.5' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target Node1' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target 192.0.2.5' refused (exit 2)
   PASS  alias-change 'add --name 192.0.2.5 --target node1' refused (exit 2)
   PASS  alias-change 'remove' refused (exit 2)
-  PASS  alias-change 'remove --name registry.aidev.internal --target node1' refused (exit 2)
+  PASS  alias-change 'remove --name registry.example.internal --target node1' refused (exit 2)
   PASS  alias-change 'list --name x' refused (exit 2)
   PASS  alias-change 'list --preview' refused (exit 2)
   PASS  alias-change 'add --name a.b --target c --json' refused (exit 2)
   PASS  alias-change 'list --window 30' refused (exit 2)
   PASS  alias-change 'set' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target node1 --window 9' refused (exit 2)
-  PASS  alias-change 'add --name registry.aidev.internal --target node1 --bogus' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target node1 --window 9' refused (exit 2)
+  PASS  alias-change 'add --name registry.example.internal --target node1 --bogus' refused (exit 2)
   PASS  alias-change 'add --name -a.b --target node1' refused (exit 2)
   PASS  no ubus call for any usage error
-  PASS  wildcard 'add --name *.registry.aidev.internal --target node1': refused (exit 3)
+  PASS  wildcard 'add --name *.registry.example.internal --target node1': refused (exit 3)
   PASS    with the reason
-  PASS  wildcard 'add --name registry.aidev.internal --target *.node1': refused (exit 3)
+  PASS  wildcard 'add --name registry.example.internal --target *.node1': refused (exit 3)
   PASS    with the reason
-  PASS  wildcard 'remove --name *.registry.aidev.internal': refused (exit 3)
+  PASS  wildcard 'remove --name *.registry.example.internal': refused (exit 3)
   PASS    with the reason
   PASS  list: a cname by hand
   PASS  list --json
@@ -5132,9 +5132,9 @@ Generated: 2026-12-17T22:33:40Z
   PASS  add that closes a loop through cnames stored with capitals: reason given
   PASS  add of an alias of ours stored with capitals, the same target: NO CHANGE, as stored
   PASS    a name only like a stored one is not refused
-  PASS  remove --name old.aidev.internal: the alias stored as Old.aidev.internal
-  PASS  remove --name Old.aidev.internal: the alias stored as Old.aidev.internal
-  PASS  remove --name OLD.AIDEV.INTERNAL: the alias stored as Old.aidev.internal
+  PASS  remove --name old.example.internal: the alias stored as Old.example.internal
+  PASS  remove --name Old.example.internal: the alias stored as Old.example.internal
+  PASS  remove --name OLD.EXAMPLE.INTERNAL: the alias stored as Old.example.internal
   PASS  remove applied: the alias named as stored
   PASS  remove of a cname by hand stored with capitals, by its lower-case name: refused (exit 3)
   PASS  remove of a cname by hand stored with capitals, by its lower-case name: reason given
@@ -5147,8 +5147,8 @@ Generated: 2026-12-17T22:33:40Z
   PASS  alias 'remove --name Old.x.' refused (exit 2)
   PASS  alias 'remove --name A234567890123456789012345678901234567890123456789012345678901234.x' refused (exit 2)
   PASS  alias 'remove --name 192.0.2.5' refused (exit 2)
-  PASS  alias 'add --name Old.aidev.internal --target node1' refused (exit 2)
-  PASS  alias 'add --name old.aidev.internal --target Node1' refused (exit 2)
+  PASS  alias 'add --name Old.example.internal --target node1' refused (exit 2)
+  PASS  alias 'add --name old.example.internal --target Node1' refused (exit 2)
   PASS  remove of a name ending in a newline refused (exit 2)
   PASS  add keeps the lower-case rule, and says so
   PASS  add beside a static host, the domain stored with capitals: refused (exit 3)
@@ -5223,9 +5223,9 @@ Generated: 2026-12-17T22:33:40Z
   PASS  add that closes a loop through cnames stored with capitals: reason given
   PASS  add of an alias of ours stored with capitals, the same target: NO CHANGE, as stored
   PASS    a name only like a stored one is not refused
-  PASS  remove --name old.aidev.internal: the alias stored as Old.aidev.internal
-  PASS  remove --name Old.aidev.internal: the alias stored as Old.aidev.internal
-  PASS  remove --name OLD.AIDEV.INTERNAL: the alias stored as Old.aidev.internal
+  PASS  remove --name old.example.internal: the alias stored as Old.example.internal
+  PASS  remove --name Old.example.internal: the alias stored as Old.example.internal
+  PASS  remove --name OLD.EXAMPLE.INTERNAL: the alias stored as Old.example.internal
   PASS  remove applied: the alias named as stored
   PASS  remove of a cname by hand stored with capitals, by its lower-case name: refused (exit 3)
   PASS  remove of a cname by hand stored with capitals, by its lower-case name: reason given
@@ -5238,8 +5238,8 @@ Generated: 2026-12-17T22:33:40Z
   PASS  alias 'remove --name Old.x.' refused (exit 2)
   PASS  alias 'remove --name A234567890123456789012345678901234567890123456789012345678901234.x' refused (exit 2)
   PASS  alias 'remove --name 192.0.2.5' refused (exit 2)
-  PASS  alias 'add --name Old.aidev.internal --target node1' refused (exit 2)
-  PASS  alias 'add --name old.aidev.internal --target Node1' refused (exit 2)
+  PASS  alias 'add --name Old.example.internal --target node1' refused (exit 2)
+  PASS  alias 'add --name old.example.internal --target Node1' refused (exit 2)
   PASS  remove of a name ending in a newline refused (exit 2)
   PASS  add keeps the lower-case rule, and says so
   PASS  add beside a static host, the domain stored with capitals: refused (exit 3)

@@ -26,7 +26,7 @@
 # compares them (LuCI stores capitals): ALIAS against every cname, host
 # record, static host and address entry, and the loop check; the output shows
 # a stored name as it is stored. ALIAS may be outside the router's domain
-# (registry.aidev.internal). TARGET must be a name dnsmasq knows itself: a DHCP
+# (registry.example.internal). TARGET must be a name dnsmasq knows itself: a DHCP
 # lease (host or host.DOMAIN), a host record, another alias. When it knows none
 # by that name the alias answers a CNAME and no address (NODATA, nothing else
 # is asked of an upstream server): see the README. A wildcard alias is refused:
@@ -51,7 +51,7 @@
 # Output (stdout): a heading line, then the changes as uci commands:
 #   APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_alias
 #   PREVIEW - nothing changed
-#   NO CHANGE - alias registry.aidev.internal -> node1.lab.hps is there already
+#   NO CHANGE - alias registry.example.internal -> node1.example.lan is there already
 # list: one "alias NAME target=NAME ours=yes|no" line per cname, "ok: N
 # aliases" last; --json {"aliases":[{"name","target","ours","section"}]}.
 # Refusals and failures go to stderr.
@@ -109,9 +109,9 @@ while [ $# -gt 0 ]; do
                 *\**) wild=1; name="$2"; shift 2; continue ;;
             esac
             if [ "$sub" = remove ]; then
-                dname_ok "$2" || bad "--name: a DNS name (registry.aidev.internal, in any case), labels of a-z A-Z 0-9 -"
+                dname_ok "$2" || bad "--name: a DNS name (registry.example.internal, in any case), labels of a-z A-Z 0-9 -"
             else
-                case "$2" in *[!a-z0-9.-]*) false ;; *) dname_ok "$2" ;; esac || bad "--name: a DNS name in lower case (registry.aidev.internal), labels of a-z 0-9 -"
+                case "$2" in *[!a-z0-9.-]*) false ;; *) dname_ok "$2" ;; esac || bad "--name: a DNS name in lower case (registry.example.internal), labels of a-z 0-9 -"
             fi
             ip4_ok "$2" && bad "--name: a name, not an address"
             name="$2" ;;
@@ -120,7 +120,7 @@ while [ $# -gt 0 ]; do
             case "$2" in
                 *\**) wild=1; target="$2"; shift 2; continue ;;
             esac
-            case "$2" in *[!a-z0-9.-]*) false ;; *) dname_ok "$2" ;; esac || bad "--target: a DNS name in lower case (node1.lab.hps), labels of a-z 0-9 -"
+            case "$2" in *[!a-z0-9.-]*) false ;; *) dname_ok "$2" ;; esac || bad "--target: a DNS name in lower case (node1.example.lan), labels of a-z 0-9 -"
             ip4_ok "$2" && bad "--target: a name dnsmasq knows, not an address"
             target="$2" ;;
         --window) window_ok "$2" || bad "--window: seconds, 10-600"; window="$2" ;;

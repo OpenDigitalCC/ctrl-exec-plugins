@@ -26,10 +26,10 @@
 #         set by LuCI or by hand is never cleared.
 #
 # DOMAIN: a DNS name in lower case, labels of a-z 0-9 "-" (not first or last)
-# joined by ".", at most 253 (aidev.lab.hps). The domain and local options are
+# joined by ".", at most 253 (site.example.lan). The domain and local options are
 # compared with DOMAIN and with our marker without regard to case, as DNS
-# compares names (LuCI stores capitals): domain Aidev.lab.hps with local
-# /aidev.lab.hps/ is set already for aidev.lab.hps. The stock pair is lan
+# compares names (LuCI stores capitals): domain Site.example.lan with local
+# /site.example.lan/ is set already for site.example.lan. The stock pair is lan
 # and /lan/ exactly. The output shows the options as they are stored.
 #
 # Refused (exit 3, nothing changed): set when the router has a domain or a
@@ -49,7 +49,7 @@
 # Output (stdout): a heading line, then the changes as uci commands:
 #   APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_domain
 #   PREVIEW - nothing changed
-#   NO CHANGE - domain aidev.lab.hps and local /aidev.lab.hps/ are set already
+#   NO CHANGE - domain site.example.lan and local /site.example.lan/ are set already
 # and, when set took over the stock pair (also in the preview):
 #   replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them back)
 # and, after a clear that put the stock pair back:
@@ -101,7 +101,7 @@ while [ $# -gt 0 ]; do
         *) bad "unknown argument" ;;
     esac
     case "$1" in
-        --domain) dname_ok "$2" || bad "--domain: a DNS name in lower case (aidev.lab.hps), labels of a-z 0-9 -"; domain="$2" ;;
+        --domain) dname_ok "$2" || bad "--domain: a DNS name in lower case (site.example.lan), labels of a-z 0-9 -"; domain="$2" ;;
         --window) window_ok "$2" || bad "--window: seconds, 10-600"; window="$2" ;;
     esac
     shift 2

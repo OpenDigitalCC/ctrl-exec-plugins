@@ -18,13 +18,13 @@
       },
       "name": {
         "type": "string",
-        "description": "The alias, a DNS name, such as registry.aidev.internal (add, remove). add: in lower case. remove: in any case (Registry.aidev.internal and registry.aidev.internal both match an alias stored as Registry.aidev.internal).",
+        "description": "The alias, a DNS name, such as registry.example.internal (add, remove). add: in lower case. remove: in any case (Registry.example.internal and registry.example.internal both match an alias stored as Registry.example.internal).",
         "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$",
         "maxLength": 253
       },
       "target": {
         "type": "string",
-        "description": "The name the alias follows, such as node1.lab.hps: a name dnsmasq knows (a DHCP lease, a host record, another alias) (add).",
+        "description": "The name the alias follows, such as node1.example.lan: a name dnsmasq knows (a DHCP lease, a host record, another alias) (add).",
         "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
         "maxLength": 253
       },

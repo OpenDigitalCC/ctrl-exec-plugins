@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-17T23:21:31Z
+Generated: 2026-12-18T09:01:02Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -926,7 +926,7 @@ Generated: 2026-12-17T23:21:31Z
   PASS    --local-service is back in the generated config
   PASS  allow (not confirmed yet): exits 0
   PASS  allow: the firewall rule is loaded when the script returns (no wait)
-  PASS    the first query answers in 10 ms (limit 1000 ms)
+  PASS    the first query answers in 0 ms (limit 1000 ms)
   PASS    confirmed
   PASS  deny (not confirmed yet): exits 0
   PASS  deny: the firewall rule is gone when the script returns (no wait)
@@ -974,8 +974,8 @@ Generated: 2026-12-17T23:21:31Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.114 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1797593299 76:45:4c:fc:41:e4 10.77.1.114 leasebox 01:76:45:4c:fc:41:e4|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.188 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1797628065 c2:6e:5a:c8:96:b0 10.77.1.188 leasebox 01:c2:6e:5a:c8:96:b0|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -984,7 +984,7 @@ Generated: 2026-12-17T23:21:31Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.114|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.example.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.example.internal	canonical name = leasebox.site.example.lan|Name:	leasebox.site.example.lan|Address: 10.77.1.188|registry.example.internal	canonical name = leasebox.site.example.lan|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -993,8 +993,8 @@ Generated: 2026-12-17T23:21:31Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1797593310 76:45:4c:fc:41:e4 10.77.1.180 leasebox 01:76:45:4c:fc:41:e4|
-  PASS  the lease address changed (10.77.1.114 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1797628076 c2:6e:5a:c8:96:b0 10.77.1.180 leasebox 01:c2:6e:5a:c8:96:b0|
+  PASS  the lease address changed (10.77.1.188 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -1002,7 +1002,7 @@ Generated: 2026-12-17T23:21:31Z
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  INFO  query later.aidev.internal before latebox has a lease: Server:		10.77.1.1|Address:	10.77.1.1:53|later.aidev.internal	canonical name = latebox.lab.hps|later.aidev.internal	canonical name = latebox.lab.hps|
+  INFO  query later.example.internal before latebox has a lease: Server:		10.77.1.1|Address:	10.77.1.1:53|later.example.internal	canonical name = latebox.site.example.lan|later.example.internal	canonical name = latebox.site.example.lan|
   PASS  no address before the target has a lease
   PASS    the answer is the CNAME to the target
   PASS  latebox gets a lease: 10.77.1.164
@@ -1019,9 +1019,9 @@ Generated: 2026-12-17T23:21:31Z
   PASS  remove again: not found (exit 4)
   PASS  the generated config holds the wildcard cname (dnsmasq started with it)
   PASS    dnsmasq runs
-  INFO  query a.wild.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|** server can't find a.wild.aidev.internal: REFUSED|** server can't find a.wild.aidev.internal: REFUSED|
+  INFO  query a.wild.example.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|** server can't find a.wild.example.internal: REFUSED|** server can't find a.wild.example.internal: REFUSED|
   PASS  a name under the wildcard: no CNAME, no address
-  INFO  query *.wild.aidev.internal (the literal name): Server:		10.77.1.1|Address:	10.77.1.1:53|*.wild.aidev.internal	canonical name = leasebox.lab.hps|*.wild.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query *.wild.example.internal (the literal name): Server:		10.77.1.1|Address:	10.77.1.1:53|*.wild.example.internal	canonical name = leasebox.site.example.lan|*.wild.example.internal	canonical name = leasebox.site.example.lan|
   PASS  the wildcard cname taken out again: dhcp byte for byte as before (sha256)
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
@@ -1040,7 +1040,7 @@ Generated: 2026-12-17T23:21:31Z
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
   INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2471,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Thu Dec 17 23:29:25 2026 daemon.crit dnsmasq[2796]: FAILED to start up|Thu Dec 17 23:29:30 2026 daemon.crit dnsmasq[2797]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 23:29:30 2026 daemon.crit dnsmasq[2797]: FAILED to start up|
+  INFO  logread: Fri Dec 18 09:08:52 2026 daemon.crit dnsmasq[2796]: FAILED to start up|Fri Dec 18 09:08:57 2026 daemon.crit dnsmasq[2797]: failed to create listening socket for 10.77.2.1: Address in use|Fri Dec 18 09:08:57 2026 daemon.crit dnsmasq[2797]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -2084,8 +2084,8 @@ Generated: 2026-12-17T23:21:31Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.155 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1797593925 76:ef:0c:6f:c7:b2 10.77.1.155 leasebox 01:76:ef:0c:6f:c7:b2|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.111 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1797628689 ae:36:61:55:29:ec 10.77.1.111 leasebox 01:ae:36:61:55:29:ec|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -2094,7 +2094,7 @@ Generated: 2026-12-17T23:21:31Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.155|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.example.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.example.internal	canonical name = leasebox.site.example.lan|Name:	leasebox.site.example.lan|Address: 10.77.1.111|registry.example.internal	canonical name = leasebox.site.example.lan|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -2103,8 +2103,8 @@ Generated: 2026-12-17T23:21:31Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1797593936 76:ef:0c:6f:c7:b2 10.77.1.180 leasebox 01:76:ef:0c:6f:c7:b2|
-  PASS  the lease address changed (10.77.1.155 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1797628700 ae:36:61:55:29:ec 10.77.1.180 leasebox 01:ae:36:61:55:29:ec|
+  PASS  the lease address changed (10.77.1.111 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -2112,7 +2112,7 @@ Generated: 2026-12-17T23:21:31Z
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  INFO  query later.aidev.internal before latebox has a lease: Server:		10.77.1.1|Address:	10.77.1.1:53|later.aidev.internal	canonical name = latebox.lab.hps|later.aidev.internal	canonical name = latebox.lab.hps|
+  INFO  query later.example.internal before latebox has a lease: Server:		10.77.1.1|Address:	10.77.1.1:53|later.example.internal	canonical name = latebox.site.example.lan|later.example.internal	canonical name = latebox.site.example.lan|
   PASS  no address before the target has a lease
   PASS    the answer is the CNAME to the target
   PASS  latebox gets a lease: 10.77.1.164
@@ -2129,9 +2129,9 @@ Generated: 2026-12-17T23:21:31Z
   PASS  remove again: not found (exit 4)
   PASS  the generated config holds the wildcard cname (dnsmasq started with it)
   PASS    dnsmasq runs
-  INFO  query a.wild.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|** server can't find a.wild.aidev.internal: REFUSED|** server can't find a.wild.aidev.internal: REFUSED|
+  INFO  query a.wild.example.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|** server can't find a.wild.example.internal: REFUSED|** server can't find a.wild.example.internal: REFUSED|
   PASS  a name under the wildcard: no CNAME, no address
-  INFO  query *.wild.aidev.internal (the literal name): Server:		10.77.1.1|Address:	10.77.1.1:53|*.wild.aidev.internal	canonical name = leasebox.lab.hps|*.wild.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query *.wild.example.internal (the literal name): Server:		10.77.1.1|Address:	10.77.1.1:53|*.wild.example.internal	canonical name = leasebox.site.example.lan|*.wild.example.internal	canonical name = leasebox.site.example.lan|
   PASS  the wildcard cname taken out again: dhcp byte for byte as before (sha256)
   PASS  openwrt-dns-domain-change clear: exits 0
   PASS    applied with rollback
@@ -2150,7 +2150,7 @@ Generated: 2026-12-17T23:21:31Z
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
   INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2473,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Thu Dec 17 23:40:00 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Thu Dec 17 23:40:00 2026 daemon.crit dnsmasq[2815]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 23:40:00 2026 daemon.crit dnsmasq[2815]: FAILED to start up|
+  INFO  logread: Fri Dec 18 09:19:23 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Fri Dec 18 09:19:23 2026 daemon.crit dnsmasq[2815]: failed to create listening socket for 10.77.2.1: Address in use|Fri Dec 18 09:19:23 2026 daemon.crit dnsmasq[2815]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)

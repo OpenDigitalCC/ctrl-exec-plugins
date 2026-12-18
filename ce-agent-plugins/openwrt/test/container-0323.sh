@@ -54,14 +54,14 @@ config interface 'wan'
 	option ipaddr '10.125.202.2'
 	option netmask '255.255.255.0'
 
-config interface 'hpsext'
+config interface 'extlan'
 	option device 'eth1'
 	option proto 'static'
 	option ipaddr '10.99.1.1'
 	option netmask '255.255.255.0'
 
 config route 'byhand'
-	option interface 'hpsext'
+	option interface 'extlan'
 	option target '172.31.0.0/16'
 	option gateway '10.99.1.254'
 EOF
@@ -121,15 +121,15 @@ sleep 1
 snap base
 
 # --- previews change nothing, refusals ------------------------------------------------
-r openwrt-dns-domain-change set --domain lab.hps --preview
+r openwrt-dns-domain-change set --domain site.example.lan --preview
 check "domain set --preview exits 10" 10 "$RC"
-has "  the changes" "$OUT" ".domain='lab.hps'"
+has "  the changes" "$OUT" ".domain='site.example.lan'"
 has "  the stock pair it would replace" "$OUT" "replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them back)"
 same base "  nothing changed"
-r openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.125.202.13 --interface hpsext --preview
+r openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.125.202.13 --interface extlan --preview
 check "route add, a gateway outside the interface's network: refused (3)" 3 "$RC"
-has "  said" "$ERR" "is outside the network of interface hpsext (10.99.1.0/24)"
-r openwrt-route-change add --name t2 --target 172.31.0.0/16 --gateway 10.99.1.5 --interface hpsext --preview
+has "  said" "$ERR" "is outside the network of interface extlan (10.99.1.0/24)"
+r openwrt-route-change add --name t2 --target 172.31.0.0/16 --gateway 10.99.1.5 --interface extlan --preview
 check "route add, a target a route by hand has: refused (3)" 3 "$RC"
 has "  said" "$ERR" "is routed by the static route network.byhand already"
 r openwrt-route-change remove --name byhand
@@ -137,41 +137,41 @@ check "route remove of a route by hand: refused (3)" 3 "$RC"
 same base "  nothing changed by any refusal"
 
 # --- domain ----------------------------------------------------------------------------
-go dns_domain openwrt-dns-domain-change set --domain lab.hps
-check "domain, committed (the stock pair taken over and recorded)" "lab.hps /lab.hps/ lab.hps lan /lan/" "$(uci -q get dhcp.@dnsmasq[0].domain) $(uci -q get dhcp.@dnsmasq[0].local) $(uci -q get dhcp.@dnsmasq[0].ce_dns_domain) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_domain) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_local)"
-r openwrt-dns-domain-change set --domain lab.hps
+go dns_domain openwrt-dns-domain-change set --domain site.example.lan
+check "domain, committed (the stock pair taken over and recorded)" "site.example.lan /site.example.lan/ site.example.lan lan /lan/" "$(uci -q get dhcp.@dnsmasq[0].domain) $(uci -q get dhcp.@dnsmasq[0].local) $(uci -q get dhcp.@dnsmasq[0].ce_dns_domain) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_domain) $(uci -q get dhcp.@dnsmasq[0].ce_dns_prev_local)"
+r openwrt-dns-domain-change set --domain site.example.lan
 has "domain set again: NO CHANGE" "$OUT" "NO CHANGE"
 r openwrt-dns show
-has "dns show: the domain" "$OUT" "dnsmasq domain=lab.hps local=/lab.hps/"
+has "dns show: the domain" "$OUT" "dnsmasq domain=site.example.lan local=/site.example.lan/"
 
 # --- address entries -----------------------------------------------------------------------
-go dns_address openwrt-dns-address-change add --name web.lab.hps --address 192.0.2.50
-check "address, committed" "/web.lab.hps/192.0.2.50 web.lab.hps" "$(uci -q get dhcp.@dnsmasq[0].address) $(uci -q get dhcp.@dnsmasq[0].ce_dns_address)"
-r openwrt-dns-address-change add --name web.other.hps --address 192.0.2.51
+go dns_address openwrt-dns-address-change add --name web.site.example.lan --address 192.0.2.50
+check "address, committed" "/web.site.example.lan/192.0.2.50 web.site.example.lan" "$(uci -q get dhcp.@dnsmasq[0].address) $(uci -q get dhcp.@dnsmasq[0].ce_dns_address)"
+r openwrt-dns-address-change add --name web.other.lan --address 192.0.2.51
 check "address outside the domain: refused (3)" 3 "$RC"
-has "  said" "$ERR" "is outside the domain lab.hps"
+has "  said" "$ERR" "is outside the domain site.example.lan"
 r openwrt-dns-address-change list
-has "address list: ours" "$OUT" "address web.lab.hps address=192.0.2.50 ours=yes"
-uci add_list dhcp.@dnsmasq[0].address='/hand.lab.hps/192.0.2.99'
+has "address list: ours" "$OUT" "address web.site.example.lan address=192.0.2.50 ours=yes"
+uci add_list dhcp.@dnsmasq[0].address='/hand.site.example.lan/192.0.2.99'
 uci commit dhcp
-r openwrt-dns-address-change remove --name hand.lab.hps
+r openwrt-dns-address-change remove --name hand.site.example.lan
 check "address remove of an entry by hand: refused (3)" 3 "$RC"
-check "  the entry stays" "/web.lab.hps/192.0.2.50 /hand.lab.hps/192.0.2.99" "$(uci -q get dhcp.@dnsmasq[0].address | sed 's#/hand.lab.hps/192.0.2.99 /web.lab.hps/192.0.2.50#/web.lab.hps/192.0.2.50 /hand.lab.hps/192.0.2.99#')"
-uci del_list dhcp.@dnsmasq[0].address='/hand.lab.hps/192.0.2.99'
+check "  the entry stays" "/web.site.example.lan/192.0.2.50 /hand.site.example.lan/192.0.2.99" "$(uci -q get dhcp.@dnsmasq[0].address | sed 's#/hand.site.example.lan/192.0.2.99 /web.site.example.lan/192.0.2.50#/web.site.example.lan/192.0.2.50 /hand.site.example.lan/192.0.2.99#')"
+uci del_list dhcp.@dnsmasq[0].address='/hand.site.example.lan/192.0.2.99'
 uci commit dhcp
-go dns_address openwrt-dns-address-change remove --name web.lab.hps
+go dns_address openwrt-dns-address-change remove --name web.site.example.lan
 check "address removed: both lists gone" "1 1" "$(uci -q get dhcp.@dnsmasq[0].address > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_dns_address > /dev/null; echo $?)"
 
 # --- forwarders -----------------------------------------------------------------------------
-r openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --preview
-has "forward add without --allow-private: the warning" "$OUT" "WARNING: rebind protection is on and aidev-lan.lab.hps is not in rebind_domain: private (RFC 1918) answers from 10.125.202.13 will be dropped"
-go dns_forward openwrt-dns-forward-change add --domain aidev-lan.lab.hps --server 10.125.202.13 --allow-private
-check "forward, committed (server and rebind_domain)" "/aidev-lan.lab.hps/10.125.202.13 aidev-lan.lab.hps" "$(uci -q get dhcp.@dnsmasq[0].server) $(uci -q get dhcp.@dnsmasq[0].rebind_domain)"
+r openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --preview
+has "forward add without --allow-private: the warning" "$OUT" "WARNING: rebind protection is on and site-lan.example.net is not in rebind_domain: private (RFC 1918) answers from 10.125.202.13 will be dropped"
+go dns_forward openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private
+check "forward, committed (server and rebind_domain)" "/site-lan.example.net/10.125.202.13 site-lan.example.net" "$(uci -q get dhcp.@dnsmasq[0].server) $(uci -q get dhcp.@dnsmasq[0].rebind_domain)"
 r openwrt-dns-forward-list list
-has "forward list" "$OUT" "forward aidev-lan.lab.hps server=10.125.202.13 rebind_domain=yes ours=yes"
+has "forward list" "$OUT" "forward site-lan.example.net server=10.125.202.13 rebind_domain=yes ours=yes"
 r openwrt-dns show --json
-has "dns show --json: the forwarder" "$OUT" '"forwarders":[{"domain":"aidev-lan.lab.hps","server":"10.125.202.13","rebind_domain":true,"ours":true}]'
-go dns_forward openwrt-dns-forward-change remove --domain aidev-lan.lab.hps
+has "dns show --json: the forwarder" "$OUT" '"forwarders":[{"domain":"site-lan.example.net","server":"10.125.202.13","rebind_domain":true,"ours":true}]'
+go dns_forward openwrt-dns-forward-change remove --domain site-lan.example.net
 check "forward removed: lists gone" "1 1" "$(uci -q get dhcp.@dnsmasq[0].server > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].rebind_domain > /dev/null; echo $?)"
 
 # --- serve ----------------------------------------------------------------------------------
@@ -195,22 +195,22 @@ check "domain cleared: the stock pair is back, the record gone" "lan /lan/ 1 1 1
 same base "domain, address, forward and serve, each done and undone: the configs are byte for byte as they were"
 
 # --- routes ---------------------------------------------------------------------------------
-go tenant openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.99.1.13 --interface hpsext
-check "route, committed" "route hpsext 192.168.62.0/24 10.99.1.13 openwrt-route" "$(uci -q get network.ceroute_tenant) $(uci -q get network.ceroute_tenant.interface) $(uci -q get network.ceroute_tenant.target) $(uci -q get network.ceroute_tenant.gateway) $(uci -q get network.ceroute_tenant.ce_managed)"
+go tenant openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.99.1.13 --interface extlan
+check "route, committed" "route extlan 192.168.62.0/24 10.99.1.13 openwrt-route" "$(uci -q get network.ceroute_tenant) $(uci -q get network.ceroute_tenant.interface) $(uci -q get network.ceroute_tenant.target) $(uci -q get network.ceroute_tenant.gateway) $(uci -q get network.ceroute_tenant.ce_managed)"
 r openwrt-route-list list
-has "route list: ours" "$OUT" "route tenant target=192.168.62.0/24 gateway=10.99.1.13 interface=hpsext section=ceroute_tenant ours=yes"
-has "  and the one by hand" "$OUT" "route byhand target=172.31.0.0/16 gateway=10.99.1.254 interface=hpsext section=byhand ours=no"
+has "route list: ours" "$OUT" "route tenant target=192.168.62.0/24 gateway=10.99.1.13 interface=extlan section=ceroute_tenant ours=yes"
+has "  and the one by hand" "$OUT" "route byhand target=172.31.0.0/16 gateway=10.99.1.254 interface=extlan section=byhand ours=no"
 r openwrt-routes
 lacks "openwrt-routes is the kernel table: the configured route is not in it (no netifd here)" "$OUT" "192.168.62.0/24"
-r openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.99.1.13 --interface hpsext
+r openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.99.1.13 --interface extlan
 has "route add again: NO CHANGE" "$OUT" "NO CHANGE"
-r openwrt-route-change add --name other --target 192.168.62.0/24 --gateway 10.99.1.14 --interface hpsext
+r openwrt-route-change add --name other --target 192.168.62.0/24 --gateway 10.99.1.14 --interface extlan
 check "route add of a routed target: refused (3)" 3 "$RC"
 go tenant openwrt-route-change remove --name tenant
 same base "route added and removed: the configs are byte for byte as they were"
 
 # --- a change left to roll back: rpcd restores the configs when the window closes ---------------
-r openwrt-route-change add --name late --target 192.168.63.0/24 --gateway 10.99.1.13 --interface hpsext --window 10
+r openwrt-route-change add --name late --target 192.168.63.0/24 --gateway 10.99.1.13 --interface extlan --window 10
 check "route add with a 10 s window exits 0" 0 "$RC"
 check "  applied" route "$(uci -q get network.ceroute_late)"
 sleep 13
@@ -218,7 +218,7 @@ check "  not confirmed: rpcd put the config back" 1 "$(uci -q get network.cerout
 same base "  configs as before"
 r openwrt-network-confirm status
 has "  status: not pending, rolled back" "$OUT" "was rolled back"
-go dns_domain openwrt-dns-domain-change set --domain lab.hps
+go dns_domain openwrt-dns-domain-change set --domain site.example.lan
 r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --window 10
 check "serve allow with a 10 s window exits 0" 0 "$RC"
 r openwrt-network-confirm rollback dns_serve

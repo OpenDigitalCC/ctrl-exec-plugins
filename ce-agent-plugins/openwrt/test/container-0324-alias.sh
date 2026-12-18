@@ -119,7 +119,7 @@ info "init script: $(grep -n 'xappend "--cname' /etc/init.d/dnsmasq | tr -s '\t 
 snap base
 
 # --- the lease: a real DHCP exchange with the image's dnsmasq -----------------------------------
-go dns_domain openwrt-dns-domain-change set --domain lab.hps
+go dns_domain openwrt-dns-domain-change set --domain site.example.lan
 waitfor 10 sh -c 'netstat -lnu | grep -q "10.77.1.1:53"'
 L1="$(lease leasebox)"
 if [ -n "$L1" ]; then
@@ -129,26 +129,26 @@ else
     exit 1
 fi
 info "dnsmasq's lease file: $(leases)"
-answers "the lease name answers its address" leasebox.lab.hps "$L1"
+answers "the lease name answers its address" leasebox.site.example.lan "$L1"
 snap leased
 
 # --- add: the alias follows the lease --------------------------------------------------------------
-go dns_alias openwrt-dns-alias-change add --name registry.aidev.internal --target leasebox.lab.hps
-has "  the section" "$GOOUT" "uci set dhcp.cealias_registry_aidev_internal.cname='registry.aidev.internal'"
-check "  uci holds the cname section, marked" "cname registry.aidev.internal leasebox.lab.hps openwrt-dns-alias" "$(uci -q get dhcp.cealias_registry_aidev_internal) $(uci -q get dhcp.cealias_registry_aidev_internal.cname) $(uci -q get dhcp.cealias_registry_aidev_internal.target) $(uci -q get dhcp.cealias_registry_aidev_internal.ce_managed)"
-r="$(q registry.aidev.internal)"
+go dns_alias openwrt-dns-alias-change add --name registry.example.internal --target leasebox.site.example.lan
+has "  the section" "$GOOUT" "uci set dhcp.cealias_registry_example_internal.cname='registry.example.internal'"
+check "  uci holds the cname section, marked" "cname registry.example.internal leasebox.site.example.lan openwrt-dns-alias" "$(uci -q get dhcp.cealias_registry_example_internal) $(uci -q get dhcp.cealias_registry_example_internal.cname) $(uci -q get dhcp.cealias_registry_example_internal.target) $(uci -q get dhcp.cealias_registry_example_internal.ce_managed)"
+r="$(q registry.example.internal)"
 has "the alias resolves to the lease's address straight after add" "$r" "$L1"
-has "  as a CNAME of the lease name" "$r" "canonical name = leasebox.lab.hps"
-info "query registry.aidev.internal: $(echo "$r" | tr '\n' '|')"
-has "the generated dnsmasq config has the cname (from the image's own init script)" "$(cat /var/etc/dnsmasq.conf.* 2> /dev/null)" "cname=registry.aidev.internal,leasebox.lab.hps"
-check "run it again: NO CHANGE" "0|NO CHANGE" "$(r openwrt-dns-alias-change add --name registry.aidev.internal --target leasebox.lab.hps; echo "$RC|$OUT" | cut -c1-11)"
+has "  as a CNAME of the lease name" "$r" "canonical name = leasebox.site.example.lan"
+info "query registry.example.internal: $(echo "$r" | tr '\n' '|')"
+has "the generated dnsmasq config has the cname (from the image's own init script)" "$(cat /var/etc/dnsmasq.conf.* 2> /dev/null)" "cname=registry.example.internal,leasebox.site.example.lan"
+check "run it again: NO CHANGE" "0|NO CHANGE" "$(r openwrt-dns-alias-change add --name registry.example.internal --target leasebox.site.example.lan; echo "$RC|$OUT" | cut -c1-11)"
 r openwrt-dns-alias-change list
-has "list: the alias, ours" "$OUT" "alias registry.aidev.internal target=leasebox.lab.hps ours=yes"
+has "list: the alias, ours" "$OUT" "alias registry.example.internal target=leasebox.site.example.lan ours=yes"
 r openwrt-dns show
-has "show: the alias" "$OUT" "alias registry.aidev.internal target=leasebox.lab.hps ours=yes"
-r openwrt-dns-alias-change add --name registry.aidev.internal --target other.lab.hps
+has "show: the alias" "$OUT" "alias registry.example.internal target=leasebox.site.example.lan ours=yes"
+r openwrt-dns-alias-change add --name registry.example.internal --target other.site.example.lan
 check "another target for the alias: refused (exit 3)" 3 "$RC"
-r openwrt-dns-alias-change add --name '*.aidev.internal' --target leasebox.lab.hps
+r openwrt-dns-alias-change add --name '*.example.internal' --target leasebox.site.example.lan
 check "a wildcard: refused (exit 3)" 3 "$RC"
 snap aliased
 
@@ -161,48 +161,48 @@ check "the client asked for another address and got it" "$A2" "$L2"
 [ -n "$L2" ] || exit 1
 info "dnsmasq's lease file: $(leases)"
 [ "$L1" != "$L2" ] && pass "the lease address changed ($L1 -> $L2)" || fail "the lease address changed" "still $L1"
-answers "the lease name answers the new address" leasebox.lab.hps "$L2"
-r="$(q registry.aidev.internal)"
+answers "the lease name answers the new address" leasebox.site.example.lan "$L2"
+r="$(q registry.example.internal)"
 has "the alias follows: the new address, nothing re-added" "$r" "$L2"
 lacks "  and not the old one" "$r" "Address: $L1"
 same aliased "dhcp, firewall and network untouched by the lease change (sha256)"
 
 # --- a target whose lease comes later --------------------------------------------------------------
-go dns_alias openwrt-dns-alias-change add --name later.aidev.internal --target latebox.lab.hps
-r="$(nslookup later.aidev.internal 10.77.1.1 2>&1 | grep -v '^$')"
-info "query later.aidev.internal before latebox has a lease: $(echo "$r" | tr '\n' '|')"
+go dns_alias openwrt-dns-alias-change add --name later.example.internal --target latebox.site.example.lan
+r="$(nslookup later.example.internal 10.77.1.1 2>&1 | grep -v '^$')"
+info "query later.example.internal before latebox has a lease: $(echo "$r" | tr '\n' '|')"
 lacks "no address before the target has a lease" "$r" "Address: 10"
-has "  the answer is the CNAME to the target" "$r" "canonical name = latebox.lab.hps"
+has "  the answer is the CNAME to the target" "$r" "canonical name = latebox.site.example.lan"
 forget
 ip link set veth0 address 02:00:00:00:00:02
 L3="$(lease latebox)"
 [ -n "$L3" ] && pass "latebox gets a lease: $L3" || { fail "latebox gets a lease" "$(tr '\n' '|' < /tmp/udhcpc.log)"; exit 1; }
-answers "the alias answers with the lease's address as soon as it exists" later.aidev.internal "$L3"
+answers "the alias answers with the lease's address as soon as it exists" later.example.internal "$L3"
 
 # --- remove -------------------------------------------------------------------------------------------
-go dns_alias openwrt-dns-alias-change remove --name later.aidev.internal
-go dns_alias openwrt-dns-alias-change remove --name registry.aidev.internal
-r="$(q registry.aidev.internal)"
+go dns_alias openwrt-dns-alias-change remove --name later.example.internal
+go dns_alias openwrt-dns-alias-change remove --name registry.example.internal
+r="$(q registry.example.internal)"
 lacks "the removed alias no longer answers" "$r" "$L2"
 same leased "remove: /etc/config/dhcp, firewall and network byte for byte as before the first add (sha256)"
 r openwrt-dns-alias-change list
 check "list: none" "ok: 0 aliases" "$OUT"
-r openwrt-dns-alias-change remove --name registry.aidev.internal
+r openwrt-dns-alias-change remove --name registry.example.internal
 check "remove again: not found (exit 4)" 4 "$RC"
 
 # --- a wildcard cname made by hand (the script refuses it): accepted, never answers ---------------
 uci add dhcp cname > /dev/null
-uci set dhcp.@cname[-1].cname='*.wild.aidev.internal'
-uci set dhcp.@cname[-1].target=leasebox.lab.hps
+uci set dhcp.@cname[-1].cname='*.wild.example.internal'
+uci set dhcp.@cname[-1].target=leasebox.site.example.lan
 uci commit dhcp
 restart_dnsmasq
-has "the generated config holds the wildcard cname (dnsmasq started with it)" "$(cat /var/etc/dnsmasq.conf.* 2> /dev/null)" "cname=*.wild.aidev.internal,leasebox.lab.hps"
+has "the generated config holds the wildcard cname (dnsmasq started with it)" "$(cat /var/etc/dnsmasq.conf.* 2> /dev/null)" "cname=*.wild.example.internal,leasebox.site.example.lan"
 check "  dnsmasq runs" 1 "$(ps | grep -c '[/]usr/sbin/dnsmasq')"
-r="$(q a.wild.aidev.internal)"
-info "query a.wild.aidev.internal: $(echo "$r" | tr '\n' '|')"
+r="$(q a.wild.example.internal)"
+info "query a.wild.example.internal: $(echo "$r" | tr '\n' '|')"
 lacks "a name under the wildcard: no CNAME, no address" "$r" "canonical name"
-r="$(q '*.wild.aidev.internal')"
-info "query *.wild.aidev.internal (the literal name): $(echo "$r" | tr '\n' '|')"
+r="$(q '*.wild.example.internal')"
+info "query *.wild.example.internal (the literal name): $(echo "$r" | tr '\n' '|')"
 uci delete dhcp.@cname[-1]
 uci commit dhcp
 restart_dnsmasq

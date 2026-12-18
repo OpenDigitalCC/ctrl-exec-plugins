@@ -17,7 +17,7 @@
       },
       "domain": {
         "type": "string",
-        "description": "The domain, in lower case, such as aidev.lab.hps (set).",
+        "description": "The domain, in lower case, such as site.example.lan (set).",
         "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
         "maxLength": 253
       },
