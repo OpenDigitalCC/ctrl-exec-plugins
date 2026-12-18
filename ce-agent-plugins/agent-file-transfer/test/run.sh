@@ -1068,7 +1068,7 @@ import signal, subprocess, sys, time
 sig = getattr(signal, "SIG" + sys.argv[1])
 signal.signal(signal.SIGINT, signal.default_int_handler)
 with open(sys.argv[2], "w") as f:
-    p = subprocess.Popen(sys.argv[3:], stdout=f, stderr=f, stdin=subprocess.DEVNULL)
+    p = subprocess.Popen(sys.argv[3:], stdout=f, stderr=f, stdin=subprocess.DEVNULL, start_new_session=True)
     time.sleep(2)
     t = time.time()
     p.send_signal(sig)
@@ -1107,10 +1107,14 @@ for a in "$@"; do
   fi
   prev="$a"
 done
+# mapfile, not a read loop: a process that ends while its cmdline is read
+# makes read fail without clearing its variable, and the loop never ends
 for c in /proc/[0-9]*/cmdline; do
-  { while IFS= read -r -d '' w || [ -n "$w" ]; do
-      case "$w" in *"$SHIM_TOKEN"*) printf '%s saw %s\n' "$name" "$c" >> "$SHIM_LOG/seen"; break ;; esac
-    done < "$c"; } 2>/dev/null
+  ws=()
+  { mapfile -d '' -t ws < "$c"; } 2>/dev/null
+  for w in ${ws[@]+"${ws[@]}"}; do
+    case "$w" in *"$SHIM_TOKEN"*) printf '%s saw %s\n' "$name" "$c" >> "$SHIM_LOG/seen"; break ;; esac
+  done
 done
 IFS=: read -ra dirs <<< "$PATH"
 for d in "${dirs[@]}"; do
@@ -1173,16 +1177,21 @@ SHIM
     P="$(freeport)"; PORTS="$PORTS|$P"; rm -rf "${TT:?}"/*
     r="$(PATH="$SH:$PATH" TMPDIR="$TT" SHIM_LOG="$TD" SHIM_TOKEN="$TK" CTRL_EXEC_API_URL="$API" CTRL_EXEC_TOKEN="$TK" \
       python3 - "$TD/term.out" "$TT" "$@" --port "$P" --timeout 60 <<'PY'
-import glob, signal, subprocess, sys, time
+import glob, os, signal, subprocess, sys, time
 signal.signal(signal.SIGINT, signal.default_int_handler)
 out, tt = sys.argv[1], sys.argv[2]
 seen = lambda: "present" if glob.glob(tt + "/*/header") else "absent"
 with open(out, "w") as f:
-    p = subprocess.Popen(sys.argv[3:], stdout=f, stderr=f, stdin=subprocess.DEVNULL)
+    p = subprocess.Popen(sys.argv[3:], stdout=f, stderr=f, stdin=subprocess.DEVNULL, start_new_session=True)
     time.sleep(3)
     before = seen()
     p.send_signal(signal.SIGTERM)
-    p.wait(60)
+    try:
+        p.wait(60)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL); p.wait()
+        print(before, "hung")
+        sys.exit(0)
 print(before, seen())
 PY
 )"
