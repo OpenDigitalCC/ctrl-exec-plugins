@@ -23,7 +23,7 @@
       },
       "server": {
         "type": "string",
-        "description": "The DNS server for the domain: an IPv4 or IPv6 address, such as 10.125.202.13 (add).",
+        "description": "The DNS server for the domain: an IPv4 or IPv6 address, such as 10.88.202.13 (add).",
         "pattern": "^[0-9A-Fa-f:.]{2,45}$"
       },
       "allow_private": {

@@ -104,9 +104,9 @@
 # what changed on the main instance and the rule:
 #   APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_serve
 #   main instance (dhcp.cfg0e0000): notinterface -wan; localservice 1 -> 0
-#   firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.125.202.0/24 ACCEPT
+#   firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.88.202.0/24 ACCEPT
 #   PREVIEW - nothing changed
-#   NO CHANGE - zone wan is served already: src_ip 10.125.202.0/24 (main instance dhcp.cfg0e0000, firewall.ceserve_wan)
+#   NO CHANGE - zone wan is served already: src_ip 10.88.202.0/24 (main instance dhcp.cfg0e0000, firewall.ceserve_wan)
 # Refusals and failures go to stderr.
 #
 # Needs root (rpcd sessions and uci writes over ubus).

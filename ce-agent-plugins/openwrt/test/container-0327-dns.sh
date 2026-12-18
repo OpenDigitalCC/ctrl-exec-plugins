@@ -169,7 +169,7 @@ snap two
 semsnap() { { uci show dhcp; uci show firewall; uci show network; } 2>&1 | sort > "/tmp/sem.$1"; }
 semsame() { semsnap now; if cmp -s "/tmp/sem.$1" /tmp/sem.now; then pass "$2"; else fail "$2" "$(cat "/tmp/sem.$1" /tmp/sem.now | sort | uniq -u | tr '\n' '|')"; fi; }
 # 0.3.27: allow refuses and changes nothing
-r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+r openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 check "allow with dns_wan binding wan: refused (exit 3)" 3 "$RC"
 has "  names the instance and what it binds" "$ERR" "dhcp.dns_wan (another dnsmasq instance) already binds network wan of zone wan: its interface list names wan"
 has "  says why" "$ERR" "fail to start (Address in use)"
@@ -184,14 +184,14 @@ uci commit dhcp
 restart_dnsmasq
 snap one
 semsnap one
-go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 has "  allow on one instance: wan out of notinterface, in the interface list" "$GOOUT" "notinterface -wan"
 answers "  the LAN answers after the confirm (the health check passed)" localhost 10.77.1.1 127.0.0.1
 answers "  and the wan address answers" localhost 10.77.2.1 127.0.0.1
 go dns_serve openwrt-dns-serve-change deny --zone wan
 semsame one "  deny: dhcp, firewall and network as before (every option and list item; the file order of interface and notinterface may differ)"
 # the confirm rolls back a change that leaves dnsmasq unable to answer: allow, then a second instance appears
-r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+r openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 check "allow (one instance): applied" 0 "$RC"
 uci set dhcp.dns_wan=dnsmasq
 uci set dhcp.dns_wan.localuse=0

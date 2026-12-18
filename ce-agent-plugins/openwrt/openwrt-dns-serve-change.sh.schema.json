@@ -22,7 +22,7 @@
       },
       "src_ip": {
         "type": "string",
-        "description": "The source allowed to ask (the firewall rule's src_ip): an IPv4 address or A.B.C.D/N (N 1-32), such as 10.125.202.0/24 (allow).",
+        "description": "The source allowed to ask (the firewall rule's src_ip): an IPv4 address or A.B.C.D/N (N 1-32), such as 10.88.202.0/24 (allow).",
         "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}(/[0-9]{1,2})?$"
       },
       "window": {

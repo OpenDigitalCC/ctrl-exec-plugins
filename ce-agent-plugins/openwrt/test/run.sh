@@ -3215,8 +3215,8 @@ fw_add_zone() { printf '\nconfig zone\n\toption name '"'"'%s'"'"'\n' "$1" >> "$D
 # the 0.3.23 serve of zone wan, as that version made it: the second instance, the rule, and
 # wan in the main instance's notinterface list (recorded in ce_main_notif)
 legacy_serve() {
-    printf '\nconfig dnsmasq '"'"'ceserve_wan'"'"'\n\toption ce_managed '"'"'openwrt-dns-serve'"'"'\n\toption ce_zone '"'"'wan'"'"'\n\toption ce_src_ip '"'"'10.125.202.0/24'"'"'\n\tlist ce_main_notif '"'"'wan'"'"'\n\tlist interface '"'"'wan'"'"'\n\tlist notinterface '"'"'lo'"'"'\n\toption noresolv '"'"'1'"'"'\n\toption nonwildcard '"'"'1'"'"'\n\toption localservice '"'"'0'"'"'\n\toption localuse '"'"'0'"'"'\n\toption rebind_protection '"'"'0'"'"'\n\toption boguspriv '"'"'0'"'"'\n\toption cachesize '"'"'0'"'"'\n\toption leasefile '"'"'/tmp/dhcp.leases.ceserve_wan'"'"'\n\tlist server '"'"'/site.example.lan/127.0.0.1'"'"'\n' >> "$D/uci.export.dhcp"
-    printf '\nconfig rule '"'"'ceserve_wan'"'"'\n\toption name '"'"'ceserve_wan'"'"'\n\toption ce_managed '"'"'openwrt-dns-serve'"'"'\n\toption src '"'"'wan'"'"'\n\tlist src_ip '"'"'10.125.202.0/24'"'"'\n\toption proto '"'"'tcp udp'"'"'\n\toption dest_port '"'"'53'"'"'\n\toption family '"'"'ipv4'"'"'\n\toption target '"'"'ACCEPT'"'"'\n' >> "$D/uci.export.firewall"
+    printf '\nconfig dnsmasq '"'"'ceserve_wan'"'"'\n\toption ce_managed '"'"'openwrt-dns-serve'"'"'\n\toption ce_zone '"'"'wan'"'"'\n\toption ce_src_ip '"'"'10.88.202.0/24'"'"'\n\tlist ce_main_notif '"'"'wan'"'"'\n\tlist interface '"'"'wan'"'"'\n\tlist notinterface '"'"'lo'"'"'\n\toption noresolv '"'"'1'"'"'\n\toption nonwildcard '"'"'1'"'"'\n\toption localservice '"'"'0'"'"'\n\toption localuse '"'"'0'"'"'\n\toption rebind_protection '"'"'0'"'"'\n\toption boguspriv '"'"'0'"'"'\n\toption cachesize '"'"'0'"'"'\n\toption leasefile '"'"'/tmp/dhcp.leases.ceserve_wan'"'"'\n\tlist server '"'"'/site.example.lan/127.0.0.1'"'"'\n' >> "$D/uci.export.dhcp"
+    printf '\nconfig rule '"'"'ceserve_wan'"'"'\n\toption name '"'"'ceserve_wan'"'"'\n\toption ce_managed '"'"'openwrt-dns-serve'"'"'\n\toption src '"'"'wan'"'"'\n\tlist src_ip '"'"'10.88.202.0/24'"'"'\n\toption proto '"'"'tcp udp'"'"'\n\toption dest_port '"'"'53'"'"'\n\toption family '"'"'ipv4'"'"'\n\toption target '"'"'ACCEPT'"'"'\n' >> "$D/uci.export.firewall"
 }
 # serve_in ARGS...: allow, apply what it printed to the configs, confirm (rpcd's pending state off)
 serve_do() { run "$SH" openwrt-dns-serve-change "$@"; sim_apply "$OUT"; rm -f "$D/rpcd.pending"; }
@@ -3235,7 +3235,7 @@ heading "openwrt-dns-serve-change ($SH)"
 dns_router "option localservice '1'"
 healthy_dns
 : > "$STUB_LOG"
-for bad in "" "allow" "allow --zone wan" "allow --src-ip 10.125.202.0/24" "allow --zone wan --src-ip 10.125.202.0/33" "allow --zone wan --src-ip 10.125.202.0/0" "allow --zone wan --src-ip 10.125.202.0/" \
+for bad in "" "allow" "allow --zone wan" "allow --src-ip 10.88.202.0/24" "allow --zone wan --src-ip 10.88.202.0/33" "allow --zone wan --src-ip 10.88.202.0/0" "allow --zone wan --src-ip 10.88.202.0/" \
     "allow --zone wan --src-ip 300.1.1.1" "allow --zone wan --src-ip lan" "allow --zone 1wan --src-ip 10.0.0.1" "allow --zone averylongzonename --src-ip 10.0.0.1" "allow --zone w-an --src-ip 10.0.0.1" \
     "deny" "deny --zone wan --src-ip 10.0.0.1" "allow --zone wan --src-ip 10.0.0.1 --window 9" "allow --zone wan --src-ip 10.0.0.1 --bogus" "list --zone wan" "allow --zone"; do
     # shellcheck disable=SC2086  # the case is split into words on purpose
@@ -3245,12 +3245,12 @@ done
 expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
 # a stock router (localservice on, no interface lists), the zone wan with no static address
 snap_cfg base
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 expect_eq "allow --preview exits 10" 10 "$RC"
 expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
 PREV="$OUT"
 expect_eq "preview heading" "PREVIEW - nothing changed" "$(head -n 1 <<< "$PREV")"
-expect_has "preview: the serve is recorded on the main instance" "$PREV" "uci set dhcp.$MAIN.ce_serve_src_wan='10.125.202.0/24'"
+expect_has "preview: the serve is recorded on the main instance" "$PREV" "uci set dhcp.$MAIN.ce_serve_src_wan='10.88.202.0/24'"
 expect_has "  localservice, as it was" "$PREV" "uci set dhcp.$MAIN.ce_serve_ls_wan='1'"
 expect_has "  the serve needs it off" "$PREV" "uci set dhcp.$MAIN.ce_serve_ls0_wan='1'"
 expect_has "  localservice off (the source is not on a subnet of the router)" "$PREV" "uci set dhcp.$MAIN.localservice='0'"
@@ -3259,34 +3259,34 @@ expect_lacks "  no instance section at all" "$PREV" "uci set dhcp.ceserve_wan"
 expect_lacks "  no notinterface" "$PREV" "notinterface"
 expect_lacks "  no server line, no noresolv" "$PREV" "noresolv"
 expect_has "the firewall rule: tcp udp 53" "$PREV" "uci set firewall.ceserve_wan.dest_port='53'"
-expect_has "  from the named source" "$PREV" "uci add_list firewall.ceserve_wan.src_ip='10.125.202.0/24'"
+expect_has "  from the named source" "$PREV" "uci add_list firewall.ceserve_wan.src_ip='10.88.202.0/24'"
 expect_has "  from the zone" "$PREV" "uci set firewall.ceserve_wan.src='wan'"
 expect_has "  to the router" "$PREV" "uci set firewall.ceserve_wan.target='ACCEPT'"
 expect_eq "  no dest (so input to the router, not forward)" 0 "$(grep -c "firewall.ceserve_wan.dest=" <<< "$PREV")"
 : > "$STUB_LOG"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --window 45
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --window 45
 expect_eq "allow exits 0" 0 "$RC"
 expect_eq "allow heading" "APPLIED - rollback in 45 s unless confirmed: openwrt-network-confirm confirm dns_serve" "$(head -n 1 <<< "$OUT")"
 expect_eq "the applied changes are the preview's" "$(sed -n '2,$p' <<< "$PREV")" "$(grep '^uci ' <<< "$OUT")"
-expect_eq "then what changed on the main instance, and the rule" "main instance (dhcp.@dnsmasq[0]): localservice 1 -> 0|firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.125.202.0/24 ACCEPT" "$(grep -v '^uci \|^APPLIED' <<< "$OUT" | paste -sd '|')"
+expect_eq "then what changed on the main instance, and the rule" "main instance (dhcp.@dnsmasq[0]): localservice 1 -> 0|firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.88.202.0/24 ACCEPT" "$(grep -v '^uci \|^APPLIED' <<< "$OUT" | paste -sd '|')"
 expect_has "applied with rollback and the window" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":45'
 expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
 expect_eq "reloads right after the apply: dnsmasq, then the firewall (the door opens last)" "init dnsmasq reload|fw4 -q reload" "$(grep -E '^(init|fw4)' "$STUB_LOG" | sed 's/ {.*//' | paste -sd '|')"
-expect_has "the state file: the rule and the record checked" "$(pending_state)" "check=firewall.ceserve_wan=present dhcp.$MAIN.ce_serve_src_wan==10.125.202.0/24"
+expect_has "the state file: the rule and the record checked" "$(pending_state)" "check=firewall.ceserve_wan=present dhcp.$MAIN.ce_serve_src_wan==10.88.202.0/24"
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
 expect_eq "confirm dns_serve" "CONFIRMED dns-serve-allow dns_serve: kept" "$(head -n 1 <<< "$OUT")"
 expect_has "  the health check asked the LAN address for a local name" "$(grep '^nslookup' "$STUB_LOG")" "nslookup localhost 192.0.2.1"
 expect_has "  and 127.0.0.1, where dnsmasq listens" "$(grep '^nslookup' "$STUB_LOG")" "nslookup localhost 127.0.0.1"
 run "$SH" openwrt-dns show
-expect_has "show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.125.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
+expect_has "show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.88.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
 run "$SH" openwrt-dns show --json
-expect_has "show --json: the serve" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.125.202.0/24","main":"dhcp.@dnsmasq[0]","ours":true}]'
+expect_has "show --json: the serve" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.88.202.0/24","main":"dhcp.@dnsmasq[0]","ours":true}]'
 snap_cfg served
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "the same again: NO CHANGE" "0|NO CHANGE - zone wan is served already: src_ip 10.125.202.0/24 (main instance dhcp.@dnsmasq[0], firewall.ceserve_wan)" "$RC|$OUT"
-chg_refused "another source for a served zone" "zone wan is served already with src_ip 10.125.202.0/24" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.203.0/24
-chg_refused "another single address for a served zone" "deny it first" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.5
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
+expect_eq "the same again: NO CHANGE" "0|NO CHANGE - zone wan is served already: src_ip 10.88.202.0/24 (main instance dhcp.@dnsmasq[0], firewall.ceserve_wan)" "$RC|$OUT"
+chg_refused "another source for a served zone" "zone wan is served already with src_ip 10.88.202.0/24" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.203.0/24
+chg_refused "another single address for a served zone" "deny it first" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.5
 run "$SH" openwrt-dns-serve-change deny --zone wan --preview
 expect_eq "deny preview: the rule goes, localservice back, the records go" "10|PREVIEW - nothing changed|uci delete firewall.ceserve_wan|uci set dhcp.$MAIN.localservice='1'|uci delete dhcp.$MAIN.ce_serve_src_wan|uci delete dhcp.$MAIN.ce_serve_ls0_wan|uci delete dhcp.$MAIN.ce_serve_ls_wan" "$RC|$(paste -sd '|' <<< "$OUT")"
 rm -f "$D/rpcd.pending"
@@ -3304,26 +3304,26 @@ expect_eq "deny of a zone with no serve: exit 4" 4 "$RC"
 expect_has "  said" "$ERR" "not found: zone wan has no serve; nothing changed"
 # a firewall reload that fails: said, not fatal (the change is committed; procd loads the rule)
 touch "$D/fw4.fail"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
 expect_eq "fw4 reload fails: still APPLIED, exit 0" "0|APPLIED" "$RC|$(head -n 1 <<< "$OUT" | cut -c1-7)"
 expect_eq "  and the last line says so" "firewall: fw4 reload failed (no CAP_NET_ADMIN?); procd reloads it from the committed config" "$(tail -n 1 <<< "$OUT")"
 rm -f "$D/fw4.fail" "$D/rpcd.pending"
 # no domain needed: the main instance answers whatever it answers
 dns_router "option localservice '1'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 expect_eq "no domain set: allowed (no domain restriction)" 10 "$RC"
 # a DHCP pool on the zone's network does not matter (one instance): allowed
 sed -i "/config dhcp 'wan'/,/ignore/{/ignore/d}" "$D/uci.export.dhcp"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 expect_eq "a DHCP pool serving the zone: allowed (no second instance to inherit it)" 10 "$RC"
 # wan in the main instance's notinterface list, with another item
 dns_router "option localservice '0'" "list notinterface 'lan'" "list notinterface 'wan'" "list notinterface 'vpn'"
 snap_cfg nif
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.7 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.7 --preview
 expect_has "notinterface: the whole list without wan" "$OUT" "uci add_list dhcp.$MAIN.notinterface='vpn'"
 expect_eq "  the items taken out, and the list as it was, recorded" "1|1" "$(grep -c "ce_serve_cut_wan='wan'" <<< "$OUT")|$(grep -c "ce_serve_nif_wan='lan'" <<< "$OUT")"
 expect_lacks "  localservice off already: not touched, no record of it" "$OUT" "ce_serve_ls_wan"
-serve_do allow --zone wan --src-ip 10.125.202.7
+serve_do allow --zone wan --src-ip 10.88.202.7
 expect_has "  the main instance line" "$OUT" "main instance (dhcp.@dnsmasq[0]): notinterface -wan"
 serve_do deny --zone wan
 expect_has "  deny: wan back, between lan and vpn" "$OUT" "main instance (dhcp.@dnsmasq[0]): notinterface +wan"
@@ -3331,23 +3331,23 @@ same_cfg nif "notinterface lan wan vpn: allow then deny, the list as it was (exa
 # wan the only item: the list goes, and comes back
 dns_router "option localservice '0'" "list notinterface 'wan'"
 snap_cfg nif1
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.7 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.7 --preview
 expect_has "notinterface only wan: the option is deleted" "$OUT" "uci delete dhcp.$MAIN.notinterface"
-serve_do allow --zone wan --src-ip 10.125.202.7
+serve_do allow --zone wan --src-ip 10.88.202.7
 serve_do deny --zone wan
 same_cfg nif1 "notinterface wan alone: allow then deny (exactly)"
 # an interface list: the zone's network goes in
 dns_router "option localservice '1'" "list interface 'lan'" "list interface 'loopback'"
 snap_cfg ifl
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 expect_has "interface list: wan added" "$OUT" "uci add_list dhcp.$MAIN.interface='wan'"
 expect_has "  recorded" "$OUT" "uci add_list dhcp.$MAIN.ce_serve_add_wan='wan'"
-serve_do allow --zone wan --src-ip 10.125.202.0/24
+serve_do allow --zone wan --src-ip 10.88.202.0/24
 expect_has "  the main instance line" "$OUT" "main instance (dhcp.@dnsmasq[0]): interface +wan; localservice 1 -> 0"
 serve_do deny --zone wan
 same_cfg ifl "interface list lan loopback: allow then deny (exactly)"
 dns_router "option localservice '1'" "list interface 'lan'" "list interface 'loopback'" "list interface 'wan'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 expect_lacks "wan in the interface list already: no change to it" "$OUT" "dhcp.$MAIN.interface"
 expect_lacks "  nor a record of one" "$OUT" "ce_serve_add_wan"
 # localservice: inside a subnet of the zone's network it stays on, outside it goes
@@ -3369,7 +3369,7 @@ run "$SH" openwrt-dns-serve-change allow --zone mgz --src-ip 203.0.113.9 --previ
 expect_has "a source on another network: localservice off" "$OUT" "uci set dhcp.$MAIN.localservice='0'"
 # localservice already 0 or absent: needed, nothing to change, no record of a change
 dns_router
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 expect_lacks "localservice absent: not set" "$OUT" "dhcp.$MAIN.localservice"
 expect_lacks "  no previous value to record" "$OUT" "ce_serve_ls_wan"
 expect_has "  but the serve needs it off" "$OUT" "ce_serve_ls0_wan='1'"
@@ -3377,7 +3377,7 @@ expect_has "  but the serve needs it off" "$OUT" "ce_serve_ls0_wan='1'"
 dns_router "option localservice '1'"
 fw_add_zone dmz lan2 lan3
 snap_cfg two
-serve_do allow --zone wan --src-ip 10.125.202.0/24
+serve_do allow --zone wan --src-ip 10.88.202.0/24
 run "$SH" openwrt-dns-serve-change allow --zone dmz --src-ip 203.0.113.9 --preview
 expect_lacks "a second zone: localservice is off already, no change to it" "$OUT" "dhcp.$MAIN.localservice"
 expect_has "  but it needs it off too" "$OUT" "ce_serve_ls0_dmz='1'"
@@ -3393,7 +3393,7 @@ same_cfg two "two zones, allow wan, allow dmz, deny wan, deny dmz (exactly)"
 dns_router "option localservice '1'"
 fw_add_zone dmz lan2 lan3
 snap_cfg two2
-serve_do allow --zone wan --src-ip 10.125.202.0/24
+serve_do allow --zone wan --src-ip 10.88.202.0/24
 serve_do allow --zone dmz --src-ip 203.0.113.9
 serve_do deny --zone dmz
 serve_do deny --zone wan
@@ -3418,34 +3418,34 @@ snap_cfg legacy
 run "$SH" openwrt-dns-serve-change deny --zone wan --preview
 expect_eq "0.3.23 serve, deny preview: the instance, the rule, wan out of notinterface" "10|PREVIEW - nothing changed|uci delete dhcp.ceserve_wan|uci delete dhcp.$MAIN.notinterface|uci delete firewall.ceserve_wan" "$RC|$(paste -sd '|' <<< "$OUT")"
 serve_do deny --zone wan
-expect_has "  said" "$OUT" "removed: serve zone=wan src=10.125.202.0/24 (firewall.ceserve_wan; the 0.3.23 serve instance dhcp.ceserve_wan removed)"
+expect_has "  said" "$OUT" "removed: serve zone=wan src=10.88.202.0/24 (firewall.ceserve_wan; the 0.3.23 serve instance dhcp.ceserve_wan removed)"
 same_cfg pre23 "0.3.23 serve, deny: the configs are as they were before it (exactly)"
 dns_router "option localservice '1'" "list notinterface 'wan'"
 legacy_serve
 cp "$D/uci.export.firewall" "$T/fw.legacy"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 PREV="$OUT"
 expect_eq "0.3.23 serve, allow converts: the instance and wan in notinterface go" "10|1|1" "$RC|$(grep -c 'uci delete dhcp.ceserve_wan$' <<< "$PREV")|$(grep -c "uci delete dhcp.$MAIN.notinterface$" <<< "$PREV")"
-expect_has "  the one-instance records" "$PREV" "uci set dhcp.$MAIN.ce_serve_src_wan='10.125.202.0/24'"
+expect_has "  the one-instance records" "$PREV" "uci set dhcp.$MAIN.ce_serve_src_wan='10.88.202.0/24'"
 expect_has "  localservice off" "$PREV" "uci set dhcp.$MAIN.localservice='0'"
 expect_lacks "  the rule is kept, not made again" "$PREV" "firewall"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
 expect_has "  the line about the instance" "$OUT" "the 0.3.23 serve instance dhcp.ceserve_wan removed; the main instance's notinterface list back as it was before it"
 expect_has "  the state file checks the instance gone" "$(pending_state)" "dhcp.ceserve_wan=absent"
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 expect_eq "  converted: no second instance, one serve record" "0|1" "$(grep -c "config dnsmasq 'ceserve_wan'" "$D/uci.export.dhcp")|$(grep -c "ce_serve_src_wan" "$D/uci.export.dhcp")"
 expect_eq "  the firewall config is as it was (the rule is kept)" "same" "$(cmp -s "$T/fw.legacy" "$D/uci.export.firewall" && echo same || echo changed)"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-expect_eq "  the same again: NO CHANGE" "0|NO CHANGE - zone wan is served already: src_ip 10.125.202.0/24 (main instance dhcp.@dnsmasq[0], firewall.ceserve_wan)" "$RC|$OUT"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
+expect_eq "  the same again: NO CHANGE" "0|NO CHANGE - zone wan is served already: src_ip 10.88.202.0/24 (main instance dhcp.@dnsmasq[0], firewall.ceserve_wan)" "$RC|$OUT"
 serve_do deny --zone wan
 same_cfg pre23 "  and deny of the converted serve: the configs as before 0.3.23 (exactly)"
 dns_router "option localservice '1'" "list notinterface 'wan'"
 legacy_serve
-chg_refused "0.3.23 serve, allow from another source" "zone wan is served already with src_ip 10.125.202.0/24 (the 0.3.23 serve dhcp.ceserve_wan): deny it first" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.203.0/24
+chg_refused "0.3.23 serve, allow from another source" "zone wan is served already with src_ip 10.88.202.0/24 (the 0.3.23 serve dhcp.ceserve_wan): deny it first" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.203.0/24
 dns_router "option localservice '1'" "list notinterface 'wan'" "list notinterface 'vpn'"
 legacy_serve
 snap_cfg legacy2
-serve_do allow --zone wan --src-ip 10.125.202.0/24
+serve_do allow --zone wan --src-ip 10.88.202.0/24
 expect_has "0.3.23 serve with another notinterface item: only wan goes" "$(grep notinterface "$D/uci.export.dhcp" | tr '\n' ' ')" "list notinterface 'vpn'"
 serve_do deny --zone wan
 expect_eq "  deny puts vpn alone back; the 0.3.23 additions are gone" "1" "$(grep -c "list notinterface 'vpn'" "$D/uci.export.dhcp")"
@@ -3495,31 +3495,31 @@ rm -f "$D/rpcd.pending"
 two_inst() { dns_router "option localservice '1'" "list interface 'lan'" "list notinterface 'wan'"; printf '\nconfig dnsmasq '"'"'dns_wan'"'"'\n' >> "$D/uci.export.dhcp"; for l in "$@"; do printf '\t%s\n' "$l" >> "$D/uci.export.dhcp"; done; }
 two_inst "list interface 'wan'"
 snap_cfg two
-chg_refused "a second instance with interface wan: allow refused" "dhcp.dns_wan (another dnsmasq instance) already binds network wan of zone wan: its interface list names wan" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+chg_refused "a second instance with interface wan: allow refused" "dhcp.dns_wan (another dnsmasq instance) already binds network wan of zone wan: its interface list names wan" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 expect_has "  says what would happen" "$ERR" "would bind it too, fail to start (Address in use) and nothing would answer"
 expect_eq "  nothing staged" "0" "$(staged)"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32 --preview
 expect_eq "  a preview is refused too" 3 "$RC"
 same_cfg two "  configs untouched"
 two_inst "list interface 'eth2'"
-chg_refused "a second instance naming the zone's device (eth2): refused" "already binds network wan" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+chg_refused "a second instance naming the zone's device (eth2): refused" "already binds network wan" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 two_inst "option disabled '1'" "list interface 'wan'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32 --preview
 expect_eq "a second instance, disabled: allowed" 10 "$RC"
 two_inst "list interface 'lan'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32 --preview
 expect_eq "a second instance on lan only: allowed" 10 "$RC"
 two_inst "list interface 'wan'" "list notinterface 'wan'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32 --preview
 expect_eq "a second instance whose notinterface excludes wan: allowed" 10 "$RC"
 two_inst "option port '0'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32 --preview
 expect_eq "a second instance with port 0: allowed" 10 "$RC"
 two_inst "option dhcpleasemax '5'"
-chg_refused "a second instance with no interface list (every interface): refused" "no interface list, so every interface" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+chg_refused "a second instance with no interface list (every interface): refused" "no interface list, so every interface" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 dns_router "option localservice '1'"
 printf '\nconfig dnsmasq '"'"'dns_wan'"'"'\n' >> "$D/uci.export.dhcp"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32 --preview
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32 --preview
 expect_eq "the main instance listens everywhere already (allow changes nothing it binds): not refused" 10 "$RC"
 dns_router "option localservice '1'" "list notinterface 'mgmt'"
 fw_add_zone mgz mgmt
@@ -3533,7 +3533,7 @@ expect_has "dns show --json: other_instances" "$OUT" '"other_instances":[{"insta
 # T-158: the confirm proves dnsmasq is healthy before it keeps the change; if not, rolls it back
 dns_router "option localservice '1'"
 healthy_dns
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 expect_eq "health: allow applied" "APPLIED" "$(head -n 1 <<< "$OUT" | cut -c1-7)"
 expect_has "  the state keeps the check" "$(pending_state)" "health=dns"
 sim_apply "$OUT"
@@ -3549,7 +3549,7 @@ expect_eq "  the state is gone" "" "$(pending_state)"
 # a process that restarts (crash loop: a new pid at each poll) is not steady
 dns_router "option localservice '1'"
 healthy_dns
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 sim_apply "$OUT"
 mv "$B/jsonfilter" "$B/jsonfilter.ok"
 cat > "$B/jsonfilter" <<'EOF'
@@ -3566,7 +3566,7 @@ mv "$B/jsonfilter.ok" "$B/jsonfilter"
 # running, but a local name is not answered
 dns_router "option localservice '1'"
 healthy_dns
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 sim_apply "$OUT"
 : > "$D/nslookup.out"
 echo 1 > "$D/nslookup.rc"
@@ -3578,7 +3578,7 @@ expect_eq "  rolled back by rpcd" "yes" "$([ -f "$D/rolledback" ] && echo yes)"
 # answers on the LAN address, listens on 127.0.0.1 but does not answer there
 dns_router "option localservice '1'"
 healthy_dns
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 sim_apply "$OUT"
 mv "$B/nslookup" "$B/nslookup.ok"
 cat > "$B/nslookup" <<'EOF'
@@ -3595,7 +3595,7 @@ mv "$B/nslookup.ok" "$B/nslookup"
 dns_router "option localservice '1'"
 healthy_dns
 : > "$D/netstat.out"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 sim_apply "$OUT"
 : > "$STUB_LOG"
 run "$SH" openwrt-network-confirm confirm dns_serve
@@ -3603,7 +3603,7 @@ expect_eq "not listening on 127.0.0.1: confirmed, 127.0.0.1 not asked" "CONFIRME
 # deny has no health check (it only puts things back)
 dns_router "option localservice '1'"
 healthy_dns
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-serve-change deny --zone wan
 expect_eq "deny: no health check in the state" "0" "$(pending_state | grep -c '^health=dns')"
@@ -3612,7 +3612,7 @@ rm -f "$D/rpcd.pending"
 dns_router "option localservice '1'"
 healthy_dns
 echo sh > "$D/proc1.comm"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
 expect_eq "procd not init: confirmed, the check said skipped" "CONFIRMED dns-serve-allow dns_serve: kept|health check skipped: procd is not this system's init, so dnsmasq has no service manager to ask" "$(head -n 2 <<< "$OUT" | paste -sd '|')"
@@ -3621,7 +3621,7 @@ rm -f "$D/rpcd.pending" "$D/rolledback"
 dns_router "option localservice '1'"
 healthy_dns
 rm -f "$D/ubus.service.list"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.1/32
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.1/32
 sim_apply "$OUT"
 run "$SH" openwrt-network-confirm confirm dns_serve
 expect_eq "procd init, service query fails: rolled back" "ROLLED BACK" "$(head -n 1 <<< "$OUT" | cut -c1-11)"
@@ -3653,55 +3653,55 @@ expect_eq "no ubus call for any usage error" 0 "$(calls ubus)"
 # --- add without --allow-private, rebind protection on (the default)
 dns_router
 snap_cfg base
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --preview
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --preview
 expect_eq "add --preview exits 10" 10 "$RC"
-expect_eq "add preview: the lists and the warning" "PREVIEW - nothing changed|uci add_list dhcp.$MAIN.server='/site-lan.example.net/10.125.202.13'|uci add_list dhcp.$MAIN.ce_dns_forward='/site-lan.example.net/10.125.202.13'|WARNING: rebind protection is on and site-lan.example.net is not in rebind_domain: private (RFC 1918) answers from 10.125.202.13 will be dropped, so a name that answers a private address gets no answer; use --allow-private to keep them" "$(paste -sd '|' <<< "$OUT")"
+expect_eq "add preview: the lists and the warning" "PREVIEW - nothing changed|uci add_list dhcp.$MAIN.server='/site-lan.example.net/10.88.202.13'|uci add_list dhcp.$MAIN.ce_dns_forward='/site-lan.example.net/10.88.202.13'|WARNING: rebind protection is on and site-lan.example.net is not in rebind_domain: private (RFC 1918) answers from 10.88.202.13 will be dropped, so a name that answers a private address gets no answer; use --allow-private to keep them" "$(paste -sd '|' <<< "$OUT")"
 expect_eq "  no ubus call, nothing staged" "0 0" "$(calls ubus) $(staged)"
 : > "$STUB_LOG"
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13
 expect_eq "add exits 0" 0 "$RC"
 expect_eq "add heading" "APPLIED - rollback in 60 s unless confirmed: openwrt-network-confirm confirm dns_forward" "$(head -n 1 <<< "$OUT")"
 expect_has "  the warning is in the output" "$OUT" "WARNING: rebind protection is on and site-lan.example.net is not in rebind_domain"
 expect_eq "  no rebind_domain written" 0 "$(grep -c "rebind_domain=" <<< "$OUT")"
 expect_has "applied with rollback" "$(grep 'call uci apply' "$STUB_LOG")" '"rollback":true,"timeout":60'
 expect_eq "call order" "confirm create grant stage apply destroy" "$(order)"
-expect_has "the state file: the check" "$(pending_state)" "check=dhcp.$MAIN.server=+/site-lan.example.net/10.125.202.13"
+expect_has "the state file: the check" "$(pending_state)" "check=dhcp.$MAIN.server=+/site-lan.example.net/10.88.202.13"
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-forward-list list
-expect_eq "forward-list: ours, private answers dropped" "0|forward site-lan.example.net server=10.125.202.13 rebind_domain=no ours=yes|ok: 1 forwarders, rebind protection on" "$RC|$(paste -sd '|' <<< "$OUT")"
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13
+expect_eq "forward-list: ours, private answers dropped" "0|forward site-lan.example.net server=10.88.202.13 rebind_domain=no ours=yes|ok: 1 forwarders, rebind protection on" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13
 expect_eq "the same again: NO CHANGE, exit 0" "0" "$RC"
-expect_has "  said, with the warning" "$OUT" "NO CHANGE - forwarder /site-lan.example.net/10.125.202.13 is there already"
+expect_has "  said, with the warning" "$OUT" "NO CHANGE - forwarder /site-lan.example.net/10.88.202.13 is there already"
 expect_has "  and the warning" "$OUT" "WARNING: rebind protection is on"
-chg_refused "another server for a domain of ours" "a forwarder for site-lan.example.net exists already: /site-lan.example.net/10.125.202.13 (dhcp.@dnsmasq[0], made by this plugin); remove it first" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.14
+chg_refused "another server for a domain of ours" "a forwarder for site-lan.example.net exists already: /site-lan.example.net/10.88.202.13 (dhcp.@dnsmasq[0], made by this plugin); remove it first" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.14
 run "$SH" openwrt-dns-forward-change remove --domain site-lan.example.net
 expect_eq "remove exits 0" 0 "$RC"
-expect_has "  the removed forwarder" "$OUT" "removed: forwarder /site-lan.example.net/10.125.202.13 from dhcp.@dnsmasq[0] ours=yes"
-expect_has "  the check" "$(pending_state)" "check=dhcp.$MAIN.server=-/site-lan.example.net/10.125.202.13"
+expect_has "  the removed forwarder" "$OUT" "removed: forwarder /site-lan.example.net/10.88.202.13 from dhcp.@dnsmasq[0] ours=yes"
+expect_has "  the check" "$(pending_state)" "check=dhcp.$MAIN.server=-/site-lan.example.net/10.88.202.13"
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 same_cfg base "add (no private) then remove: the configs are as they were (exactly)"
 run "$SH" openwrt-dns-forward-change remove --domain site-lan.example.net
 expect_eq "remove with no forwarder: exit 4" 4 "$RC"
 expect_has "  said" "$ERR" "not found: no forwarder for site-lan.example.net; nothing changed"
 # --- add with --allow-private
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private --preview
-expect_eq "add --allow-private preview: the domain goes into rebind_domain" "10|uci add_list dhcp.$MAIN.server='/site-lan.example.net/10.125.202.13'|uci add_list dhcp.$MAIN.ce_dns_forward='/site-lan.example.net/10.125.202.13'|uci add_list dhcp.$MAIN.rebind_domain='site-lan.example.net'|uci add_list dhcp.$MAIN.ce_dns_rebind='site-lan.example.net'|rebind: site-lan.example.net added to rebind_domain: private answers from 10.125.202.13 are kept" "$RC|$(sed -n '2,$p' <<< "$OUT" | paste -sd '|')"
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --allow-private --preview
+expect_eq "add --allow-private preview: the domain goes into rebind_domain" "10|uci add_list dhcp.$MAIN.server='/site-lan.example.net/10.88.202.13'|uci add_list dhcp.$MAIN.ce_dns_forward='/site-lan.example.net/10.88.202.13'|uci add_list dhcp.$MAIN.rebind_domain='site-lan.example.net'|uci add_list dhcp.$MAIN.ce_dns_rebind='site-lan.example.net'|rebind: site-lan.example.net added to rebind_domain: private answers from 10.88.202.13 are kept" "$RC|$(sed -n '2,$p' <<< "$OUT" | paste -sd '|')"
 expect_eq "  no warning" 0 "$(grep -c WARNING <<< "$OUT")"
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private
-expect_has "  the check names both lists" "$(pending_state)" "dhcp.$MAIN.server=+/site-lan.example.net/10.125.202.13 dhcp.$MAIN.rebind_domain=+site-lan.example.net"
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --allow-private
+expect_has "  the check names both lists" "$(pending_state)" "dhcp.$MAIN.server=+/site-lan.example.net/10.88.202.13 dhcp.$MAIN.rebind_domain=+site-lan.example.net"
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-forward-list list
-expect_eq "forward-list: private answers kept" "0|forward site-lan.example.net server=10.125.202.13 rebind_domain=yes ours=yes|ok: 1 forwarders, rebind protection on" "$RC|$(paste -sd '|' <<< "$OUT")"
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private
-expect_eq "the same again: NO CHANGE" "0|NO CHANGE - forwarder /site-lan.example.net/10.125.202.13 is there already" "$RC|$(head -n 1 <<< "$OUT")"
+expect_eq "forward-list: private answers kept" "0|forward site-lan.example.net server=10.88.202.13 rebind_domain=yes ours=yes|ok: 1 forwarders, rebind protection on" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --allow-private
+expect_eq "the same again: NO CHANGE" "0|NO CHANGE - forwarder /site-lan.example.net/10.88.202.13 is there already" "$RC|$(head -n 1 <<< "$OUT")"
 run "$SH" openwrt-dns-forward-change remove --domain site-lan.example.net
 expect_has "remove takes the rebind_domain entry too" "$OUT" "rebind: site-lan.example.net taken out of rebind_domain (this plugin added it)"
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 same_cfg base "add --allow-private then remove: the configs are as they were (exactly)"
 # --- a forwarder first, --allow-private later (the rebind entry only)
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private --preview
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --allow-private --preview
 expect_eq "a forwarder of ours, now with --allow-private: only rebind_domain is added" "10|uci add_list dhcp.$MAIN.rebind_domain='site-lan.example.net'|uci add_list dhcp.$MAIN.ce_dns_rebind='site-lan.example.net'" "$RC|$(sed -n '2,3p' <<< "$OUT" | paste -sd '|')"
 # --- IPv6 and upper case
 dns_router
@@ -3709,11 +3709,11 @@ run "$SH" openwrt-dns-forward-change add --domain lab6.example --server 2001:DB8
 expect_has "an IPv6 server, lower case" "$OUT" "server='/lab6.example/2001:db8::53'"
 # --- rebind protection off
 dns_router "option rebind_protection '0'"
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --preview
-expect_has "rebind protection off: said, no warning" "$OUT" "rebind: rebind protection is off: private answers from 10.125.202.13 are kept"
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --preview
+expect_has "rebind protection off: said, no warning" "$OUT" "rebind: rebind protection is off: private answers from 10.88.202.13 are kept"
 expect_eq "  no WARNING line" 0 "$(grep -c WARNING <<< "$OUT")"
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private --preview
-expect_has "rebind protection off with --allow-private: the entry still goes in" "$OUT" "rebind: site-lan.example.net added to rebind_domain; rebind protection is off, so private answers from 10.125.202.13 are kept anyway"
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --allow-private --preview
+expect_has "rebind protection off with --allow-private: the entry still goes in" "$OUT" "rebind: site-lan.example.net added to rebind_domain; rebind protection is off, so private answers from 10.88.202.13 are kept anyway"
 # --- ours only
 dns_router "list server '/hand.lab/192.0.2.7'" "list rebind_domain 'hand.lab'"
 chg_refused "remove a forwarder by hand" "the forwarder /hand.lab/192.0.2.7 (dhcp.@dnsmasq[0]) was not made by openwrt-dns-forward-change: not removed" openwrt-dns-forward-change remove --domain hand.lab
@@ -3722,8 +3722,8 @@ chg_refused "add over a forwarder by hand, the same server" "the forwarder /hand
 # a rebind_domain entry that was there before stays after remove
 dns_router "list rebind_domain 'site-lan.example.net'" "list server '8.8.8.8'"
 snap_cfg pre
-run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private
-expect_has "a rebind_domain entry there already: not recorded as ours" "$OUT" "rebind: site-lan.example.net is in rebind_domain already (not added by this plugin): private answers from 10.125.202.13 are kept"
+run "$SH" openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --allow-private
+expect_has "a rebind_domain entry there already: not recorded as ours" "$OUT" "rebind: site-lan.example.net is in rebind_domain already (not added by this plugin): private answers from 10.88.202.13 are kept"
 expect_eq "  ce_dns_rebind not written" 0 "$(grep -c ce_dns_rebind <<< "$OUT")"
 sim_apply "$OUT"; rm -f "$D/rpcd.pending"
 run "$SH" openwrt-dns-forward-change remove --domain site-lan.example.net
@@ -3858,27 +3858,27 @@ dns_router
 run "$SH" openwrt-dns show
 expect_eq "no domain, no forwarder, no serve: none of those lines" "0|0" "$(grep -c '^forwarder \|^serve ' <<< "$OUT")|$(grep -c 'domain=site' <<< "$OUT")"
 expect_has "  rebind protection on by default" "$OUT" "rebind protection=on domains=-"
-dns_router "option domain 'site.example.lan'" "option local '/site.example.lan/'" "option ce_dns_domain 'site.example.lan'" "list address '/lab.site.example.lan/192.0.2.50'" "list ce_dns_address 'lab.site.example.lan'" "list server '/site-lan.example.net/10.125.202.13'" "list ce_dns_forward '/site-lan.example.net/10.125.202.13'" "list rebind_domain 'site-lan.example.net'" "list server '8.8.8.8'"
-run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+dns_router "option domain 'site.example.lan'" "option local '/site.example.lan/'" "option ce_dns_domain 'site.example.lan'" "list address '/lab.site.example.lan/192.0.2.50'" "list ce_dns_address 'lab.site.example.lan'" "list server '/site-lan.example.net/10.88.202.13'" "list ce_dns_forward '/site-lan.example.net/10.88.202.13'" "list rebind_domain 'site-lan.example.net'" "list server '8.8.8.8'"
+run "$SH" openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
 sim_apply "$OUT"
 run "$SH" openwrt-dns show
 expect_has "show: domain and local" "$OUT" "dnsmasq domain=site.example.lan local=/site.example.lan/"
 expect_has "show: the address entry" "$OUT" "record address /lab.site.example.lan/192.0.2.50 from=uci"
-expect_has "show: the forwarder, its rebind_domain, ours" "$OUT" "forwarder site-lan.example.net server=10.125.202.13 rebind_domain=yes ours=yes"
+expect_has "show: the forwarder, its rebind_domain, ours" "$OUT" "forwarder site-lan.example.net server=10.88.202.13 rebind_domain=yes ours=yes"
 expect_has "show: the rebind domains" "$OUT" "rebind protection=on domains=site-lan.example.net"
-expect_has "show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.125.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
+expect_has "show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.88.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
 expect_eq "show: the domain line is the main instance's, once" 1 "$(grep -c '^dnsmasq domain=site.example.lan' <<< "$OUT")"
 run "$SH" openwrt-dns show --json
-expect_has "show --json: forwarders" "$OUT" '"forwarders":[{"domain":"site-lan.example.net","server":"10.125.202.13","rebind_domain":true,"ours":true}]'
+expect_has "show --json: forwarders" "$OUT" '"forwarders":[{"domain":"site-lan.example.net","server":"10.88.202.13","rebind_domain":true,"ours":true}]'
 expect_has "show --json: rebind" "$OUT" '"rebind":{"protection":true,"domains":["site-lan.example.net"]}'
-expect_has "show --json: serve" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.125.202.0/24","main":"dhcp.@dnsmasq[0]","ours":true}]'
+expect_has "show --json: serve" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.88.202.0/24","main":"dhcp.@dnsmasq[0]","ours":true}]'
 # a 0.3.23 serve instance is still shown, as the instance it is
 dns_router "$DOM" "$LOC" "$CED" "list notinterface 'wan'"
 legacy_serve
 run "$SH" openwrt-dns show
-expect_has "show: a 0.3.23 serve instance" "$OUT" "serve zone=wan src=10.125.202.0/24 instance=dhcp.ceserve_wan interfaces=wan forward=/site.example.lan/127.0.0.1 ours=yes"
+expect_has "show: a 0.3.23 serve instance" "$OUT" "serve zone=wan src=10.88.202.0/24 instance=dhcp.ceserve_wan interfaces=wan forward=/site.example.lan/127.0.0.1 ours=yes"
 run "$SH" openwrt-dns show --json
-expect_has "show --json: a 0.3.23 serve instance" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.125.202.0/24","instance":"dhcp.ceserve_wan","interfaces":["wan"],"forward":"/site.example.lan/127.0.0.1","ours":true}]'
+expect_has "show --json: a 0.3.23 serve instance" "$OUT" '"serve":[{"zone":"wan","src_ip":"10.88.202.0/24","instance":"dhcp.ceserve_wan","interfaces":["wan"],"forward":"/site.example.lan/127.0.0.1","ours":true}]'
 done
 
 for SH in "${SHELLS[@]}"; do
@@ -4190,7 +4190,7 @@ health159() {
 for SH in "${SHELLS[@]}"; do
 heading "T-159, T-160 health check on the dns change scripts ($SH)"
 health159 dom dns_domain stop "openwrt-dns-domain-change@clear" -- openwrt-dns-domain-change set --domain site.example.lan
-health159 fwd dns_forward mute "openwrt-dns-forward-change@remove --domain site-lan.example.net" -- openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13
+health159 fwd dns_forward mute "openwrt-dns-forward-change@remove --domain site-lan.example.net" -- openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13
 health159 addr dns_address stop "openwrt-dns-address-change@remove --name lab.site.example.lan" -- openwrt-dns-address-change add --name lab.site.example.lan --address 192.0.2.50
 health159 host dns_host stop "openwrt-dns-host-change@remove --name printer.lan" -- openwrt-dns-host-change add --name printer.lan --address 192.0.2.30
 health159 host dns_host mute "openwrt-dns-host-change@add --name nas.site.example.lan --address 192.0.2.20" -- openwrt-dns-host-change remove --name nas.site.example.lan

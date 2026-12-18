@@ -733,7 +733,7 @@ Generated: 2026-12-18T09:01:02Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  serve: recorded on the main instance, no second instance
-  PASS    the source is inside the wan subnet (10.125.202.2/24): localservice is not touched, nothing is recorded for it
+  PASS    the source is inside the wan subnet (10.88.202.2/24): localservice is not touched, nothing is recorded for it
   PASS    the rule
   PASS    fw4 writes it for the source and the port
   PASS    as accept
@@ -1843,7 +1843,7 @@ Generated: 2026-12-18T09:01:02Z
   PASS    applied with rollback
   PASS    confirmed
   PASS  serve: recorded on the main instance, no second instance
-  PASS    the source is inside the wan subnet (10.125.202.2/24): localservice is not touched, nothing is recorded for it
+  PASS    the source is inside the wan subnet (10.88.202.2/24): localservice is not touched, nothing is recorded for it
   PASS    the rule
   PASS    fw4 writes it for the source and the port
   PASS    as accept

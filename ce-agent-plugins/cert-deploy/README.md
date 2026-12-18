@@ -188,7 +188,7 @@ no_new_privileges = yes
   -> default") without it.
 
 On the issuing agent, declare the issuing script (the name the job uses,
-`CE_AGENT_SCRIPT`, default `ctrl-exec-hestia`) with `output=confidential` (here under the name `issue-cert`, which `CE_AGENT_SCRIPT=issue-cert` selects): <!-- ce-names: ok -->
+`CE_AGENT_SCRIPT`, default `ctrl-exec-hestia`) with `output=confidential` (here under the name `issue-cert`, which `CE_AGENT_SCRIPT=issue-cert` selects):
 
 ```ini
 issue-cert            = /opt/ctrl-exec-scripts/issue-cert.sh  output=confidential
@@ -332,7 +332,7 @@ verify      = <target-name> <name> <[address:]port> [starttls-protocol]
   `issue-cert <domain> [--wildcard]` on the issuing agent and expects the
   agent script's output to hold `### CERT ###`, `### KEY ###` and
   `### CA ###` sections, each followed by a PEM block. The issuing script is
-  not part of this plugin; its name defaults to `ctrl-exec-hestia` and is set <!-- ce-names: ok -->
+  not part of this plugin; its name defaults to `ctrl-exec-hestia` and is set
   with `CE_AGENT_SCRIPT`. Its output holds the new private key, so declare it
   `output=confidential` on the issuing agent (see
   [scripts.conf](#scriptsconf)).

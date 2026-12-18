@@ -1353,7 +1353,7 @@ the rule:
 
 ```
 main instance (dhcp.@dnsmasq[0]): notinterface -wan; localservice 1 -> 0
-firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.125.202.0/24 ACCEPT
+firewall rule (firewall.ceserve_wan): tcp udp 53 from zone wan src_ip 10.88.202.0/24 ACCEPT
 ```
 
 From 0.3.23: that version made a second instance `dhcp.ceserve_ZONE` (it

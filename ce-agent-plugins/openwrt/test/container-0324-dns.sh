@@ -232,7 +232,7 @@ snap names3
 # --local-service answers only sources on a local subnet; the plugin turns it off when the
 # source is not inside one of the zone's own subnets, and deny turns it on again.
 has "stock: --local-service is in the generated config" "$(conf)" "local-service"
-go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
 has "allow from a source across a router: localservice 1 -> 0" "$GOOUT" "localservice 1 -> 0"
 lacks "  --local-service is gone from the generated config" "$(conf)" "local-service"
 answers "  still answering" leasehost.site.example.lan 10.77.2.1 10.77.1.50

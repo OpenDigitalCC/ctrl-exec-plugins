@@ -152,9 +152,9 @@ prosody
 
 ## Hosting control panels
 
-hestia <!-- ce-names: ok -->
+hestia
 : List domains/users/databases, suspend/unsuspend a user, rebuild a web domain
-  config, via the `v-` Hestia CLI. The agent user needs permission to call `v-` <!-- ce-names: ok -->
+  config, via the `v-` Hestia CLI. The agent user needs permission to call `v-`
   commands (sudoers or `admin` group, with documented security implications).
 
 ## Network and embedded

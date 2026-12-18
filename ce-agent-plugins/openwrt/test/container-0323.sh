@@ -51,7 +51,7 @@ config interface 'lan'
 config interface 'wan'
 	option device 'eth2'
 	option proto 'static'
-	option ipaddr '10.125.202.2'
+	option ipaddr '10.88.202.2'
 	option netmask '255.255.255.0'
 
 config interface 'extlan'
@@ -126,7 +126,7 @@ check "domain set --preview exits 10" 10 "$RC"
 has "  the changes" "$OUT" ".domain='site.example.lan'"
 has "  the stock pair it would replace" "$OUT" "replaced: domain lan, local /lan/ (OpenWrt's default; clear puts them back)"
 same base "  nothing changed"
-r openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.125.202.13 --interface extlan --preview
+r openwrt-route-change add --name tenant --target 192.168.62.0/24 --gateway 10.88.202.13 --interface extlan --preview
 check "route add, a gateway outside the interface's network: refused (3)" 3 "$RC"
 has "  said" "$ERR" "is outside the network of interface extlan (10.99.1.0/24)"
 r openwrt-route-change add --name t2 --target 172.31.0.0/16 --gateway 10.99.1.5 --interface extlan --preview
@@ -163,30 +163,30 @@ go dns_address openwrt-dns-address-change remove --name web.site.example.lan
 check "address removed: both lists gone" "1 1" "$(uci -q get dhcp.@dnsmasq[0].address > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_dns_address > /dev/null; echo $?)"
 
 # --- forwarders -----------------------------------------------------------------------------
-r openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --preview
-has "forward add without --allow-private: the warning" "$OUT" "WARNING: rebind protection is on and site-lan.example.net is not in rebind_domain: private (RFC 1918) answers from 10.125.202.13 will be dropped"
-go dns_forward openwrt-dns-forward-change add --domain site-lan.example.net --server 10.125.202.13 --allow-private
-check "forward, committed (server and rebind_domain)" "/site-lan.example.net/10.125.202.13 site-lan.example.net" "$(uci -q get dhcp.@dnsmasq[0].server) $(uci -q get dhcp.@dnsmasq[0].rebind_domain)"
+r openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --preview
+has "forward add without --allow-private: the warning" "$OUT" "WARNING: rebind protection is on and site-lan.example.net is not in rebind_domain: private (RFC 1918) answers from 10.88.202.13 will be dropped"
+go dns_forward openwrt-dns-forward-change add --domain site-lan.example.net --server 10.88.202.13 --allow-private
+check "forward, committed (server and rebind_domain)" "/site-lan.example.net/10.88.202.13 site-lan.example.net" "$(uci -q get dhcp.@dnsmasq[0].server) $(uci -q get dhcp.@dnsmasq[0].rebind_domain)"
 r openwrt-dns-forward-list list
-has "forward list" "$OUT" "forward site-lan.example.net server=10.125.202.13 rebind_domain=yes ours=yes"
+has "forward list" "$OUT" "forward site-lan.example.net server=10.88.202.13 rebind_domain=yes ours=yes"
 r openwrt-dns show --json
-has "dns show --json: the forwarder" "$OUT" '"forwarders":[{"domain":"site-lan.example.net","server":"10.125.202.13","rebind_domain":true,"ours":true}]'
+has "dns show --json: the forwarder" "$OUT" '"forwarders":[{"domain":"site-lan.example.net","server":"10.88.202.13","rebind_domain":true,"ours":true}]'
 go dns_forward openwrt-dns-forward-change remove --domain site-lan.example.net
 check "forward removed: lists gone" "1 1" "$(uci -q get dhcp.@dnsmasq[0].server > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].rebind_domain > /dev/null; echo $?)"
 
 # --- serve ----------------------------------------------------------------------------------
-r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --preview
+r openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --preview
 check "serve allow --preview exits 10" 10 "$RC"
-go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
-check "serve: recorded on the main instance, no second instance" "10.125.202.0/24 1" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_src_wan) $(uci -q get dhcp.ceserve_wan > /dev/null; echo $?)"
-check "  the source is inside the wan subnet (10.125.202.2/24): localservice is not touched, nothing is recorded for it" "||" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_ls0_wan)|$(uci -q get dhcp.@dnsmasq[0].localservice)|$(uci -q get dhcp.@dnsmasq[0].ce_serve_ls_wan)"
-check "  the rule" "rule wan 10.125.202.0/24 tcp udp 53 ACCEPT" "$(uci -q get firewall.ceserve_wan) $(uci -q get firewall.ceserve_wan.src) $(uci -q get firewall.ceserve_wan.src_ip) $(uci -q get firewall.ceserve_wan.proto) $(uci -q get firewall.ceserve_wan.dest_port) $(uci -q get firewall.ceserve_wan.target)"
-fw="$(fw4 print 2> /dev/null | grep -E 'saddr 10.125.202.0/24.*dport 53|dport 53.*saddr 10.125.202.0/24')"
-has "  fw4 writes it for the source and the port" "$fw" "10.125.202.0/24"
+go dns_serve openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
+check "serve: recorded on the main instance, no second instance" "10.88.202.0/24 1" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_src_wan) $(uci -q get dhcp.ceserve_wan > /dev/null; echo $?)"
+check "  the source is inside the wan subnet (10.88.202.2/24): localservice is not touched, nothing is recorded for it" "||" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_ls0_wan)|$(uci -q get dhcp.@dnsmasq[0].localservice)|$(uci -q get dhcp.@dnsmasq[0].ce_serve_ls_wan)"
+check "  the rule" "rule wan 10.88.202.0/24 tcp udp 53 ACCEPT" "$(uci -q get firewall.ceserve_wan) $(uci -q get firewall.ceserve_wan.src) $(uci -q get firewall.ceserve_wan.src_ip) $(uci -q get firewall.ceserve_wan.proto) $(uci -q get firewall.ceserve_wan.dest_port) $(uci -q get firewall.ceserve_wan.target)"
+fw="$(fw4 print 2> /dev/null | grep -E 'saddr 10.88.202.0/24.*dport 53|dport 53.*saddr 10.88.202.0/24')"
+has "  fw4 writes it for the source and the port" "$fw" "10.88.202.0/24"
 has "  as accept" "$fw" "accept"
 r openwrt-dns show
-has "dns show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.125.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
-r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24
+has "dns show: the serve, on the main instance" "$OUT" "serve zone=wan src=10.88.202.0/24 main=dhcp.@dnsmasq[0] ours=yes"
+r openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24
 has "serve allow again: NO CHANGE" "$OUT" "NO CHANGE"
 go dns_serve openwrt-dns-serve-change deny --zone wan
 check "serve denied: the rule and the records gone" "1 1 1 1" "$(uci -q get dhcp.@dnsmasq[0].ce_serve_src_wan > /dev/null; echo $?) $(uci -q get firewall.ceserve_wan > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_serve_ls0_wan > /dev/null; echo $?) $(uci -q get dhcp.@dnsmasq[0].ce_serve_ls_wan > /dev/null; echo $?)"
@@ -219,7 +219,7 @@ same base "  configs as before"
 r openwrt-network-confirm status
 has "  status: not pending, rolled back" "$OUT" "was rolled back"
 go dns_domain openwrt-dns-domain-change set --domain site.example.lan
-r openwrt-dns-serve-change allow --zone wan --src-ip 10.125.202.0/24 --window 10
+r openwrt-dns-serve-change allow --zone wan --src-ip 10.88.202.0/24 --window 10
 check "serve allow with a 10 s window exits 0" 0 "$RC"
 r openwrt-network-confirm rollback dns_serve
 has "serve allow, rolled back on request" "$OUT" "ROLLED BACK dns-serve-allow dns_serve"
