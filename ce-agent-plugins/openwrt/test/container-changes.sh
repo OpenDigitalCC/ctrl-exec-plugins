@@ -239,7 +239,7 @@ for dn in Grandstream-cordless:grandstream-cordless:192.0.2.103 archer-MR600:arc
 done
 cp /tmp/dhcp.base /etc/config/dhcp
 same base "dns-host, names with capitals: back to the base config"
-# names stored with capitals in the alias script (T-173)
+# names stored with capitals in the alias, address, forward, domain and dhcp-static scripts (T-173)
 # refused WHAT WHY SCRIPT ARGS...: exit 3, WHY on stderr
 refused() {
     rw="$1" ry="$2"
@@ -278,7 +278,8 @@ uci add_list 'dhcp.@dnsmasq[0].address=/Hand.lan/192.0.2.99'
 uci add_list 'dhcp.@dnsmasq[0].address=/Mine.lan/192.0.2.97'
 uci add_list 'dhcp.@dnsmasq[0].ce_dns_address=mine.lan'
 uci add_list 'dhcp.@dnsmasq[0].server=/Lab.example/192.0.2.9'
-uci add_list 'dhcp.@dnsmasq[0].rebind_domain=Lab.example'
+uci add_list 'dhcp.@dnsmasq[0].rebind_domain=LAB.example'
+uci add_list 'dhcp.@dnsmasq[0].rebind_domain=Other.example'
 uci commit dhcp
 cp /etc/config/dhcp /tmp/dhcp.caps173
 snap caps173
@@ -303,6 +304,45 @@ for given in old.example Old.example OLD.EXAMPLE; do
     check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
     check "  it is gone, the other cnames are still there" "|ByHand.example Loop.example" "$(uci -q get dhcp.cealias_old_example)|$(uci -q show dhcp | sed -n "s/^dhcp\.@cname\[[0-9]*\]\.cname='\(.*\)'$/\1/p" | tr '\n' ' ' | sed 's/ $//')"
 done
+cp /tmp/dhcp.caps173 /etc/config/dhcp
+refused "address add of a name with an entry /Hand.lan/" "an address entry for hand.lan exists already: /Hand.lan/192.0.2.99 (dhcp.@dnsmasq[0], not made by openwrt-dns-address-change)" openwrt-dns-address-change add --name hand.lan --address 192.0.2.98 --preview
+r openwrt-dns-address-change add --name x.lan --address 192.0.2.61 --preview
+check "address add under the domain stored as Lan: not outside it" 10 "$RC"
+r openwrt-dns-address-change add --name mine.lan --address 192.0.2.97
+check "address add of our entry stored as /Mine.lan/: NO CHANGE, as stored" "0 NO CHANGE - address /Mine.lan/192.0.2.97 is there already" "$RC $OUT"
+r openwrt-network-confirm rollback dns_address
+r openwrt-dns-address-change remove --name mine.lan
+check "address remove of our entry stored as /Mine.lan/: exit 0" "0 yes" "$RC $(printf '%s\n' "$OUT" | grep -qF 'removed: address /Mine.lan/192.0.2.97 from dhcp.@dnsmasq[0] ours=yes' && echo yes || echo no)"
+r openwrt-network-confirm confirm dns_address
+check "  confirmed" "CONFIRMED" "$(printf '%s\n' "$OUT" | head -n 1 | cut -c1-9)"
+check "  the entry and our record are gone, the entry by hand stays" "/Hand.lan/192.0.2.99|" "$(uci -q get 'dhcp.@dnsmasq[0].address')|$(uci -q get 'dhcp.@dnsmasq[0].ce_dns_address')"
+cp /tmp/dhcp.caps173 /etc/config/dhcp
+refused "forward add of a domain with a forwarder /Lab.example/" "a forwarder for lab.example exists already: /Lab.example/192.0.2.9 (dhcp.@dnsmasq[0], not made by openwrt-dns-forward-change)" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.10 --preview
+r openwrt-dns-forward-list list
+check "forward-list: the forwarder Lab.example is in rebind_domain as LAB.example" "forward Lab.example server=192.0.2.9 rebind_domain=yes ours=no" "$(printf '%s\n' "$OUT" | head -n 1)"
+r openwrt-dns show
+has "openwrt-dns show: the same" "$OUT" "forwarder Lab.example server=192.0.2.9 rebind_domain=yes ours=no"
+r openwrt-dns-forward-change add --domain other.example --server 192.0.2.11 --allow-private --preview
+check "forward add --allow-private, rebind_domain holds Other.example: not added twice" "10 yes no" "$RC $(printf '%s\n' "$OUT" | grep -qF 'rebind: other.example is in rebind_domain already (not added by this plugin)' && echo yes || echo no) $(printf '%s\n' "$OUT" | grep -q 'rebind_domain=' && echo yes || echo no)"
+r openwrt-dns-domain-change set --domain lan
+check "domain set lan over domain Lan, local /lan/: NO CHANGE, as stored" "0 NO CHANGE - domain Lan and local /lan/ are set already (not by this plugin: clear will refuse them)" "$RC $OUT"
+r openwrt-network-confirm rollback dns_domain
+r openwrt-dhcp-static-change pin --name cam-01 --mac aa:bb:cc:00:00:09 --address 192.0.2.40
+check "dhcp-static pin of Cam-01 as it is: NO CHANGE, as stored" "0 NO CHANGE - Cam-01 is pinned already: mac=aa:bb:cc:00:00:09 address=192.0.2.40 (section @host[1])" "$RC $OUT"
+refused "dhcp-static pin of the name Cam-01" "the name Cam-01 is pinned already (dhcp.@host[1])" openwrt-dhcp-static-change pin --name cam-01 --mac aa:bb:cc:00:00:0a --address 192.0.2.41 --preview
+same caps173 "the refusals and NO CHANGE answers changed nothing"
+r openwrt-dhcp-static-change remove --name cam-01
+check "dhcp-static remove of the pin Cam-01 by its lower-case name: exit 0" "0 yes" "$RC $(printf '%s\n' "$OUT" | grep -qF 'removed: pin Cam-01 mac=aa:bb:cc:00:00:09 address=192.0.2.40' && echo yes || echo no)"
+check "  committed: it is gone" "" "$(uci -q show dhcp | grep "name='Cam-01'")"
+# our domain, edited to capitals by hand
+cp /tmp/dhcp.caps173 /etc/config/dhcp
+uci set 'dhcp.@dnsmasq[0].ce_dns_domain=lan'
+uci commit dhcp
+r openwrt-dns-domain-change set --domain lan
+check "domain set lan, ours, stored as Lan: NO CHANGE, as stored" "0 NO CHANGE - domain Lan and local /lan/ are set already" "$RC $OUT"
+r openwrt-network-confirm rollback dns_domain
+r openwrt-dns-domain-change clear --preview
+check "domain clear of ours, stored as Lan: not refused" "10 yes" "$RC $(printf '%s\n' "$OUT" | grep -q '^uci delete dhcp\.[A-Za-z0-9_]*\.ce_dns_domain$' && echo yes || echo no)"
 check "nothing left staged in /tmp/.uci" "" "$(uci changes)"
 cp /tmp/dhcp.base /etc/config/dhcp
 same base "names with capitals (T-173): back to the base config"

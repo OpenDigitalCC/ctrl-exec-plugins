@@ -1,5 +1,5 @@
 # Container check: openwrt (ce-agent-plugins)
-Generated: 2026-12-17T19:32:56Z
+Generated: 2026-12-17T23:21:31Z
 
 ## 24.10.4-x86-64 (openwrt/rootfs:x86-64-24.10.4, .ipk)
 
@@ -370,6 +370,48 @@ Generated: 2026-12-17T19:32:56Z
   PASS    confirmed
   PASS    it is gone, the other record is still there
   PASS  dns-host, names with capitals: back to the base config
+  PASS  alias add beside a host record Printer.lan: refused, naming it as stored
+  PASS  alias add beside a static host Cam-01: refused, naming it as stored
+  PASS  alias add beside a static host Cam-01 in the domain Lan: refused, naming it as stored
+  PASS  alias add beside an address entry /Hand.lan/: refused, naming it as stored
+  PASS  alias add beside a cname by hand ByHand.example: refused, naming it as stored
+  PASS  alias add beside our Old.example, another target: refused, naming it as stored
+  PASS  alias add closing a loop through Loop.example: refused, naming it as stored
+  PASS  alias add of our Old.example, the same target: NO CHANGE, as stored
+  PASS  alias remove of the cname by hand ByHand.example: refused, naming it as stored
+  PASS  alias: the refusals changed nothing
+  PASS  alias remove --name old.example: exit 0
+  PASS    the alias as stored
+  PASS    confirmed
+  PASS    it is gone, the other cnames are still there
+  PASS  alias remove --name Old.example: exit 0
+  PASS    the alias as stored
+  PASS    confirmed
+  PASS    it is gone, the other cnames are still there
+  PASS  alias remove --name OLD.EXAMPLE: exit 0
+  PASS    the alias as stored
+  PASS    confirmed
+  PASS    it is gone, the other cnames are still there
+  PASS  address add of a name with an entry /Hand.lan/: refused, naming it as stored
+  PASS  address add under the domain stored as Lan: not outside it
+  PASS  address add of our entry stored as /Mine.lan/: NO CHANGE, as stored
+  PASS  address remove of our entry stored as /Mine.lan/: exit 0
+  PASS    confirmed
+  PASS    the entry and our record are gone, the entry by hand stays
+  PASS  forward add of a domain with a forwarder /Lab.example/: refused, naming it as stored
+  PASS  forward-list: the forwarder Lab.example is in rebind_domain as LAB.example
+  PASS  openwrt-dns show: the same
+  PASS  forward add --allow-private, rebind_domain holds Other.example: not added twice
+  PASS  domain set lan over domain Lan, local /lan/: NO CHANGE, as stored
+  PASS  dhcp-static pin of Cam-01 as it is: NO CHANGE, as stored
+  PASS  dhcp-static pin of the name Cam-01: refused, naming it as stored
+  PASS  the refusals and NO CHANGE answers changed nothing
+  PASS  dhcp-static remove of the pin Cam-01 by its lower-case name: exit 0
+  PASS    committed: it is gone
+  PASS  domain set lan, ours, stored as Lan: NO CHANGE, as stored
+  PASS  domain clear of ours, stored as Lan: not refused
+  PASS  nothing left staged in /tmp/.uci
+  PASS  names with capitals (T-173): back to the base config
   PASS  port-forward add --preview exits 10
   PASS  port-forward --preview changed nothing
   PASS  port-forward add exits 0
@@ -853,7 +895,7 @@ Generated: 2026-12-17T19:32:56Z
   PASS    and the main instance has left the wan address again
   PASS  rollback path: allow, not confirmed
   PASS    the rule is loaded when the script returns
-  PASS    inside the window the first query answers in 0 ms (limit 1000 ms)
+  PASS    inside the window the first query answers in 10 ms (limit 1000 ms)
   PASS    not confirmed: after the window the zone stops answering (dnsmasq has left the wan address)
   PASS    and the firewall rule is gone
   PASS    rpcd rolled it back
@@ -884,7 +926,7 @@ Generated: 2026-12-17T19:32:56Z
   PASS    --local-service is back in the generated config
   PASS  allow (not confirmed yet): exits 0
   PASS  allow: the firewall rule is loaded when the script returns (no wait)
-  PASS    the first query answers in 0 ms (limit 1000 ms)
+  PASS    the first query answers in 10 ms (limit 1000 ms)
   PASS    confirmed
   PASS  deny (not confirmed yet): exits 0
   PASS  deny: the firewall rule is gone when the script returns (no wait)
@@ -932,8 +974,8 @@ Generated: 2026-12-17T19:32:56Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.153 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1797579582 46:6c:d7:76:29:8d 10.77.1.153 leasebox 01:46:6c:d7:76:29:8d|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.114 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1797593299 76:45:4c:fc:41:e4 10.77.1.114 leasebox 01:76:45:4c:fc:41:e4|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -942,7 +984,7 @@ Generated: 2026-12-17T19:32:56Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.153|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.114|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -951,8 +993,8 @@ Generated: 2026-12-17T19:32:56Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1797579593 46:6c:d7:76:29:8d 10.77.1.180 leasebox 01:46:6c:d7:76:29:8d|
-  PASS  the lease address changed (10.77.1.153 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1797593310 76:45:4c:fc:41:e4 10.77.1.180 leasebox 01:76:45:4c:fc:41:e4|
+  PASS  the lease address changed (10.77.1.114 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -997,8 +1039,8 @@ Generated: 2026-12-17T19:32:56Z
   INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
-  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2482,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Thu Dec 17 19:40:52 2026 daemon.crit dnsmasq[2807]: FAILED to start up|Thu Dec 17 19:40:57 2026 daemon.crit dnsmasq[2808]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 19:40:57 2026 daemon.crit dnsmasq[2808]: FAILED to start up|
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2471,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Thu Dec 17 23:29:25 2026 daemon.crit dnsmasq[2796]: FAILED to start up|Thu Dec 17 23:29:30 2026 daemon.crit dnsmasq[2797]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 23:29:30 2026 daemon.crit dnsmasq[2797]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -1427,6 +1469,48 @@ Generated: 2026-12-17T19:32:56Z
   PASS    confirmed
   PASS    it is gone, the other record is still there
   PASS  dns-host, names with capitals: back to the base config
+  PASS  alias add beside a host record Printer.lan: refused, naming it as stored
+  PASS  alias add beside a static host Cam-01: refused, naming it as stored
+  PASS  alias add beside a static host Cam-01 in the domain Lan: refused, naming it as stored
+  PASS  alias add beside an address entry /Hand.lan/: refused, naming it as stored
+  PASS  alias add beside a cname by hand ByHand.example: refused, naming it as stored
+  PASS  alias add beside our Old.example, another target: refused, naming it as stored
+  PASS  alias add closing a loop through Loop.example: refused, naming it as stored
+  PASS  alias add of our Old.example, the same target: NO CHANGE, as stored
+  PASS  alias remove of the cname by hand ByHand.example: refused, naming it as stored
+  PASS  alias: the refusals changed nothing
+  PASS  alias remove --name old.example: exit 0
+  PASS    the alias as stored
+  PASS    confirmed
+  PASS    it is gone, the other cnames are still there
+  PASS  alias remove --name Old.example: exit 0
+  PASS    the alias as stored
+  PASS    confirmed
+  PASS    it is gone, the other cnames are still there
+  PASS  alias remove --name OLD.EXAMPLE: exit 0
+  PASS    the alias as stored
+  PASS    confirmed
+  PASS    it is gone, the other cnames are still there
+  PASS  address add of a name with an entry /Hand.lan/: refused, naming it as stored
+  PASS  address add under the domain stored as Lan: not outside it
+  PASS  address add of our entry stored as /Mine.lan/: NO CHANGE, as stored
+  PASS  address remove of our entry stored as /Mine.lan/: exit 0
+  PASS    confirmed
+  PASS    the entry and our record are gone, the entry by hand stays
+  PASS  forward add of a domain with a forwarder /Lab.example/: refused, naming it as stored
+  PASS  forward-list: the forwarder Lab.example is in rebind_domain as LAB.example
+  PASS  openwrt-dns show: the same
+  PASS  forward add --allow-private, rebind_domain holds Other.example: not added twice
+  PASS  domain set lan over domain Lan, local /lan/: NO CHANGE, as stored
+  PASS  dhcp-static pin of Cam-01 as it is: NO CHANGE, as stored
+  PASS  dhcp-static pin of the name Cam-01: refused, naming it as stored
+  PASS  the refusals and NO CHANGE answers changed nothing
+  PASS  dhcp-static remove of the pin Cam-01 by its lower-case name: exit 0
+  PASS    committed: it is gone
+  PASS  domain set lan, ours, stored as Lan: NO CHANGE, as stored
+  PASS  domain clear of ours, stored as Lan: not refused
+  PASS  nothing left staged in /tmp/.uci
+  PASS  names with capitals (T-173): back to the base config
   PASS  port-forward add --preview exits 10
   PASS  port-forward --preview changed nothing
   PASS  port-forward add exits 0
@@ -1952,7 +2036,7 @@ Generated: 2026-12-17T19:32:56Z
   PASS    --local-service is back in the generated config
   PASS  allow (not confirmed yet): exits 0
   PASS  allow: the firewall rule is loaded when the script returns (no wait)
-  PASS    the first query answers in 10 ms (limit 1000 ms)
+  PASS    the first query answers in 0 ms (limit 1000 ms)
   PASS    confirmed
   PASS  deny (not confirmed yet): exits 0
   PASS  deny: the firewall rule is gone when the script returns (no wait)
@@ -2000,8 +2084,8 @@ Generated: 2026-12-17T19:32:56Z
   PASS  openwrt-dns-domain-change set: exits 0
   PASS    applied with rollback
   PASS    confirmed
-  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.105 (hostname leasebox)
-  INFO  dnsmasq's lease file: 1797580207 ee:62:d9:7a:51:95 10.77.1.105 leasebox 01:ee:62:d9:7a:51:95|
+  PASS  udhcpc got a lease from the image's dnsmasq: 10.77.1.155 (hostname leasebox)
+  INFO  dnsmasq's lease file: 1797593925 76:ef:0c:6f:c7:b2 10.77.1.155 leasebox 01:76:ef:0c:6f:c7:b2|
   PASS  the lease name answers its address (the first query)
   PASS  openwrt-dns-alias-change add: exits 0
   PASS    applied with rollback
@@ -2010,7 +2094,7 @@ Generated: 2026-12-17T19:32:56Z
   PASS    uci holds the cname section, marked
   PASS  the alias resolves to the lease's address straight after add
   PASS    as a CNAME of the lease name
-  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.105|registry.aidev.internal	canonical name = leasebox.lab.hps|
+  INFO  query registry.aidev.internal: Server:		10.77.1.1|Address:	10.77.1.1:53|registry.aidev.internal	canonical name = leasebox.lab.hps|Name:	leasebox.lab.hps|Address: 10.77.1.155|registry.aidev.internal	canonical name = leasebox.lab.hps|
   PASS  the generated dnsmasq config has the cname (from the image's own init script)
   PASS  run it again: NO CHANGE
   PASS  list: the alias, ours
@@ -2019,8 +2103,8 @@ Generated: 2026-12-17T19:32:56Z
   PASS  a wildcard: refused (exit 3)
   INFO  after the lease was lost, dnsmasq's lease file: 
   PASS  the client asked for another address and got it
-  INFO  dnsmasq's lease file: 1797580218 ee:62:d9:7a:51:95 10.77.1.180 leasebox 01:ee:62:d9:7a:51:95|
-  PASS  the lease address changed (10.77.1.105 -> 10.77.1.180)
+  INFO  dnsmasq's lease file: 1797593936 76:ef:0c:6f:c7:b2 10.77.1.180 leasebox 01:76:ef:0c:6f:c7:b2|
+  PASS  the lease address changed (10.77.1.155 -> 10.77.1.180)
   PASS  the lease name answers the new address (the first query)
   PASS  the alias follows: the new address, nothing re-added
   PASS    and not the old one
@@ -2065,8 +2149,8 @@ Generated: 2026-12-17T19:32:56Z
   INFO  0.3.26's allow, by hand: generated configs: /var/etc/dnsmasq.conf.cfg01411c: 
 /var/etc/dnsmasq.conf.dns_lan: interface=dmlan interface=dmwan 
 /var/etc/dnsmasq.conf.dns_wan: interface=dmwan except-interface=lo 
-  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2464,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
-  INFO  logread: Thu Dec 17 19:51:19 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Thu Dec 17 19:51:19 2026 daemon.crit dnsmasq[2806]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 19:51:19 2026 daemon.crit dnsmasq[2806]: FAILED to start up|
+  INFO  procd: {"dnsmasq":{"instances":{"dns_lan":{"running":false,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_lan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_lan.pid"],"term_timeout":5,"exit_code":2,"respawn":{"threshold":3600,"timeout":5,"retry":5}},"dns_wan":{"running":true,"pid":2473,"command":["/usr/sbin/dnsmasq","-C","/var/etc/dnsmasq.conf.dns_wan","-k","-x","/var/run/dnsmasq/dnsmasq.dns_wa
+  INFO  logread: Thu Dec 17 23:40:00 2026 daemon.warn procd: failed adding instance cgroup for dnsmasq: Operation not permitted|Thu Dec 17 23:40:00 2026 daemon.crit dnsmasq[2815]: failed to create listening socket for 10.77.2.1: Address in use|Thu Dec 17 23:40:00 2026 daemon.crit dnsmasq[2815]: FAILED to start up|
   PASS  the same change by hand: the LAN address does not answer (dns_lan cannot bind the wan address dns_wan holds)
   PASS    procd does not show dns_lan running
   PASS  restored: dns_lan answers again (the first query)
@@ -2124,5 +2208,5 @@ Generated: 2026-12-17T19:32:56Z
   PASS    the removed record is back: the name answers (the first query)
   PASS    dhcp, firewall and network byte for byte as before the remove (sha256)
 
-Results: 2017 passed, 0 failed, 0 skipped
+Results: 2101 passed, 0 failed, 0 skipped
 VERDICT: PASS

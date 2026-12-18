@@ -18,7 +18,10 @@
 #
 # NAME: a host name, a-z 0-9 and "-", a letter or digit first and last, at
 # most 32. A pin that is there already, identical (name, MAC and address), is
-# not made twice: "NO CHANGE", exit 0.
+# not made twice: "NO CHANGE", exit 0. Names are compared with the stored
+# ones without regard to case (LuCI stores capitals; DNS and DHCP host names
+# ignore case): a host section named Cam-01 has the name cam-01. The output
+# shows a stored name as it is stored.
 #
 # Refused (exit 3, nothing changed): a pin whose name, MAC or address another
 # host section has; an address outside every IPv4 network of the router (its
@@ -162,7 +165,7 @@ if [ "$sub" = remove ]; then
         next
     }
     END {
-        for (i = 1; i <= n; i++) if ((name != "" && nm[i] == name) || (mac != "" && index(ms[i], " " mac " "))) hit[++h] = i
+        for (i = 1; i <= n; i++) if ((name != "" && tolower(nm[i]) == name) || (mac != "" && index(ms[i], " " mac " "))) hit[++h] = i
         if (h == 0) exit 4
         if (h > 1) {
             for (j = 1; j <= h; j++) print "host section " sec[hit[j]] " (name " nm[hit[j]] ") matches" > whyf
@@ -194,9 +197,9 @@ else
     }
     function no(msg) { print msg > whyf; bad = 1 }
     END {
-        for (i = 1; i <= n; i++) if (nm[i] == name && ip[i] == addr && ms[i] == " " mac " ") { print "NO CHANGE - " name " is pinned already: mac=" mac " address=" addr " (section " hs[i] ")" > nof; exit }
+        for (i = 1; i <= n; i++) if (tolower(nm[i]) == name && ip[i] == addr && ms[i] == " " mac " ") { print "NO CHANGE - " nm[i] " is pinned already: mac=" mac " address=" addr " (section " hs[i] ")" > nof; exit }
         for (i = 1; i <= n; i++) {
-            if (nm[i] == name) no("the name " name " is pinned already (dhcp." hs[i] ")")
+            if (tolower(nm[i]) == name) no("the name " nm[i] " is pinned already (dhcp." hs[i] ")")
             if (index(ms[i], " " mac " ")) no("MAC " mac " is pinned already (dhcp." hs[i] ", " (ip[i] == "" ? "no address" : ip[i]) ")")
             if (ip[i] == addr) no("address " addr " is pinned already (dhcp." hs[i] ", " (nm[i] == "" ? "no name" : nm[i]) ")")
         }

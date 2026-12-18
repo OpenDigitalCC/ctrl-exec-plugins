@@ -202,7 +202,8 @@ END {
             if (fp[j] == "") continue
             nfw++; fwd[nfw] = fp[j]; fws[nfw] = fp[fm]
             fwo[nfw] = (fm == 2 && index(SUBSEP o[dm SUBSEP "ce_dns_forward"] SUBSEP, SUBSEP sv[i] SUBSEP) > 0)
-            fwr[nfw] = (index(SUBSEP o[dm SUBSEP "rebind_domain"] SUBSEP, SUBSEP fp[j] SUBSEP) > 0)
+            # in rebind_domain in any case (DNS ignores case; LuCI keeps capitals)
+            fwr[nfw] = (index(tolower(SUBSEP o[dm SUBSEP "rebind_domain"] SUBSEP), tolower(SUBSEP fp[j] SUBSEP)) > 0)
         }
     }
     rb = tolower(o[dm SUBSEP "rebind_protection"])

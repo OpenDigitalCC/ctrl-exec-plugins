@@ -1,5 +1,5 @@
 # Test report: openwrt (ce-agent-plugins)
-Generated: 2026-12-17T19:27:51Z
+Generated: 2026-12-17T22:33:40Z
 
 ## Static checks
 
@@ -3637,6 +3637,8 @@ Generated: 2026-12-17T19:27:51Z
   PASS  openwrt-dns-host-change schema argv for {"action": "remove", "name": "nas", "address": "192.0.2.20", "preview": true} runs (exit 10)
   PASS  openwrt-dns-host-change schema argv for {"action": "remove", "name": "NAS", "preview": true} runs (exit 10)
   PASS  dns-host-change schema: the name pattern takes capitals (remove), and no other new character
+  PASS  openwrt-dns-alias-change schema argv for {"action": "remove", "name": "Registry.aidev.internal", "preview": true} runs (exit 4)
+  PASS  dns-alias-change schema: the name pattern takes capitals (remove), and no other new character; the target pattern does not
   PASS  openwrt-port-forward-list schema argv for {"json": true} runs (exit 0)
   PASS  openwrt-port-forward-change schema argv for {"action": "add", "name": "web", "zone": "wan", "proto": "tcpudp", "port": "8080", "to": "192.0.2.20", "to_port": 80, "from": "203.0.113.5,198.51.100.0/24", "window": 90, "preview": true} runs (exit 10)
   PASS  openwrt-port-forward-change schema argv for {"action": "remove", "name": "dns", "preview": true} runs (exit 10)
@@ -5112,6 +5114,188 @@ Generated: 2026-12-17T19:27:51Z
   PASS  an apply failure: exit 1
   PASS    nothing changed
 
+## openwrt-dns-alias-change: names in any case (T-173) (sh)
+
+  PASS  add beside a host record stored with capitals: refused (exit 3)
+  PASS  add beside a host record stored with capitals: reason given
+  PASS  add beside a static host stored with capitals (bare): refused (exit 3)
+  PASS  add beside a static host stored with capitals (bare): reason given
+  PASS  add beside a static host stored with capitals (with the domain): refused (exit 3)
+  PASS  add beside a static host stored with capitals (with the domain): reason given
+  PASS  add beside an address entry stored with capitals: refused (exit 3)
+  PASS  add beside an address entry stored with capitals: reason given
+  PASS  add beside a cname by hand stored with capitals: refused (exit 3)
+  PASS  add beside a cname by hand stored with capitals: reason given
+  PASS  add beside an alias of ours stored with capitals, another target: refused (exit 3)
+  PASS  add beside an alias of ours stored with capitals, another target: reason given
+  PASS  add that closes a loop through cnames stored with capitals: refused (exit 3)
+  PASS  add that closes a loop through cnames stored with capitals: reason given
+  PASS  add of an alias of ours stored with capitals, the same target: NO CHANGE, as stored
+  PASS    a name only like a stored one is not refused
+  PASS  remove --name old.aidev.internal: the alias stored as Old.aidev.internal
+  PASS  remove --name Old.aidev.internal: the alias stored as Old.aidev.internal
+  PASS  remove --name OLD.AIDEV.INTERNAL: the alias stored as Old.aidev.internal
+  PASS  remove applied: the alias named as stored
+  PASS  remove of a cname by hand stored with capitals, by its lower-case name: refused (exit 3)
+  PASS  remove of a cname by hand stored with capitals, by its lower-case name: reason given
+  PASS  remove of no such alias: exit 4, the name as given
+  PASS  remove, only the start of a stored name: exit 4
+  PASS  alias 'remove --name Old..internal' refused (exit 2)
+  PASS  alias 'remove --name -Old.x' refused (exit 2)
+  PASS  alias 'remove --name Old-.x' refused (exit 2)
+  PASS  alias 'remove --name O_ld.x' refused (exit 2)
+  PASS  alias 'remove --name Old.x.' refused (exit 2)
+  PASS  alias 'remove --name A234567890123456789012345678901234567890123456789012345678901234.x' refused (exit 2)
+  PASS  alias 'remove --name 192.0.2.5' refused (exit 2)
+  PASS  alias 'add --name Old.aidev.internal --target node1' refused (exit 2)
+  PASS  alias 'add --name old.aidev.internal --target Node1' refused (exit 2)
+  PASS  remove of a name ending in a newline refused (exit 2)
+  PASS  add keeps the lower-case rule, and says so
+  PASS  add beside a static host, the domain stored with capitals: refused (exit 3)
+  PASS  add beside a static host, the domain stored with capitals: reason given
+
+## openwrt-dns-address-change: names in any case (T-173) (sh)
+
+  PASS  add of a name with an entry by hand stored with capitals: refused (exit 3)
+  PASS  add of a name with an entry by hand stored with capitals: reason given
+  PASS  remove of an entry by hand stored with capitals: refused (exit 3)
+  PASS  remove of an entry by hand stored with capitals: reason given
+  PASS  add of our entry, stored with capitals: NO CHANGE, as stored
+  PASS  add of our entry, stored with capitals, another address: refused (exit 3)
+  PASS  add of our entry, stored with capitals, another address: reason given
+  PASS  remove of our entry, stored with capitals: the entry and the record go
+  PASS  remove with an entry in another case beside ours: only ours goes
+  PASS  add under a domain stored with capitals: not outside it
+  PASS    a name outside it is still refused: refused (exit 3)
+  PASS    a name outside it is still refused: reason given
+  PASS  add keeps the lower-case rule
+
+## openwrt-dns-forward-change: domains in any case (T-173) (sh)
+
+  PASS  add of a domain with a forwarder by hand stored with capitals, another server: refused (exit 3)
+  PASS  add of a domain with a forwarder by hand stored with capitals, another server: reason given
+  PASS  add of the same forwarder, stored with capitals: refused (exit 3)
+  PASS  add of the same forwarder, stored with capitals: reason given
+  PASS  remove beside a forwarder by hand stored with capitals: refused (exit 3)
+  PASS  remove beside a forwarder by hand stored with capitals: reason given
+  PASS  add --allow-private, rebind_domain holds it with capitals: not added twice
+  PASS  add without --allow-private: no warning, it is in rebind_domain
+  PASS    no WARNING
+  PASS  forward-list: rebind_domain stored with capitals counts
+  PASS  openwrt-dns show: the same
+  PASS  add keeps the lower-case rule
+
+## openwrt-dns-domain-change: the domain in any case (T-173) (sh)
+
+  PASS  set of a domain stored with capitals by hand: NO CHANGE, as stored
+  PASS    another domain is still refused: refused (exit 3)
+  PASS    another domain is still refused: reason given
+  PASS  set of our domain, stored with capitals: NO CHANGE, as stored
+  PASS  clear of our domain, stored with capitals: cleared
+  PASS  the stock pair is lan exactly: Lan is not taken over: refused (exit 3)
+  PASS  the stock pair is lan exactly: Lan is not taken over: reason given
+
+## openwrt-dhcp-static-change: names in any case (T-173) (sh)
+
+  PASS  pin of a name stored with capitals: refused (exit 3)
+  PASS  pin of a name stored with capitals: reason given
+  PASS  the same pin, stored with capitals: NO CHANGE, as stored
+  PASS  remove of a pin stored with capitals, by its lower-case name
+  PASS  remove: a name two pins have, in different case: refused (exit 3)
+  PASS  remove: a name two pins have, in different case: reason given
+  PASS  remove keeps the lower-case rule
+
+## openwrt-dns-alias-change: names in any case (T-173) (busybox ash)
+
+  PASS  add beside a host record stored with capitals: refused (exit 3)
+  PASS  add beside a host record stored with capitals: reason given
+  PASS  add beside a static host stored with capitals (bare): refused (exit 3)
+  PASS  add beside a static host stored with capitals (bare): reason given
+  PASS  add beside a static host stored with capitals (with the domain): refused (exit 3)
+  PASS  add beside a static host stored with capitals (with the domain): reason given
+  PASS  add beside an address entry stored with capitals: refused (exit 3)
+  PASS  add beside an address entry stored with capitals: reason given
+  PASS  add beside a cname by hand stored with capitals: refused (exit 3)
+  PASS  add beside a cname by hand stored with capitals: reason given
+  PASS  add beside an alias of ours stored with capitals, another target: refused (exit 3)
+  PASS  add beside an alias of ours stored with capitals, another target: reason given
+  PASS  add that closes a loop through cnames stored with capitals: refused (exit 3)
+  PASS  add that closes a loop through cnames stored with capitals: reason given
+  PASS  add of an alias of ours stored with capitals, the same target: NO CHANGE, as stored
+  PASS    a name only like a stored one is not refused
+  PASS  remove --name old.aidev.internal: the alias stored as Old.aidev.internal
+  PASS  remove --name Old.aidev.internal: the alias stored as Old.aidev.internal
+  PASS  remove --name OLD.AIDEV.INTERNAL: the alias stored as Old.aidev.internal
+  PASS  remove applied: the alias named as stored
+  PASS  remove of a cname by hand stored with capitals, by its lower-case name: refused (exit 3)
+  PASS  remove of a cname by hand stored with capitals, by its lower-case name: reason given
+  PASS  remove of no such alias: exit 4, the name as given
+  PASS  remove, only the start of a stored name: exit 4
+  PASS  alias 'remove --name Old..internal' refused (exit 2)
+  PASS  alias 'remove --name -Old.x' refused (exit 2)
+  PASS  alias 'remove --name Old-.x' refused (exit 2)
+  PASS  alias 'remove --name O_ld.x' refused (exit 2)
+  PASS  alias 'remove --name Old.x.' refused (exit 2)
+  PASS  alias 'remove --name A234567890123456789012345678901234567890123456789012345678901234.x' refused (exit 2)
+  PASS  alias 'remove --name 192.0.2.5' refused (exit 2)
+  PASS  alias 'add --name Old.aidev.internal --target node1' refused (exit 2)
+  PASS  alias 'add --name old.aidev.internal --target Node1' refused (exit 2)
+  PASS  remove of a name ending in a newline refused (exit 2)
+  PASS  add keeps the lower-case rule, and says so
+  PASS  add beside a static host, the domain stored with capitals: refused (exit 3)
+  PASS  add beside a static host, the domain stored with capitals: reason given
+
+## openwrt-dns-address-change: names in any case (T-173) (busybox ash)
+
+  PASS  add of a name with an entry by hand stored with capitals: refused (exit 3)
+  PASS  add of a name with an entry by hand stored with capitals: reason given
+  PASS  remove of an entry by hand stored with capitals: refused (exit 3)
+  PASS  remove of an entry by hand stored with capitals: reason given
+  PASS  add of our entry, stored with capitals: NO CHANGE, as stored
+  PASS  add of our entry, stored with capitals, another address: refused (exit 3)
+  PASS  add of our entry, stored with capitals, another address: reason given
+  PASS  remove of our entry, stored with capitals: the entry and the record go
+  PASS  remove with an entry in another case beside ours: only ours goes
+  PASS  add under a domain stored with capitals: not outside it
+  PASS    a name outside it is still refused: refused (exit 3)
+  PASS    a name outside it is still refused: reason given
+  PASS  add keeps the lower-case rule
+
+## openwrt-dns-forward-change: domains in any case (T-173) (busybox ash)
+
+  PASS  add of a domain with a forwarder by hand stored with capitals, another server: refused (exit 3)
+  PASS  add of a domain with a forwarder by hand stored with capitals, another server: reason given
+  PASS  add of the same forwarder, stored with capitals: refused (exit 3)
+  PASS  add of the same forwarder, stored with capitals: reason given
+  PASS  remove beside a forwarder by hand stored with capitals: refused (exit 3)
+  PASS  remove beside a forwarder by hand stored with capitals: reason given
+  PASS  add --allow-private, rebind_domain holds it with capitals: not added twice
+  PASS  add without --allow-private: no warning, it is in rebind_domain
+  PASS    no WARNING
+  PASS  forward-list: rebind_domain stored with capitals counts
+  PASS  openwrt-dns show: the same
+  PASS  add keeps the lower-case rule
+
+## openwrt-dns-domain-change: the domain in any case (T-173) (busybox ash)
+
+  PASS  set of a domain stored with capitals by hand: NO CHANGE, as stored
+  PASS    another domain is still refused: refused (exit 3)
+  PASS    another domain is still refused: reason given
+  PASS  set of our domain, stored with capitals: NO CHANGE, as stored
+  PASS  clear of our domain, stored with capitals: cleared
+  PASS  the stock pair is lan exactly: Lan is not taken over: refused (exit 3)
+  PASS  the stock pair is lan exactly: Lan is not taken over: reason given
+
+## openwrt-dhcp-static-change: names in any case (T-173) (busybox ash)
+
+  PASS  pin of a name stored with capitals: refused (exit 3)
+  PASS  pin of a name stored with capitals: reason given
+  PASS  the same pin, stored with capitals: NO CHANGE, as stored
+  PASS  remove of a pin stored with capitals, by its lower-case name
+  PASS  remove: a name two pins have, in different case: refused (exit 3)
+  PASS  remove: a name two pins have, in different case: reason given
+  PASS  remove keeps the lower-case rule
+
 ## T-159, T-160 health check on the dns change scripts (sh)
 
   PASS  dns_domain health: applied
@@ -5202,5 +5386,5 @@ Generated: 2026-12-17T19:27:51Z
   PASS    with the health reason
   PASS    rpcd's rollback ran, no confirm
 
-Results: 4781 passed, 0 failed, 0 skipped
+Results: 4935 passed, 0 failed, 0 skipped
 VERDICT: PASS

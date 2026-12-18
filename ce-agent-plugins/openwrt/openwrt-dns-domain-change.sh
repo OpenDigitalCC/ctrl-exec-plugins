@@ -26,7 +26,11 @@
 #         set by LuCI or by hand is never cleared.
 #
 # DOMAIN: a DNS name in lower case, labels of a-z 0-9 "-" (not first or last)
-# joined by ".", at most 253 (aidev.lab.hps).
+# joined by ".", at most 253 (aidev.lab.hps). The domain and local options are
+# compared with DOMAIN and with our marker without regard to case, as DNS
+# compares names (LuCI stores capitals): domain Aidev.lab.hps with local
+# /aidev.lab.hps/ is set already for aidev.lab.hps. The stock pair is lan
+# and /lan/ exactly. The output shows the options as they are stored.
 #
 # Refused (exit 3, nothing changed): set when the router has a domain or a
 # local setting that this plugin did not make and that is not the stock pair
@@ -120,6 +124,8 @@ dnsm_rows "$T/rows"
 : > "$T/info"
 awk -F "$TAB" -v sub_="$sub" -v dom="$domain" -v whyf="$T/why" -v nof="$T/noop" -v infof="$T/info" -v mainf="$T/main" -v warnf="$T/warn" -v chkf="$T/chk" "$DNSM_AWK"'
 function no(m) { print m > whyf; bad = 1 }
+# is(x, y): the same DNS name (or /name/), whatever the case of either
+function is(x, y) { return tolower(x) == tolower(y) }
 $1 == "X" { dm_row("X", $2, $3, ""); next }
 $1 == "S" { dm_row("S", $2, $3, ""); next }
 { dm_row($1, $2, $3, $4) }
@@ -135,7 +141,7 @@ END {
             no("domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " were not set by openwrt-dns-domain-change: not cleared")
             exit
         }
-        if (cd != mk || cl != "/" mk "/") { no("domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " were changed after openwrt-dns-domain-change set " mk ": not cleared"); exit }
+        if (!is(cd, mk) || !is(cl, "/" mk "/")) { no("domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " were changed after openwrt-dns-domain-change set " mk ": not cleared"); exit }
         for (i = 1; i <= DM_NSERVE; i++) no("the serve instance dhcp." DM_SERVE[i] " (zone " dm_o(DM_SERVE[i], "ce_zone") ") answers the domain " mk ": deny it first (openwrt-dns-serve-change)")
         if (bad) exit
         pd = dm_o(DM_MAIN, "ce_dns_prev_domain"); pl = dm_o(DM_MAIN, "ce_dns_prev_local")
@@ -157,15 +163,15 @@ END {
     }
     want = "/" dom "/"
     if (mk == "") {
-        if (cd == dom && cl == want) { print "NO CHANGE - domain " dom " and local " want " are set already (not by this plugin: clear will refuse them)" > nof; exit }
+        if (is(cd, dom) && is(cl, want)) { print "NO CHANGE - domain " cd " and local " cl " are set already (not by this plugin: clear will refuse them)" > nof; exit }
         if (cd == "lan" && cl == "/lan/" && dm_o(DM_MAIN, "ce_dns_prev_domain") == "" && dm_o(DM_MAIN, "ce_dns_prev_local") == "") {
             # OpenWrt'"'"'s stock pair: taken over, and recorded for clear
             takeover = 1
             print "replaced: domain lan, local /lan/ (OpenWrt'"'"'s default; clear puts them back)" > warnf
         } else if (cd != "" || cl != "") { no("the router has domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " already, not set by openwrt-dns-domain-change: not changed (clear them in LuCI or by hand first)"); exit }
     } else {
-        if (cd != mk || cl != "/" mk "/") { no("domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " were changed after openwrt-dns-domain-change set " mk ": not changed"); exit }
-        if (mk == dom) { print "NO CHANGE - domain " dom " and local " want " are set already" > nof; exit }
+        if (!is(cd, mk) || !is(cl, "/" mk "/")) { no("domain " (cd == "" ? "-" : cd) " and local " (cl == "" ? "-" : cl) " were changed after openwrt-dns-domain-change set " mk ": not changed"); exit }
+        if (is(cd, dom)) { print "NO CHANGE - domain " cd " and local " cl " are set already" > nof; exit }
     }
     printf "set\tdhcp\t%s\tdomain\t%s\n", DM_MAINR, dom
     printf "set\tdhcp\t%s\tlocal\t%s\n", DM_MAINR, want

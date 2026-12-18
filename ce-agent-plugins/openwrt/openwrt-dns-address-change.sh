@@ -20,7 +20,12 @@
 #         address, "ours".
 #
 # NAME: a DNS name in lower case, labels of a-z 0-9 "-" (not first or last)
-# joined by ".", at most 253. IPV4: a dotted address.
+# joined by ".", at most 253. IPV4: a dotted address. Names are compared
+# without regard to case, as DNS compares them (LuCI stores capitals): an
+# entry /Lab.example.lan/... is an entry for lab.example.lan, and a domain
+# stored as Example.lan holds lab.example.lan. Of two entries for NAME in
+# different case, the one written exactly as NAME is taken; the output shows
+# an entry as it is stored.
 #
 # Refused (exit 3, nothing changed): add of a NAME outside the configured
 # domain (dnsmasq domain, see openwrt-dns-domain-change: NAME must be the
@@ -115,8 +120,16 @@ dnsm_rows "$T/rows"
 : > "$T/warn"
 : > "$T/info"
 awk -F "$TAB" -v sub_="$sub" -v json="$JSON" -v name="$name" -v addr="$addr" -v whyf="$T/why" -v nof="$T/noop" \
-    -v infof="$T/info" -v mainf="$T/main" "$AWK_LIB$DNSM_AWK"'
+    -v infof="$T/info" -v mainf="$T/main" -v recf="$T/rec" "$AWK_LIB$DNSM_AWK"'
 function no(m) { print m > whyf; bad = 1 }
+# has_ci(s, o, v): the item of list o that is v in any case (the exact one
+# first), or ""
+function has_ci(s, o, v,    k, i, r) {
+    if (dm_has(s, o, v)) return v
+    k = dm_c(s, o); r = ""
+    for (i = 1; i <= k; i++) if (r == "" && tolower(dm_i(s, o, i)) == tolower(v)) r = dm_i(s, o, i)
+    return r
+}
 # entry i: its name and address, split from the item /NAME/ADDRESS
 function split_item(it,    p) {
     en = ""; ea = ""
@@ -157,27 +170,36 @@ END {
     dm_nl_load(DM_MAIN, "address"); AL = NLN
     for (i = 1; i <= NLN; i++) A[i] = NL[i]
     if (dm_nl_spaced()) { no("the address list of dhcp." DM_MAIN " has an item with a space: not rewritten"); exit }
-    # the entries for name
-    found = 0
-    for (i = 1; i <= AL; i++) { split_item(A[i]); if (en == name) { found = i; fa = ea } }
-    ours = dm_has(DM_MAIN, "ce_dns_address", name)
+    # the entries for name: the one written exactly so (as this plugin writes
+    # it), else one in another case (LuCI keeps capitals; DNS ignores case)
+    found = 0; fci = 0
+    for (i = 1; i <= AL; i++) {
+        split_item(A[i])
+        if (en == name) { found = i; fa = ea }
+        else if (tolower(en) == tolower(name) && !fci) { fci = i; fca = ea }
+    }
+    if (!found && fci) { found = fci; fa = fca }
+    rec = has_ci(DM_MAIN, "ce_dns_address", name)
+    ours = (rec != "")
     if (sub_ == "remove") {
         if (!found && !ours) exit 4
         if (found && !ours) { no("the address entry " A[found] " (dhcp." DM_MAIN ") was not made by openwrt-dns-address-change: not removed"); exit }
         dm_nl_load(DM_MAIN, "address")
         if (found) dm_nl_del(A[found])
         dm_nl_emit(DM_MAIN, "address")
-        dm_nl_load(DM_MAIN, "ce_dns_address"); dm_nl_del(name); dm_nl_emit(DM_MAIN, "ce_dns_address")
-        if (found) printf "removed: address /%s/%s from dhcp.%s ours=yes\n", name, fa, DM_MAIN > infof
-        else printf "removed: our record of %s (its entry was gone already)\n", name > infof
+        dm_nl_load(DM_MAIN, "ce_dns_address"); dm_nl_del(rec); dm_nl_emit(DM_MAIN, "ce_dns_address")
+        print rec > recf
+        if (found) printf "removed: address %s from dhcp.%s ours=yes\n", A[found], DM_MAIN > infof
+        else printf "removed: our record of %s (its entry was gone already)\n", rec > infof
         exit
     }
     # add
-    if (dom != "" && name != dom && !(length(name) > length(dom) + 1 && substr(name, length(name) - length(dom)) == "." dom))
+    ld = tolower(dom)
+    if (dom != "" && name != ld && !(length(name) > length(ld) + 1 && substr(name, length(name) - length(ld)) == "." ld))
         no(name " is outside the domain " dom " (dnsmasq domain of dhcp." DM_MAIN "): names must be " dom " or end in ." dom)
     if (found) {
-        if (ours && fa == addr && !bad) { print "NO CHANGE - address /" name "/" addr " is there already" > nof; exit }
-        if (ours) no("an address entry for " name " exists already: /" name "/" fa " (made by this plugin); remove that first")
+        if (ours && fa == addr && !bad) { print "NO CHANGE - address " A[found] " is there already" > nof; exit }
+        if (ours) no("an address entry for " name " exists already: " A[found] " (made by this plugin); remove that first")
         else no("an address entry for " name " exists already: " A[found] " (dhcp." DM_MAIN ", not made by openwrt-dns-address-change)")
     } else if (ours) no("our record says " name " has an entry, but dhcp." DM_MAIN " has none; remove the record first")
     if (bad) exit
@@ -198,7 +220,7 @@ fi
 [ "$rc" = 0 ] || chg_awk_failed "$rc"
 
 mainr="$(cat "$T/main" 2> /dev/null)"
-if [ "$sub" = add ]; then chk="dhcp.$mainr.address=+/$name/$addr"; else chk="dhcp.$mainr.ce_dns_address=-$name"; fi
+if [ "$sub" = add ]; then chk="dhcp.$mainr.address=+/$name/$addr"; else chk="dhcp.$mainr.ce_dns_address=-$(cat "$T/rec" 2> /dev/null)"; fi
 # shellcheck disable=SC2034  # read by chg_finish (openwrt-network.lib)
 # every action changes what dnsmasq answers: the confirm keeps it only while dnsmasq runs and answers (T-159)
 CHG_HEALTH=dns

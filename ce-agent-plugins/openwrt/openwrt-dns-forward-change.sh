@@ -28,7 +28,11 @@
 #
 # DOMAIN: a DNS name in lower case, labels of a-z 0-9 "-" (not first or last)
 # joined by ".", at most 253. ADDRESS: an IPv4 or IPv6 address (the default
-# DNS port).
+# DNS port). DOMAIN is compared with the domains of the server list and with
+# rebind_domain without regard to case, as DNS compares names (LuCI stores
+# capitals): a forwarder /Lab.example/... is a forwarder for lab.example, and
+# rebind_domain Lab.example holds it already. The output shows a stored item
+# as it is stored.
 #
 # Refused (exit 3, nothing changed): add of a DOMAIN that has a forwarder
 # already, with another address or one this plugin did not make (a forwarder
@@ -126,8 +130,10 @@ dnsm_rows "$T/rows"
 awk -F "$TAB" -v sub_="$sub" -v dom="$domain" -v srv="$server" -v priv="$priv" -v whyf="$T/why" -v nof="$T/noop" \
     -v warnf="$T/warn" -v infof="$T/info" -v chkf="$T/chk" -v mainf="$T/main" "$DNSM_AWK"'
 function no(m) { print m > whyf; bad = 1 }
-# does server item it name domain d (/d/ADDR, /a/d/ADDR, /d/)
-function names(it, d) { return substr(it, 1, 1) == "/" && index(it, "/" d "/") > 0 }
+# does server item it name domain d (/d/ADDR, /a/d/ADDR, /d/), in any case
+function names(it, d) { return substr(it, 1, 1) == "/" && index(tolower(it), "/" tolower(d) "/") > 0 }
+# has_ci(s, o, v): 1 when list o holds v in any case
+function has_ci(s, o, v,    k, i) { k = dm_c(s, o); for (i = 1; i <= k; i++) if (tolower(dm_i(s, o, i)) == tolower(v)) return 1; return 0 }
 $1 == "X" || $1 == "S" { dm_row($1, $2, $3, ""); next }
 { dm_row($1, $2, $3, $4) }
 END {
@@ -150,7 +156,7 @@ END {
         if (dm_has(M, "ce_dns_forward", S[i])) { nours++; O[nours] = S[i] }
     }
     ours_r = dm_has(M, "ce_dns_rebind", dom)
-    in_r = dm_has(M, "rebind_domain", dom)
+    in_r = has_ci(M, "rebind_domain", dom)
     if (sub_ == "remove") {
         if (nf > nours) for (i = 1; i <= nf; i++) if (!dm_has(M, "ce_dns_forward", F[i])) no("the forwarder " F[i] " (dhcp." M ") was not made by openwrt-dns-forward-change: not removed")
         if (bad) exit
@@ -175,7 +181,7 @@ END {
     have = 0
     for (i = 1; i <= nf; i++) {
         if (F[i] == item && dm_has(M, "ce_dns_forward", item)) have = 1
-        else if (F[i] == item) no("the forwarder " item " exists already (dhcp." M ", not made by openwrt-dns-forward-change)")
+        else if (tolower(F[i]) == tolower(item)) no("the forwarder " F[i] " exists already (dhcp." M ", not made by openwrt-dns-forward-change)")
         else no("a forwarder for " dom " exists already: " F[i] " (dhcp." M (dm_has(M, "ce_dns_forward", F[i]) ? ", made by this plugin" : ", not made by openwrt-dns-forward-change") "); remove it first")
     }
     if (bad) exit

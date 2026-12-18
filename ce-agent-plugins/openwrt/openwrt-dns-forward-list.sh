@@ -13,8 +13,9 @@
 # for each. An item with no address (/DOMAIN/) is a domain answered locally
 # only (server=-). Plain upstream servers (no domain) are not listed here:
 # openwrt-dns show has them.
-# rebind_domain=yes: the domain is in the list rebind_domain, so answers with
-# private (RFC 1918) addresses from it are kept. "ours" when this plugin made
+# rebind_domain=yes: the domain is in the list rebind_domain (in any case, as
+# DNS compares names), so answers with private (RFC 1918) addresses from it
+# are kept. "ours" when this plugin made
 # the item (and, for rebind_domain, the entry).
 # The last line carries the router's rebind protection: when it is on (the
 # default) a forwarder whose domain is not in rebind_domain has its private
@@ -74,7 +75,9 @@ END {
             for (j = 1; j < m; j++) {
                 if (p[j] == "") continue
                 n++; fd[n] = p[j]; fs[n] = srv; fo[n] = (m == 2 && dm_has(DM_MAIN, "ce_dns_forward", it))
-                fr[n] = dm_has(DM_MAIN, "rebind_domain", p[j])
+                # rebind_domain holds the domain in any case (DNS ignores case; LuCI keeps capitals)
+                fr[n] = 0
+                for (q = 1; q <= dm_c(DM_MAIN, "rebind_domain"); q++) if (tolower(dm_i(DM_MAIN, "rebind_domain", q)) == tolower(p[j])) fr[n] = 1
             }
         }
     }

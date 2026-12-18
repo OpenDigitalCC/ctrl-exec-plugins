@@ -791,7 +791,8 @@ a remove touches only those sections.
 : Adds `dhcp.cepin_<NAME>` (`-` in NAME as `_`): `name`, `mac` (lower
   case), `ip`, `ce_managed 'openwrt-dhcp-static'`. NAME is a host name
   (`a-z 0-9 -`, a letter or digit first and last, at most 32). Refused when
-  another host section has the name, the MAC or the address; when the
+  another host section has the name (in any case: a host LuCI stored as
+  `Cam-01` has the name `cam-01`), the MAC or the address; when the
   address lies outside every IPv4 network of the router (the configured
   subnets of its interfaces; loopback is none), or is the network address,
   the broadcast address or the router's own address of one. Then dnsmasq
@@ -809,6 +810,8 @@ a remove touches only those sections.
 : Removes the pin with that name, or that lists that MAC: any host section,
   also one made by LuCI or by hand (what the request asked: "remove a
   pin"); the output names the removed pin and says whether it was ours.
+  NAME matches a stored name in any case (`cam-01` removes a pin LuCI
+  stored as `Cam-01`), and the output shows it as stored.
   More than one match is refused; none is exit 4.
 
 ### DNS host records
@@ -1201,7 +1204,11 @@ adds `forwarders`, `rebind`, `serve` and `aliases` (the `cname` sections: `alias
   again are `NO CHANGE`), either
   when the values were changed by hand after the set, `clear` while a serve
   instance (0.3.23) exists (deny it first). A domain change moves the serve instances
-  with it. `clear` with no domain: exit 4.
+  with it. `clear` with no domain: exit 4. The stored `domain` and `local`
+  are compared with DOMAIN and with the marker without regard to case, as
+  DNS compares names: `domain 'Aidev.lab.hps'` with `local '/aidev.lab.hps/'`
+  is `NO CHANGE` for `aidev.lab.hps`. The stock pair is `lan` and `/lan/`
+  exactly.
 
 `openwrt-dns-address-change.sh add --name NAME --address IPV4 | remove --name NAME | list [--json]`
 : `address=/NAME/IPV4`: NAME and every name under it answer IPV4 (no AAAA).
@@ -1212,7 +1219,12 @@ adds `forwarders`, `rebind`, `serve` and `aliases` (the `cname` sections: `alias
   make, a list item with a space (it cannot be rewritten). The same entry
   of ours again is `NO CHANGE`; `remove` of an unknown name exits 4.
   The `address` and `ce_dns_address` lists are rewritten whole, so a remove
-  gives back the lists as they were (an emptied list is deleted).
+  gives back the lists as they were (an emptied list is deleted). Names are
+  compared without regard to case, as DNS compares them (LuCI keeps
+  capitals): an entry `/Lab.aidev.lab.hps/...` is an entry for
+  `lab.aidev.lab.hps`, and a domain stored as `Aidev.lab.hps` holds
+  `x.aidev.lab.hps`. Of two entries for NAME in different case the one
+  written exactly as NAME is taken; the output shows an entry as stored.
 
 ### Letting an outside zone ask the router's dnsmasq
 
@@ -1485,7 +1497,12 @@ its host name, and dnsmasq running under `ujail` (set aside in the container).
   undoes exactly what the plugin added, the `rebind_domain` entry too (it
   says when one stays because it was not ours). Refused: a DOMAIN that has a
   forwarder already (another address, or one this plugin did not make),
-  `remove` of one this plugin did not make.
+  `remove` of one this plugin did not make. DOMAIN is compared with the
+  stored forwarders and `rebind_domain` without regard to case, as DNS
+  compares names (LuCI keeps capitals): `/Lab.example/192.0.2.9` is a
+  forwarder for `lab.example`, and `rebind_domain` `Lab.example` holds it
+  already (`openwrt-dns-forward-list` and `openwrt-dns show` say
+  `rebind_domain=yes` for it).
 
 `openwrt-route-list.sh list [--json]`
 : The static routes of the **configuration** (uci `network` `route` and

@@ -4006,7 +4006,7 @@ done
 
 
 # T-173: names stored with capitals (LuCI keeps them as typed, DNS ignores case), in the
-# alias script
+# alias, address, forward, domain and dhcp-static scripts
 rmpend() { rm -f "$D/rpcd.pending" "$R/var/run/openwrt-network.pending"; }
 t173_alias_router() {
     dns_router "$@"
@@ -4083,6 +4083,80 @@ t173_alias_router "option domain 'Aidev.Lab.hps'" "option local '/aidev.lab.hps/
 # shellcheck disable=SC2086  # $A split into words on purpose
 chg_refused "add beside a static host, the domain stored with capitals" "Cam-01.Aidev.Lab.hps is the name of a static host already (dhcp.@host[1]): an alias would hide it" $A cam-01.aidev.lab.hps
 
+heading "openwrt-dns-address-change: names in any case (T-173) ($SH)"
+dns_router "$DOM" "$LOC" "$CED" "list address '/Lab.aidev.lab.hps/192.0.2.50'"
+chg_refused "add of a name with an entry by hand stored with capitals" "an address entry for lab.aidev.lab.hps exists already: /Lab.aidev.lab.hps/192.0.2.50 (dhcp.@dnsmasq[0], not made by openwrt-dns-address-change)" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.51 --preview
+chg_refused "remove of an entry by hand stored with capitals" "the address entry /Lab.aidev.lab.hps/192.0.2.50 (dhcp.@dnsmasq[0]) was not made by openwrt-dns-address-change: not removed" openwrt-dns-address-change remove --name lab.aidev.lab.hps --preview
+# an entry of ours, its name in another case now (edited by hand)
+dns_router "$DOM" "$LOC" "$CED" "list address '/Lab.aidev.lab.hps/192.0.2.50'" "list ce_dns_address 'lab.aidev.lab.hps'"
+run "$SH" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.50
+expect_eq "add of our entry, stored with capitals: NO CHANGE, as stored" "0|NO CHANGE - address /Lab.aidev.lab.hps/192.0.2.50 is there already" "$RC|$OUT"
+rmpend
+chg_refused "add of our entry, stored with capitals, another address" "an address entry for lab.aidev.lab.hps exists already: /Lab.aidev.lab.hps/192.0.2.50 (made by this plugin); remove that first" openwrt-dns-address-change add --name lab.aidev.lab.hps --address 192.0.2.51 --preview
+run "$SH" openwrt-dns-address-change remove --name lab.aidev.lab.hps
+expect_eq "remove of our entry, stored with capitals: the entry and the record go" "0|uci delete dhcp.$MAIN.address|uci delete dhcp.$MAIN.ce_dns_address|removed: address /Lab.aidev.lab.hps/192.0.2.50 from dhcp.@dnsmasq[0] ours=yes" "$RC|$(tail -n +2 <<< "$OUT" | paste -sd '|')"
+rmpend
+# two entries for the name: the one written exactly as asked is ours
+dns_router "$DOM" "$LOC" "$CED" "list address '/LAB.aidev.lab.hps/192.0.2.52'" "list address '/lab.aidev.lab.hps/192.0.2.50'" "list ce_dns_address 'lab.aidev.lab.hps'"
+run "$SH" openwrt-dns-address-change remove --name lab.aidev.lab.hps --preview
+expect_eq "remove with an entry in another case beside ours: only ours goes" "10|PREVIEW - nothing changed|uci add_list dhcp.$MAIN.address='/LAB.aidev.lab.hps/192.0.2.52'|uci delete dhcp.$MAIN.ce_dns_address" "$RC|$(paste -sd '|' <<< "$OUT")"
+# the domain stored with capitals
+dns_router "option domain 'Aidev.Lab.hps'" "option local '/aidev.lab.hps/'"
+run "$SH" openwrt-dns-address-change add --name x.aidev.lab.hps --address 192.0.2.60 --preview
+expect_eq "add under a domain stored with capitals: not outside it" 10 "$RC"
+chg_refused "  a name outside it is still refused" "y.example.lan is outside the domain Aidev.Lab.hps" openwrt-dns-address-change add --name y.example.lan --address 192.0.2.60 --preview
+run "$SH" openwrt-dns-address-change add --name Lab.aidev.lab.hps --address 192.0.2.60 --preview
+expect_eq "add keeps the lower-case rule" 2 "$RC"
+
+heading "openwrt-dns-forward-change: domains in any case (T-173) ($SH)"
+dns_router "list server '/Lab.example/192.0.2.9'"
+chg_refused "add of a domain with a forwarder by hand stored with capitals, another server" "a forwarder for lab.example exists already: /Lab.example/192.0.2.9 (dhcp.@dnsmasq[0], not made by openwrt-dns-forward-change); remove it first" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.10 --preview
+chg_refused "add of the same forwarder, stored with capitals" "the forwarder /Lab.example/192.0.2.9 exists already (dhcp.@dnsmasq[0], not made by openwrt-dns-forward-change)" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.9 --preview
+chg_refused "remove beside a forwarder by hand stored with capitals" "the forwarder /Lab.example/192.0.2.9 (dhcp.@dnsmasq[0]) was not made by openwrt-dns-forward-change: not removed" openwrt-dns-forward-change remove --domain lab.example --preview
+dns_router "list rebind_domain 'Lab.example'"
+run "$SH" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.9 --allow-private --preview
+expect_eq "add --allow-private, rebind_domain holds it with capitals: not added twice" "10|PREVIEW - nothing changed|uci add_list dhcp.$MAIN.server='/lab.example/192.0.2.9'|uci add_list dhcp.$MAIN.ce_dns_forward='/lab.example/192.0.2.9'|rebind: lab.example is in rebind_domain already (not added by this plugin): private answers from 192.0.2.9 are kept" "$RC|$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns-forward-change add --domain lab.example --server 192.0.2.9
+expect_has "add without --allow-private: no warning, it is in rebind_domain" "$RC $OUT" "0 APPLIED"
+expect_lacks "  no WARNING" "$OUT" "WARNING"
+rmpend
+dns_router "list server '/lab.example/192.0.2.9'" "list rebind_domain 'Lab.example'"
+run "$SH" openwrt-dns-forward-list list
+expect_eq "forward-list: rebind_domain stored with capitals counts" "forward lab.example server=192.0.2.9 rebind_domain=yes ours=no|ok: 1 forwarders, rebind protection on" "$(paste -sd '|' <<< "$OUT")"
+run "$SH" openwrt-dns show
+expect_has "openwrt-dns show: the same" "$OUT" "forwarder lab.example server=192.0.2.9 rebind_domain=yes ours=no"
+run "$SH" openwrt-dns-forward-change add --domain Lab.example --server 192.0.2.9 --preview
+expect_eq "add keeps the lower-case rule" 2 "$RC"
+
+heading "openwrt-dns-domain-change: the domain in any case (T-173) ($SH)"
+dns_router "option domain 'Aidev.lab.hps'" "option local '/aidev.lab.hps/'"
+run "$SH" openwrt-dns-domain-change set --domain aidev.lab.hps
+expect_eq "set of a domain stored with capitals by hand: NO CHANGE, as stored" "0|NO CHANGE - domain Aidev.lab.hps and local /aidev.lab.hps/ are set already (not by this plugin: clear will refuse them)" "$RC|$OUT"
+rmpend
+chg_refused "  another domain is still refused" "the router has domain Aidev.lab.hps and local /aidev.lab.hps/ already, not set by openwrt-dns-domain-change" openwrt-dns-domain-change set --domain other.lab.hps --preview
+# ours, the domain edited to capitals by hand
+dns_router "option domain 'AIDEV.lab.hps'" "option local '/Aidev.lab.hps/'" "$CED"
+run "$SH" openwrt-dns-domain-change set --domain aidev.lab.hps
+expect_eq "set of our domain, stored with capitals: NO CHANGE, as stored" "0|NO CHANGE - domain AIDEV.lab.hps and local /Aidev.lab.hps/ are set already" "$RC|$OUT"
+rmpend
+run "$SH" openwrt-dns-domain-change clear --preview
+expect_eq "clear of our domain, stored with capitals: cleared" "10|PREVIEW - nothing changed|uci delete dhcp.$MAIN.domain|uci delete dhcp.$MAIN.local|uci delete dhcp.$MAIN.ce_dns_domain" "$RC|$(paste -sd '|' <<< "$OUT")"
+dns_router "option domain 'Lan'" "option local '/lan/'"
+chg_refused "the stock pair is lan exactly: Lan is not taken over" "the router has domain Lan and local /lan/ already" openwrt-dns-domain-change set --domain aidev.lab.hps --preview
+
+heading "openwrt-dhcp-static-change: names in any case (T-173) ($SH)"
+chg_router
+printf '\nconfig host\n\toption name %s\n\toption mac %s\n\toption ip %s\n' "'Cam-01'" "'aa:bb:cc:00:00:09'" "'192.0.2.40'" >> "$D/uci.export.dhcp"
+chg_refused "pin of a name stored with capitals" "the name Cam-01 is pinned already (dhcp.@host[2])" openwrt-dhcp-static-change pin --name cam-01 --mac aa:bb:cc:00:00:03 --address 192.0.2.50 --preview
+run "$SH" openwrt-dhcp-static-change pin --name cam-01 --mac aa:bb:cc:00:00:09 --address 192.0.2.40
+expect_eq "the same pin, stored with capitals: NO CHANGE, as stored" "0|NO CHANGE - Cam-01 is pinned already: mac=aa:bb:cc:00:00:09 address=192.0.2.40 (section @host[2])" "$RC|$OUT"
+run "$SH" openwrt-dhcp-static-change remove --name cam-01
+expect_eq "remove of a pin stored with capitals, by its lower-case name" "0|uci delete dhcp.cfg060006|removed: pin Cam-01 mac=aa:bb:cc:00:00:09 address=192.0.2.40 section=cfg060006 ours=no" "$RC|$(sed -n '2,3p' <<< "$OUT" | paste -sd '|')"
+chg_router
+printf '\nconfig host\n\toption name %s\n\toption mac %s\n' "'NAS-01'" "'aa:bb:cc:00:00:07'" >> "$D/uci.export.dhcp"
+chg_refused "remove: a name two pins have, in different case" "more than one pin matches; nothing removed" openwrt-dhcp-static-change remove --name nas-01
+run "$SH" openwrt-dhcp-static-change remove --name Cam-01
+expect_eq "remove keeps the lower-case rule" 2 "$RC"
 done
 
 
