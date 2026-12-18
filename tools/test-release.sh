@@ -28,6 +28,11 @@ echo "# Release test: ce-api-plugins bundle"
 echo "Generated: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 echo
 
+# Names from private set-ups must not be in tracked files (T-176).
+if bash "$REPO/tools/check-names" --self-test >/dev/null 2>&1; then echo "PASS  check-names self-test"; else echo "FAIL  check-names self-test"; echo "VERDICT: FAIL"; exit 1; fi
+if nm="$(bash "$REPO/tools/check-names" 2>&1)"; then echo "PASS  no listed name in a tracked file"; else echo "$nm"; echo "FAIL  a listed name is in a tracked file"; echo "VERDICT: FAIL"; exit 1; fi
+echo
+
 command -v dpkg-deb >/dev/null 2>&1 || { echo "SKIP: dpkg-deb not installed"; echo "VERDICT: PASS"; exit 0; }
 
 T="${TMPDIR:-/tmp}/test-release-$$"

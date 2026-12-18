@@ -1,0 +1,118 @@
+#!/bin/bash
+# check-names - fail when a name from a private set-up is in a tracked file.
+#
+# Usage:
+#   tools/check-names [--root DIR] [--hashes FILE]
+#   tools/check-names --self-test
+#
+# The names are held only as SHA-256 hashes of the lower-cased name
+# (tools/check-names.sha256). Every tracked file outside dist/ is split into
+# words on anything that is not [A-Za-z0-9.-]; each word and each label of it
+# (split on "." and "-") is lower-cased and hashed. A hash on the list is a
+# hit, reported as file:line. Not read: dist/, LICENSE files, CHANGELOG files,
+# and make-release.sh and README.md at the top (the copyright holder and the
+# repository's own address). A line holding "ce-names: ok" is skipped; use it
+# only where a listed word is meant as plain English or as a public product.
+#
+# Exit codes: 0 clean, 1 a hit, 2 usage or setup error.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+HASHES="$HERE/check-names.sha256"
+
+run_check() {
+    python3 -I - "$ROOT" "$HASHES" <<'PY'
+import hashlib, os, re, subprocess, sys
+
+root, hashfile = sys.argv[1], sys.argv[2]
+listed = set()
+with open(hashfile) as fh:
+    for line in fh:
+        line = line.strip()
+        if line and not line.startswith("#"):
+            listed.add(line)
+if not listed:
+    print("check-names: no hashes in %s" % hashfile, file=sys.stderr)
+    sys.exit(2)
+
+try:
+    if not os.path.exists(os.path.join(root, ".git")):
+        raise OSError("not a git root")
+    out = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, check=True).stdout
+    files = [f for f in out.decode("utf-8", "replace").split("\0") if f]
+except Exception:
+    files = []
+    for d, _, names in os.walk(root):
+        for n in names:
+            files.append(os.path.relpath(os.path.join(d, n), root))
+    files.sort()
+
+def kept(path):
+    base = os.path.basename(path)
+    return (path.startswith("dist/") or base.startswith("LICENSE") or base.startswith("CHANGELOG")
+            or path in ("make-release.sh", "README.md"))
+
+def h(s):
+    return hashlib.sha256(s.lower().encode()).hexdigest()
+
+hits = 0
+for f in files:
+    if kept(f):
+        continue
+    p = os.path.join(root, f)
+    try:
+        data = open(p, "rb").read()
+    except OSError:
+        continue
+    if b"\0" in data:
+        continue
+    for n, line in enumerate(data.decode("utf-8", "replace").split("\n"), 1):
+        if "ce-names: ok" in line:
+            continue
+        found = False
+        for w in re.split(r"[^A-Za-z0-9.-]+", line):
+            if not w:
+                continue
+            if h(w) in listed or any(l and h(l) in listed for l in re.split(r"[.-]", w)):
+                found = True
+                break
+        if found:
+            hits += 1
+            print("%s:%d: a listed name" % (f, n))
+if hits:
+    print("check-names: %d line(s) with a listed name" % hits, file=sys.stderr)
+    sys.exit(1)
+print("check-names: clean")
+PY
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+    S="${TMPDIR:-/tmp}/check-names-test-$$"
+    mkdir -p "$S/dist"
+    trap 'rm -rf "$S"' EXIT
+    word="zzplanted"
+    printf '%s\n' "$word" | tr -d '\n' | sha256sum | cut -d' ' -f1 > "$S/list"
+    printf 'a clean line\nthe host %s-01.example.lan here\n' "$word" > "$S/hit.txt"
+    printf 'only clean words here\n' > "$S/clean.txt"
+    printf '%s\n' "$word" > "$S/dist/ignored.txt"
+    printf 'the %s word # ce-names: ok\n' "$word" > "$S/allowed.txt"
+    fail=0
+    ROOT="$S" HASHES="$S/list" run_check > "$S/out" 2>&1; rc=$?
+    [ "$rc" = 1 ] && grep -q '^hit.txt:2:' "$S/out" || { echo "self-test FAIL: planted hit not reported (rc=$rc)"; fail=1; }
+    grep -q '^clean.txt\|^dist/\|^allowed.txt' "$S/out" && { echo "self-test FAIL: a clean, dist or allowed file reported"; fail=1; }
+    rm "$S/hit.txt"
+    ROOT="$S" HASHES="$S/list" run_check > "$S/out" 2>&1; rc=$?
+    [ "$rc" = 0 ] || { echo "self-test FAIL: clean tree reported (rc=$rc)"; fail=1; }
+    [ "$fail" = 0 ] && echo "check-names self-test: ok"
+    exit "$fail"
+fi
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --root) ROOT="$2"; shift 2 ;;
+        --hashes) HASHES="$2"; shift 2 ;;
+        *) echo "usage: check-names [--root DIR] [--hashes FILE] | --self-test" >&2; exit 2 ;;
+    esac
+done
+[ -d "$ROOT" ] && [ -f "$HASHES" ] || { echo "check-names: bad --root or --hashes" >&2; exit 2; }
+run_check
