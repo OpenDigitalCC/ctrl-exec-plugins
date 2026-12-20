@@ -247,8 +247,8 @@ ok "same name, another size: an error, not overwritten" "1 yes something else" \
 docker exec "$SEND" sh -c 'rm /srv/out/clash.bin*'
 
 put $'caf\xc3\xa9.bin' 'an accent in its name'; job
-echo "  NOTE  a name that is not ASCII (café.bin): exit $RC, $(echo "$OUT" | tr '\n' ' ')"
-echo "        at the receiver: $(docker exec "$RECV" sh -c 'ls /srv/in | grep -a caf | od -An -c | tr -s " "')"
+ok "a name that is not ASCII (café.bin) is sent, with the same name (ctrl-exec 0.14.33 or later)" \
+   "0 complete: sent 1, skipped 7, failed 0, bytes 22 same" "$RC $(echo "$OUT" | tail -1) $(same $'caf\xc3\xa9.bin')"
 docker exec "$SEND" sh -c 'rm /srv/out/caf*'
 
 docker exec "$RECV" sed -i 's/^agent-file-list/#&/' /etc/ctrl-exec-agent/scripts.conf

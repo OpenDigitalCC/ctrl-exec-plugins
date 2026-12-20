@@ -1,6 +1,6 @@
 # Container test report: collect-files.sh (agent-file-transfer)
-Generated: 2026-12-18T08:01:22Z
-ctrl-exec packages: ctrl-exec-agent_0.14.32_amd64.deb ctrl-exec-common_0.14.32_all.deb ctrl-exec-dispatcher_0.14.32_all.deb
+Generated: 2026-12-20T17:43:16Z
+ctrl-exec packages: ctrl-exec-agent_0.14.33_amd64.deb ctrl-exec-common_0.14.33_all.deb ctrl-exec-dispatcher_0.14.33_all.deb
 
   PASS  the run-jobs image builds with only ctrl-exec-cli copied in
   PASS  without it, the image has curl and no ce-file-transfer
@@ -29,13 +29,12 @@ ctrl-exec packages: ctrl-exec-agent_0.14.32_amd64.deb ctrl-exec-common_0.14.32_a
   PASS  and leaves nothing at the receiver
   PASS  the next run sends it
   PASS  same name, another size: an error, not overwritten
-  NOTE  a name that is not ASCII (café.bin): exit 1, Error: failed: 'café.bin' - Error: path not permitted Error: Sender script failed on send-01 (exit 1) complete: sent 0, skipped 7, failed 1, bytes 0 
-        at the receiver: 
+  PASS  a name that is not ASCII (café.bin) is sent, with the same name (ctrl-exec 0.14.33 or later)
   PASS  an agent script that is not in scripts.conf is named
   PASS  run-jobs stopped during a transfer: the file is not under its final name
   PASS  after the restart the cut run is logged
   PASS  and the file is collected by a later run
   PASS  the token is in no output, state file or log
 
-Results: 32 passed, 0 failed
+Results: 33 passed, 0 failed
 VERDICT: PASS

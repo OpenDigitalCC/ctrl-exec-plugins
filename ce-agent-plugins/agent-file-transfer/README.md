@@ -572,10 +572,10 @@ the short calls to the receiver are repeated when they meet.
 - For a name with a backslash, write the bare hash to the `.sha256`:
   `sha256sum` marks its line for such a name with a leading backslash, and the
   sender refuses that.
-- Use plain ASCII file names. ctrl-exec (as of 0.14.32) does not carry other
-  characters in a script's arguments unchanged, so a file such as `café.bin` is
-  listed but then refused with `path not permitted`, at every run. Nothing is
-  left at the receiver, and the other files are collected.
+- File names with characters outside ASCII, such as `café.bin`, need ctrl-exec
+  0.14.33 or later on the dispatcher and on both agents. With an older one such
+  a file is listed but then refused with `path not permitted`, at every run.
+  Nothing is left at the receiver, and the other files are collected.
 
 ## Identity and integrity of these transfers
 
