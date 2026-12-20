@@ -52,6 +52,31 @@ check `br-201` comes up from `interfaces.d/201` by itself (`auto br-201`).
 Record any step that differs from "Expected" and the stderr of the failing
 command.
 
+## Trunk bridge: steps and expected results
+
+On the same VM, with the plugin installed by `install.sh` and libvirtd
+restarted once. The trunk NIC is one end of a veth pair made by a file in
+`interfaces.d` (its name must sort before the bridge's file, or `ifup -a` at
+boot comes to the bridge first); the other end is in a network namespace with a
+VLAN device and an address per id, and one address untagged. Set `arp_ignore=1`,
+`arp_announce=2` and `rp_filter=1` in the namespace and in the guest: otherwise
+Linux answers for any of its addresses on any interface, and a wrong VLAN looks
+like a right one. The guests need an OS with a console (the OpenWrt image has).
+
+| # | Step | Expected |
+|---|---|---|
+| T1 | `kvm-net-trunk-add.sh --preview br-trunk <management NIC> 10`, and with a NIC that is in a bridge | exit 3 each: the address, the bridge is named |
+| T2 | `kvm-net-trunk-add.sh br-trunk <veth> 10,20,30` | exit 0; `bridge vlan show`: the NIC has 10, 20, 30 and no VLAN 1, the bridge itself nothing; `vlan_filtering 1 vlan_default_pvid 0` |
+| T3 | `kvm-net-nic-attach.sh app-01 br-trunk <mac>` without VLANs (exit 3), then with `--tagged 10,99 --untagged 30`, the guest shut off; start it | the port has 10, 99 and 30 PVID untagged; from the guest, 10 answers tagged and 30 untagged, nothing else; on the wire only frames of VLAN 10 and 30 |
+| T4 | attach a NIC to the running `router-01` with `--tagged 20,99` | set at once; only 20 answers; the two guests reach each other on 99, which is not on the wire |
+| T5 | `kvm-net-vlan-add.sh` and `kvm-net-vlan-remove.sh` on the trunk NIC and on the running guest NIC, tagged and `--untagged` | what answers follows each change |
+| T6 | remove from the trunk NIC an id a guest uses; `kvm-net-bridge-add.sh` for an id the trunk NIC carries; `kvm-net-trunk-remove.sh` with guests on it | exit 3 each, naming the users |
+| T7 | change a guest port by hand (`bridge vlan del/add`), then `kvm-net-show.sh show`, then restart libvirtd | `DIFFERS`; after the restart the port is as recorded |
+| T8 | move the record of a NIC away, stop and start the guest | the port has no VLAN; nothing answers; broadcasts on every VLAN of the wire put no frame into the tap |
+| T9 | put the record back, stop and start the guest | as T3 |
+| T10 | restart the host, with a guest set to start with it | bridge and guest port as before, without a call |
+| T11 | detach both NICs, `kvm-net-trunk-remove.sh br-trunk` | exit 0; links, addresses, routes, `interfaces.d` and the guests' definitions as at the baseline |
+
 ## Bench answers (2026-12-01, Debian 13, ifupdown, libvirt, agent 0.14.11)
 
 The first bench run (T-111, the bench log of 2026-12-01)
@@ -84,3 +109,29 @@ answered the formats and found four defects, fixed in this version.
   remove ignores scope-link addresses and still refuses a global or site one.
 - A live detach the guest does not acknowledge leaves the NIC in the running
   guest: `detach-interface` exits 0 while `domiflist` still lists it.
+
+## Trunk bridge: bench answers (2026-12-20, libvirt 11.3.0, kernel 6.12, iproute2 6.15, agent 0.14.18)
+
+- Hook operations: `prepare` carries no target device. `start` and `started`
+  both carry `<target dev='vnetN'/>` for every NIC, and so does `reconnect`,
+  which libvirtd runs for each running guest when it is restarted. The hook
+  acts on `started` and `reconnect`.
+- A bridge taken down and up under running guests (`ifdown`, `ifup`) loses
+  their ports. A libvirtd restart puts them back in the bridge, and the hook
+  sets their VLANs.
+- With `vlan_default_pvid 0` a new port has no VLAN at all and is not listed by
+  `bridge vlan show`. No frame passes it in either direction.
+- `caps = CAP_NET_ADMIN` in the agent profile is enough for all the scripts,
+  `bridge vlan` and the records included.
+- The guest OS (OpenWrt) goes on resetting its NICs for a while after its
+  console answers. Count the guest's addresses in the same test: "no answer"
+  from a guest that has lost its address proves nothing.
+- Keystrokes sent to the guest's serial console while it boots stop it in GRUB.
+- A host restart with two guests running took about seven minutes to go down.
+  Check the boot time (`uptime -s`) before reading the state: the host answers
+  for a while after the restart is asked for.
+- Under TCG a guest start takes 70 to 120 seconds. A call through a second
+  dispatcher level is cut off at 60 seconds, so run such steps detached.
+
+Not covered, and not tested: live migration, and guests started outside
+libvirt. No hook runs for the latter, so their ports have no VLAN.

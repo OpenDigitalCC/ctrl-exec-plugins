@@ -1,5 +1,5 @@
 # Test report: kvm-host-network (ce-agent-plugins)
-Generated: 2026-12-20T13:27:43Z
+Generated: 2026-12-20T17:40:33Z
 
 ## Static checks
 
