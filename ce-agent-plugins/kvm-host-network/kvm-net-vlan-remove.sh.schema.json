@@ -1,0 +1,41 @@
+{
+  "version": "1",
+  "description": "Take one VLAN off a port of a trunk bridge: the trunk NIC (by name) or a guest NIC (by MAC); with untagged, the guest port's PVID. The running port and what is kept for the next start are changed together. A guest NIC whose last VLAN goes carries nothing. Not found (exit 4, nothing changed): the bridge, the port, or an id the port does not carry that way. Refused (exit 3, nothing changed): a bad id; on the trunk NIC its last id, an id the host has an address on (a VLAN device on the bridge), or an id that guest NICs on the bridge still use (named). With preview, changes nothing. Exit 0 done, 1 failed, 2 usage, 3 refused, 4 not found. Needs root.",
+  "read_only": false,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "preview": {
+        "type": "boolean",
+        "description": "Check and print what would be done; change nothing."
+      },
+      "untagged": {
+        "type": "boolean",
+        "description": "The id is the guest port's untagged VLAN (PVID), not a tagged one. Not for the trunk NIC."
+      },
+      "bridge": {
+        "type": "string",
+        "description": "The trunk bridge, such as br-trunk.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      },
+      "port": {
+        "type": "string",
+        "description": "The port: the trunk NIC's name, such as eno1, or a guest NIC's MAC address, such as 52:54:00:00:02:01.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,16}$"
+      },
+      "vlan_id": {
+        "type": "integer",
+        "description": "The VLAN id.",
+        "minimum": 1,
+        "maximum": 4094
+      }
+    },
+    "required": [
+      "bridge",
+      "port",
+      "vlan_id"
+    ]
+  },
+  "argv": [ { "arg": "preview", "flag": "--preview" }, { "arg": "untagged", "flag": "--untagged" }, { "arg": "bridge" }, { "arg": "port" }, { "arg": "vlan_id" } ]
+}

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Test suite for the kvm-host-network plugin. Run: bash test/run.sh
 #
-# Runs the five agent scripts against STUB ip, ifup, ifdown, virsh and
-# hostname on PATH and a temp /etc/network (KVM_NET_ROOT). Nothing real is
+# Runs the agent scripts and the libvirt hook against STUB ip, bridge, ifup,
+# ifdown, virsh, logger and hostname on PATH and a temp /etc (KVM_NET_ROOT). Nothing real is
 # touched: not this host's network, ifupdown or libvirt. The stubs keep their
 # state in files, so ifup adds the links an ifup would, virsh attach-interface
 # adds a NIC to the guest's tables, and a test can read the result back.
@@ -15,7 +15,7 @@
 # shellcheck disable=SC2015,SC2016  # A && pass || fail is intended; literal $ in stub text
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SCRIPTS="kvm-net-show kvm-net-bridge-add kvm-net-bridge-remove kvm-net-nic-attach kvm-net-nic-detach"
+SCRIPTS="kvm-net-show kvm-net-bridge-add kvm-net-bridge-remove kvm-net-nic-attach kvm-net-nic-detach kvm-net-trunk-add kvm-net-trunk-remove kvm-net-vlan-add kvm-net-vlan-remove"
 
 PASS=0 FAIL=0 SKIP=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/kvm-host-network-test.XXXXXX")" || exit 2
@@ -43,27 +43,73 @@ export STUB_LOG="$T/stub.log" STUB_DATA="$D" STUB_ROOT="$R"
 export KVM_NET_DETACH_WAIT=0   # no waiting for a hot-unplug the stub never completes
 
 # ip: answers from data/links, data/addr, data/route4, data/route6; `ip link
-# del X` drops X from data/links; anything else is only logged.
+# del X` drops X from data/links; the link commands of a trunk bridge's file
+# change data/links as the kernel would (a port that joins gets the bridge's
+# default VLAN). A call that matches the regex in data/ip.fail fails.
 cat > "$B/ip" <<'EOF'
 #!/bin/bash
 echo "ip $*" >> "$STUB_LOG"
+L="$STUB_DATA/links"
+if [ -f "$STUB_DATA/ip.fail" ] && [[ "$*" =~ $(cat "$STUB_DATA/ip.fail") ]]; then echo "RTNETLINK answers: Operation not permitted" >&2; exit 2; fi
+has() { grep -Eq "^[0-9]+: $1[@:]" "$L" || { echo "Cannot find device \"$1\"" >&2; exit 1; }; }
 case "$*" in
     "-o -d link show") cat "$STUB_DATA/links" ;;
     "-o addr show") cat "$STUB_DATA/addr" ;;
     "-o -4 route show") cat "$STUB_DATA/route4" ;;
     "-o -6 route show") cat "$STUB_DATA/route6" ;;
-    "link del "*) grep -Ev "^[0-9]+: $3[@:]" "$STUB_DATA/links" > "$STUB_DATA/links.new" || true
-                  mv "$STUB_DATA/links.new" "$STUB_DATA/links" ;;
+    "-o link show dev "*) has "$5"; grep -E "^[0-9]+: $5[@:]" "$L" ;;
+    "link add name "*) grep -Eq "^[0-9]+: $4[@:]" "$L" && { echo "RTNETLINK answers: File exists" >&2; exit 2; }
+        echo "300: $4: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT\\    link/ether 52:54:00:20:99:99 brd ff:ff:ff:ff:ff:ff promiscuity 0 \\    bridge forward_delay 1500 vlan_filtering 0 vlan_protocol 802.1Q vlan_default_pvid 1 vlan_stats_enabled 0" >> "$L" ;;
+    "link set dev "*" type bridge "*) has "$4"
+        sed -i -E "/^[0-9]+: $4:/{s/vlan_filtering [01]/vlan_filtering $8/;s/vlan_default_pvid [0-9]+/vlan_default_pvid ${10}/}" "$L" ;;
+    "link set dev "*" master "*) has "$4"; has "$6"
+        sed -i -E "/^[0-9]+: $4[@:]/s/ state / master $6 state /" "$L"
+        pv="$(grep -E "^[0-9]+: $6:" "$L" | grep -oE 'vlan_default_pvid [0-9]+' | cut -d' ' -f2)"
+        [ "$pv" = 0 ] || echo "$4 $pv:PU" >> "$STUB_DATA/vlans" ;;
+    "link set dev "*) has "$4" ;;
+    "link del "*) x="$3"; [ "$x" = dev ] && x="$4"
+        for port in $(grep -E " master $x " "$L" | cut -d' ' -f2 | tr -d :); do sed -i "/^$port /d" "$STUB_DATA/vlans"; done
+        sed -i -E "/^[0-9]+: $x[@:]/d; s/ master $x / /" "$L" ;;
 esac
 exit 0
 EOF
+# bridge vlan: data/vlans holds "port token" lines (20, or 30:PU for the
+# untagged id). data/bridge.fail: a regex of calls that fail; data/bridge.noop:
+# add does nothing but returns 0.
+cat > "$B/bridge" <<'EOF'
+#!/bin/bash
+echo "bridge $*" >> "$STUB_LOG"
+V="$STUB_DATA/vlans"
+if [ -f "$STUB_DATA/bridge.fail" ] && [[ "$*" =~ $(cat "$STUB_DATA/bridge.fail") ]]; then echo "RTNETLINK answers: Operation not permitted" >&2; exit 2; fi
+[ "$1" = vlan ] && [ "$3" = dev ] || { echo "stub bridge: $*" >&2; exit 255; }
+grep -Eq "^[0-9]+: $4[@:].* master " "$STUB_DATA/links" || { echo "Cannot find device \"$4\"" >&2; exit 1; }
+case "$2" in
+    show) echo "port              vlan-id  "
+        awk -v d="$4" '$1 == d { split($2, a, ":"); f = a[2] == "PU" ? " PVID Egress Untagged" : ""; printf "%-18s%s%s\n", n++ ? "" : d, a[1], f }' "$V" ;;
+    add) [ -f "$STUB_DATA/bridge.noop" ] && exit 0
+        sed -i -E "/^$4 $6(:.*)?$/d" "$V"
+        if [ "${7:-} ${8:-}" = "pvid untagged" ]; then echo "$4 $6:PU"; else echo "$4 $6"; fi >> "$V"
+        sort -k1,1 -k2,2n -o "$V" "$V" ;;
+    del) if [ "$6" = 1-4094 ]; then sed -i "/^$4 /d" "$V"; else sed -i -E "/^$4 $6(:.*)?$/d" "$V"; fi ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\necho "logger $*" >> "$STUB_LOG"\n' > "$B/logger"
 # ifup: refuses without the interfaces.d file (as ifupdown does for an
 # unknown interface); fails on data/ifup.fail (data/ifup.half leaves the
-# devices behind first); otherwise adds vlanN and br-N to data/links.
+# devices behind first); otherwise adds vlanN and br-N to data/links. A trunk
+# bridge's file is run line by line, stopping at the first line that fails.
 cat > "$B/ifup" <<'EOF'
 #!/bin/bash
 echo "ifup $*" >> "$STUB_LOG"
 id="${1#br-}"
+f="$STUB_ROOT/etc/network/interfaces.d/$1"
+if [ -f "$f" ]; then
+    while read -r when cmd; do
+        case "$when" in pre-up|up) bash -c "$cmd" || exit 1 ;; esac
+    done < "$f"
+    exit 0
+fi
 f="$STUB_ROOT/etc/network/interfaces.d/$id"
 [ -f "$f" ] || { echo "ifup: unknown interface $1" >&2; exit 1; }
 cp "$f" "$STUB_DATA/ifup.sawfile"
@@ -80,6 +126,13 @@ cat > "$B/ifdown" <<'EOF'
 #!/bin/bash
 echo "ifdown $*" >> "$STUB_LOG"
 [ -f "$STUB_DATA/ifdown.fail" ] && { echo "ifdown: oops" >&2; exit 1; }
+f="$STUB_ROOT/etc/network/interfaces.d/$1"
+if [ -f "$f" ]; then
+    while read -r when cmd; do
+        case "$when" in down|post-down) bash -c "$cmd" ;; esac
+    done < "$f"
+    exit 0
+fi
 id="${1#br-}"
 grep -Ev "^[0-9]+: (br-$id|vlan$id)[@:]" "$STUB_DATA/links" > "$STUB_DATA/links.new" || true
 mv "$STUB_DATA/links.new" "$STUB_DATA/links"
@@ -121,12 +174,20 @@ case "$cmd" in
         [ -f "$STUB_DATA/virsh.fail" ] && { echo "error: operation failed" >&2; exit 1; }
         if [ "$cmd" = attach-interface ]; then
             [ "$cfgf" = 1 ] && echo " -           bridge   $src      virtio   $mac" >> "$V/cfg.$dom"
-            [ "$live" = 1 ] && echo " vnet9       bridge   $src      virtio   $mac" >> "$V/live.$dom"
+            if [ "$live" = 1 ]; then
+                n=9; while grep -q " vnet$n: " "$STUB_DATA/links"; do n=$((n + 1)); done
+                echo " vnet$n       bridge   $src      virtio   $mac" >> "$V/live.$dom"
+                echo "40$n: vnet$n: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue master $src state UNKNOWN mode DEFAULT\\    link/ether fe${mac:2} brd ff:ff:ff:ff:ff:ff promiscuity 1 \\    tun type tap" >> "$STUB_DATA/links"
+            fi
         else
             for t in cfg live; do
                 [ -f "$V/$t.$dom" ] || continue
                 [ "$t" = live ] && [ -f "$STUB_DATA/virsh.pending" ] && continue   # guest never acknowledges the unplug
                 if { [ "$t" = cfg ] && [ "$cfgf" = 1 ]; } || { [ "$t" = live ] && [ "$live" = 1 ]; }; then
+                    if [ "$t" = live ]; then
+                        dev="$(grep -i "$mac" "$V/live.$dom" | awk '{ print $1 }')"
+                        sed -i "/ $dev: /d" "$STUB_DATA/links"; sed -i "/^$dev /d" "$STUB_DATA/vlans"
+                    fi
                     grep -vi "$mac" "$V/$t.$dom" > "$V/$t.$dom.new" || true
                     mv "$V/$t.$dom.new" "$V/$t.$dom"
                 fi
@@ -164,7 +225,10 @@ EOF
 }
 reset_host() {
     rm -rf "$R" "$D"
-    mkdir -p "$R/etc/network/interfaces.d" "$D/virsh"
+    mkdir -p "$R/etc/network/interfaces.d" "$R/etc/libvirt/hooks/qemu.d" "$R/run" "$D/virsh"
+    printf '#!/bin/sh\n' > "$R/etc/libvirt/hooks/qemu.d/kvm-host-network"
+    chmod 755 "$R/etc/libvirt/hooks/qemu.d/kvm-host-network"
+    : > "$D/vlans"
     : > "$STUB_LOG"
     cat > "$R/etc/network/interfaces" <<'EOF'
 auto lo
@@ -199,6 +263,7 @@ EOF
         echo '1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0'
         lk 2 eno1 52:54:00:10:00:01
         lk 3 eno2 52:54:00:10:00:02 '' br0
+        lk 30 eno3 52:54:00:10:00:05
         lk 4 br0 52:54:00:10:00:03 '\    bridge forward_delay 1500 hello_time 200'
         lk 5 vnet0 fe:54:00:00:01:01 '\    tun type tap' br0
         lk 6 vnet1 fe:54:00:00:80:01 '\    tun type tap' br-80
@@ -240,10 +305,10 @@ EOF
     echo "<network><name>default</name><forward mode='nat'/><bridge name='virbr0'/></network>" > "$V/net.default"
     echo "<network><name>net-100</name><forward mode='bridge'/><bridge name='br-100'/></network>" > "$V/net.net-100"
 }
-snapshot() { (cd "$R" && find . -type f | sort | xargs sha256sum) ; cat "$D/links"; cat "$D"/virsh/cfg.* "$D"/virsh/live.*; }
+snapshot() { (cd "$R" && find . -type f ! -path './run/*' | sort | xargs sha256sum) ; cat "$D/links" "$D/vlans"; cat "$D"/virsh/cfg.* "$D"/virsh/live.*; }
 # run SCRIPT ARGS...: OUT (stdout+stderr), RC
 run() { local s="$1"; shift; OUT="$(bash "$DIR/$s.sh" "$@" 2>&1)"; RC=$?; }
-mutated() { grep -Eq '^(ifup|ifdown) |^virsh .*(attach|detach)-interface|^ip link (add|del|set)' "$STUB_LOG"; }
+mutated() { grep -Eq '^(ifup|ifdown) |^virsh .*(attach|detach)-interface|^ip link (add|del|set)|^bridge vlan (add|del)' "$STUB_LOG"; }
 # refused ARGS...: the script must exit 3, name WHY, and change nothing
 refused() { # label script why args...
     local label="$1" s="$2" why="$3"; shift 3
@@ -277,10 +342,13 @@ for s in $SCRIPTS; do
     bash -n "$DIR/$s.sh" && pass "$s.sh parses (bash -n)" || fail "$s.sh parses (bash -n)"
     [ -x "$DIR/$s.sh" ] && pass "$s.sh is executable" || fail "$s.sh is executable"
 done
-bash -n "$DIR/kvm-net-lib/kvm-net-lib.sh" && pass "library parses" || fail "library parses"
+for l in kvm-net-lib/kvm-net-lib.sh kvm-net-lib/kvm-net-ports.sh hooks/kvm-host-network; do
+    bash -n "$DIR/$l" && pass "$l parses (bash -n)" || fail "$l parses (bash -n)"
+done
+[ -x "$DIR/hooks/kvm-host-network" ] && pass "the hook is executable" || fail "the hook is executable"
 if command -v shellcheck > /dev/null 2>&1; then
     # run from the plugin folder so the sourced library is found
-    if (cd "$DIR" && shellcheck -x -s bash kvm-net-*.sh kvm-net-lib/kvm-net-lib.sh install.sh > "$T/sc" 2>&1); then
+    if (cd "$DIR" && shellcheck -x -s bash kvm-net-*.sh kvm-net-lib/*.sh hooks/kvm-host-network install.sh > "$T/sc" 2>&1); then
         pass "shellcheck clean"
     else
         fail "shellcheck clean" "$(head -n 6 "$T/sc" | tr '\n' ' ')"
@@ -604,6 +672,479 @@ run kvm-net-bridge-remove 120
 expect_eq "bridge not up: remove exits 0" 0 "$RC"
 expect_eq "bridge not up: no ifdown" 0 "$(grep -c '^ifdown' "$STUB_LOG")"
 
+# --- trunk bridge ------------------------------------------------------------
+# reset_trunk: the stubbed host with br-trunk on eno3 (tagged 10,20,30), made by
+# the script itself; router-01 running and app-01 shut off.
+M1=52:54:00:00:02:01
+M2=52:54:00:00:02:02
+PD="$R/etc/kvm-host-network/ports.d"
+reset_trunk() {
+    reset_host
+    run kvm-net-trunk-add br-trunk eno3 10,20,30
+    [ "$RC" = 0 ] || fail "set-up: trunk-add" "$OUT"
+    : > "$STUB_LOG"
+}
+vl() { awk -v d="$1" '$1 == d { printf "%s%s", s, $2; s = " " } END { print "" }' "$D/vlans"; }
+rec() { printf 'guest=%s\nbridge=%s\ntagged=%s\npvid=%s\n' "$2" "$3" "$4" "$5" > "$PD/$1"; }
+drop_rec() { rm -f "${PD:?}/${1:?}"; }
+drop_flag() { rm -f "${D:?}/${1:?}"; }
+no_rec() { if [ -e "$PD/$2" ]; then fail "$1"; else pass "$1"; fi; }
+# unchanged LABEL BEFORE: the host is as in the snapshot
+unchanged() { if [ "$2" = "$(snapshot)" ]; then pass "$1"; else fail "$1" "$(diff <(echo "$2") <(snapshot) | head -n 5 | tr '\n' '|')"; fi; }
+TRUNK_FILE='iface br-trunk inet manual
+        pre-up ip link add name br-trunk type bridge || true
+        pre-up ip link set dev br-trunk type bridge vlan_filtering 1 vlan_default_pvid 0 stp_state 0 forward_delay 0
+        pre-up ip link set dev eno3 master br-trunk
+        pre-up bridge vlan add dev eno3 vid 10
+        pre-up bridge vlan add dev eno3 vid 20
+        pre-up bridge vlan add dev eno3 vid 201
+        pre-up ip link set dev eno3 up
+        up ip link set dev br-trunk up
+        down ip link set dev br-trunk down
+        post-down ip link del dev br-trunk || true
+
+auto br-trunk'
+
+heading "kvm-net-trunk-add"
+reset_host
+before="$(snapshot)"
+run kvm-net-trunk-add --preview br-trunk eno3 201,10,20
+expect_eq "preview exits 0" 0 "$RC"
+expect_has "preview prints the file" "$OUT" "$(sed -n 3p <<< "$TRUNK_FILE")"
+expect_has "preview names the command" "$OUT" "would run: ifup br-trunk"
+unchanged "preview changed nothing" "$before"
+mutated && fail "preview ran nothing" || pass "preview ran nothing"
+run kvm-net-trunk-add br-trunk eno3 201,10,20
+expect_eq "add exits 0" 0 "$RC"
+expect_has "add says what it did" "$OUT" "trunk bridge br-trunk added: /etc/network/interfaces.d/br-trunk, eno3 tagged 10,20,201, new ports carry nothing"
+expect_eq "the file is the documented pattern, ids sorted" "$TRUNK_FILE" "$(cat "$R/etc/network/interfaces.d/br-trunk")"
+expect_eq "file mode 644" 644 "$(stat -c %a "$R/etc/network/interfaces.d/br-trunk")"
+expect_eq "the NIC carries exactly the ids, and no default VLAN" "10 20 201" "$(vl eno3)"
+expect_eq "no stray temp file left" 0 "$(find "$R/etc/network/interfaces.d" -name '.*' | wc -l)"
+
+reset_host
+refused "NIC in a bridge already" kvm-net-trunk-add "eno2 is already a port of br0" br-trunk eno2 10
+refused "NIC is a bridge" kvm-net-trunk-add "br0 is a bridge, not a NIC" br-trunk br0 10
+refused "NIC is a VLAN device" kvm-net-trunk-add "vlan80 is a VLAN device" br-trunk vlan80 10
+refused "NIC is lo" kvm-net-trunk-add "lo is not a network card" br-trunk lo 10
+notfound "NIC does not exist" kvm-net-trunk-add "NIC nosuch0 does not exist" br-trunk nosuch0 10
+refused "an id with a VLAN device on the NIC" kvm-net-trunk-add "VLAN 80 has the VLAN device vlan80 on eno1" br-trunk eno1 10,80
+pattern_file 210 eno3 > "$R/etc/network/interfaces.d/210"
+refused "an id whose VLAN device is in an ifupdown file, not up" kvm-net-trunk-add "VLAN 210 has the VLAN device vlan210 on eno3" br-trunk eno3 210
+run kvm-net-trunk-add --preview br-trunk eno3 80
+expect_eq "another NIC's VLAN device does not matter" 0 "$RC"
+refused "the bridge name exists" kvm-net-trunk-add "device br0 already exists" br0 eno3 10
+refused "a file of that name exists" kvm-net-trunk-add "/etc/network/interfaces.d/legacy already exists" legacy eno3 10
+refused "a stanza of that name exists" kvm-net-trunk-add "already defines br-400" br-400 eno3 10
+refused "bridge name with a dot" kvm-net-trunk-add "has a dot" br.1 eno3 10
+for bad in 0 4095 010 10,,20 10, ,10 10-20 a '10 20' '10;id'; do
+    refused "ids '$bad'" kvm-net-trunk-add "refused" br-trunk eno3 "$bad"
+done
+refused "an id twice" kvm-net-trunk-add "VLAN id 10 is in the list twice" br-trunk eno3 10,20,10
+echo '30: eno3    inet6 fe80::1/64 scope link ' >> "$D/addr"
+run kvm-net-trunk-add --preview br-trunk eno3 10
+expect_eq "a link-local address does not count" 0 "$RC"
+echo '30: eno3    inet 192.0.2.50/24 scope global eno3' >> "$D/addr"
+refused "NIC with an address" kvm-net-trunk-add "eno3 carries an address (192.0.2.50/24)" br-trunk eno3 10
+reset_host
+echo 'default dev eno3 scope link' >> "$D/route4"
+refused "NIC with the default route" kvm-net-trunk-add "the default route goes through eno3" br-trunk eno3 10
+reset_host
+chmod 644 "$R/etc/libvirt/hooks/qemu.d/kvm-host-network"
+refused "libvirt hook not in place" kvm-net-trunk-add "/etc/libvirt/hooks/qemu.d/kvm-host-network is not installed" br-trunk eno3 10
+# a failure at each step of ifup, and a result that is not as asked
+for step in 'link add name br-trunk' 'vlan_filtering' 'master br-trunk' 'eno3 up' 'br-trunk up'; do
+    reset_host; before="$(snapshot)"
+    echo "$step" > "$D/ip.fail"
+    run kvm-net-trunk-add br-trunk eno3 10,20
+    expect_eq "ifup fails at '$step': exit 1" 1 "$RC"
+    expect_has "  says so" "$OUT" "the file was removed again"
+    unchanged "  the host is as it was" "$before"
+done
+reset_host; before="$(snapshot)"
+echo 'vlan add dev eno3 vid 20' > "$D/bridge.fail"
+run kvm-net-trunk-add br-trunk eno3 10,20
+expect_eq "a VLAN cannot be added: exit 1" 1 "$RC"
+unchanged "  the host is as it was" "$before"
+reset_host; before="$(snapshot)"
+touch "$D/bridge.noop"
+run kvm-net-trunk-add br-trunk eno3 10,20
+expect_eq "ifup is happy but the NIC has no VLANs: exit 1" 1 "$RC"
+expect_has "  says what is wrong" "$OUT" "eno3 carries '', not '10 20'"
+expect_has "  ifdown was run" "$(cat "$STUB_LOG")" "ifdown br-trunk"
+unchanged "  the host is as it was" "$before"
+
+heading "kvm-net-bridge-add beside a trunk bridge"
+reset_trunk
+refused "an id the trunk bridge carries on that NIC" kvm-net-bridge-add "trunk bridge br-trunk carries VLAN 20 on eno3" 20 eno3
+echo 'eno3 77' >> "$D/vlans"
+refused "an id only the running port carries" kvm-net-bridge-add "trunk bridge br-trunk carries VLAN 77 on eno3" 77 eno3
+run kvm-net-bridge-add --preview 40 eno3
+expect_eq "another id on that NIC is fine" 0 "$RC"
+run kvm-net-bridge-add --preview 20 eno1
+expect_eq "the same id on another NIC is fine" 0 "$RC"
+
+heading "kvm-net-nic-attach on a trunk bridge"
+reset_trunk
+before="$(snapshot)"
+run kvm-net-nic-attach --preview --tagged 10,20 --untagged 30 router-01 br-trunk $M1
+expect_eq "preview exits 0" 0 "$RC"
+expect_has "preview names the record" "$OUT" "would first write /etc/kvm-host-network/ports.d/$M1: tagged 10,20, untagged 30"
+unchanged "preview changed nothing" "$before"
+run kvm-net-nic-attach --tagged 20,10 --untagged 30 router-01 br-trunk $M1
+expect_eq "attach exits 0" 0 "$RC"
+expect_has "attach says what it did" "$OUT" "NIC $M1 added on br-trunk (virtio), running guest and saved definition; tagged 10,20, untagged 30, port vnet9 is set"
+expect_eq "the running port has the VLANs" "10 20 30:PU" "$(vl vnet9)"
+expect_eq "the record" "guest=router-01 bridge=br-trunk tagged=10,20 pvid=30" "$(grep -v '^#' "$PD/$M1" | tr '\n' ' ' | sed 's/ $//')"
+expect_eq "the record is mode 644" 644 "$(stat -c %a "$PD/$M1")"
+expect_lacks "no note when the trunk NIC carries them" "$OUT" "note:"
+run kvm-net-nic-attach --untagged 10 app-01 br-trunk $M2
+expect_eq "a shut-off guest: exit 0" 0 "$RC"
+expect_has "a shut-off guest: set at the next start" "$OUT" "its VLANs are set at the guest's next start"
+expect_has "a shut-off guest has its record" "$(cat "$PD/$M2")" "pvid=10"
+run kvm-net-nic-attach --tagged 10,99 router-01 br-trunk 52:54:00:00:02:03
+expect_eq "an id the trunk NIC lacks is allowed" 0 "$RC"
+expect_has "  and noted" "$OUT" "note: the trunk NIC eno3 does not carry VLAN 99"
+reset_trunk
+refused "no VLAN options on a trunk bridge" kvm-net-nic-attach "br-trunk filters by VLAN" router-01 br-trunk $M1
+refused "VLAN options on a plain bridge" kvm-net-nic-attach "br-120 is a plain bridge" --tagged 10 router-01 br-120 $M1
+refused "one id tagged and untagged" kvm-net-nic-attach "VLAN 10 is given both tagged and untagged" --tagged 10,20 --untagged 10 router-01 br-trunk $M1
+refused "a bad tagged list" kvm-net-nic-attach "not a comma-separated list" --tagged 10-20 router-01 br-trunk $M1
+refused "a bad untagged id" kvm-net-nic-attach "VLAN id must be" --untagged 4095 router-01 br-trunk $M1
+run kvm-net-nic-attach --tagged;  expect_eq "an option without its value exits 2" 2 "$RC"
+run kvm-net-nic-attach --bogus router-01 br-trunk $M1; expect_eq "an unknown option exits 2" 2 "$RC"
+chmod 644 "$R/etc/libvirt/hooks/qemu.d/kvm-host-network"
+refused "libvirt hook not in place" kvm-net-nic-attach "is not installed" --tagged 10 router-01 br-trunk $M1
+chmod 755 "$R/etc/libvirt/hooks/qemu.d/kvm-host-network"
+sed -i 's/vlan_default_pvid 0/vlan_default_pvid 1/' "$D/links"
+refused "a bridge that gives new ports a VLAN" kvm-net-nic-attach "gives every new port VLAN 1" --tagged 10 router-01 br-trunk $M1
+# failure at each step
+reset_trunk
+mkdir -p "$R/etc/kvm-host-network"; echo x > "$PD"; before="$(snapshot)"
+run kvm-net-nic-attach --tagged 10 router-01 br-trunk $M1
+expect_eq "the record cannot be written: exit 1" 1 "$RC"
+unchanged "  nothing changed" "$before"
+mutated && fail "  nothing was run" || pass "  nothing was run"
+reset_trunk; before="$(snapshot)"
+touch "$D/virsh.fail"
+run kvm-net-nic-attach --tagged 10 router-01 br-trunk $M1
+expect_eq "virsh fails: exit 1" 1 "$RC"
+expect_has "  says the record was taken back" "$OUT" "the VLAN record was taken back"
+unchanged "  nothing changed" "$before"
+drop_flag virsh.fail
+echo 'vlan add dev vnet9 vid 20' > "$D/bridge.fail"
+run kvm-net-nic-attach --tagged 10,20 router-01 br-trunk $M1
+expect_eq "the port cannot be set: exit 1" 1 "$RC"
+expect_has "  says all was undone" "$OUT" "the NIC was detached and the VLAN record taken back"
+unchanged "  nothing changed" "$before"
+touch "$D/virsh.pending"
+run kvm-net-nic-attach --tagged 10,20 router-01 br-trunk $M1
+expect_eq "  and the guest keeps the NIC: exit 1" 1 "$RC"
+expect_has "  says the guest still has it" "$OUT" "but the guest still has the NIC (live definition), with no VLAN"
+expect_eq "  its port is closed" "" "$(vl vnet9)"
+no_rec "  no record is left" $M1
+
+heading "kvm-net-vlan-add"
+reset_trunk
+run kvm-net-nic-attach --tagged 10 router-01 br-trunk $M1
+run kvm-net-nic-attach --tagged 10 app-01 br-trunk $M2
+before="$(snapshot)"
+run kvm-net-vlan-add --preview br-trunk eno3 40
+expect_eq "trunk NIC, preview: exit 0" 0 "$RC"
+expect_has "  prints the command" "$OUT" "bridge vlan add dev eno3 vid 40"
+run kvm-net-vlan-add --preview br-trunk $M1 20
+expect_has "guest NIC, preview prints the record" "$OUT" "guest router-01, br-trunk, tagged 10,20"
+unchanged "previews changed nothing" "$before"
+run kvm-net-vlan-add br-trunk eno3 25
+expect_eq "trunk NIC: exit 0" 0 "$RC"
+expect_eq "  the running port" "10 20 25 30" "$(vl eno3)"
+expect_eq "  the file, in order" "10 20 25 30" "$(grep -o ' vid [0-9]*' "$R/etc/network/interfaces.d/br-trunk" | cut -c6- | tr '\n' ' ' | sed 's/ $//')"
+run kvm-net-vlan-add br-trunk ${M1^^} 20
+expect_eq "guest NIC, tagged (MAC in any case): exit 0" 0 "$RC"
+run kvm-net-vlan-add --untagged br-trunk $M1 30
+expect_eq "guest NIC, untagged: exit 0" 0 "$RC"
+expect_has "  says where" "$OUT" "running port vnet9 and its record (now tagged 10,20, untagged 30)"
+expect_eq "  the running port" "10 20 30:PU" "$(vl vnet9)"
+expect_has "  the record" "$(cat "$PD/$M1")" "pvid=30"
+run kvm-net-vlan-add br-trunk $M2 20
+expect_eq "shut-off guest: exit 0" 0 "$RC"
+expect_has "  set at the next start" "$OUT" "set at the guest's next start"
+expect_has "  the record" "$(cat "$PD/$M2")" "tagged=10,20"
+run kvm-net-vlan-add br-trunk $M1 99
+expect_has "an id the trunk NIC lacks is noted" "$OUT" "does not carry VLAN 99"
+refused "a second untagged id" kvm-net-vlan-add "already has the untagged VLAN 30; a port has one at most" --untagged br-trunk $M1 40
+refused "an id it carries, tagged" kvm-net-vlan-add "already carries VLAN 10, tagged" br-trunk $M1 10
+refused "an id it carries, untagged" kvm-net-vlan-add "already carries VLAN 30, untagged" br-trunk $M1 30
+refused "an id the trunk NIC carries" kvm-net-vlan-add "eno3 already carries VLAN 10" br-trunk eno3 10
+refused "an untagged id on the trunk NIC" kvm-net-vlan-add "tagged VLANs only" --untagged br-trunk eno3 40
+notfound "a NIC that is not the trunk NIC" kvm-net-vlan-add "eno1 is not the trunk NIC of br-trunk (that is eno3)" br-trunk eno1 40
+notfound "a MAC no guest has there" kvm-net-vlan-add "no guest has a NIC with MAC 52:54:00:00:01:01 on br-trunk" br-trunk 52:54:00:00:01:01 40
+notfound "no such bridge" kvm-net-vlan-add "bridge br-999 does not exist" br-999 eno3 40
+refused "a plain bridge" kvm-net-vlan-add "br-120 is a plain bridge" br-120 eno3 40
+refused "a bad id" kvm-net-vlan-add "VLAN id must be" br-trunk eno3 0
+echo '50: vlan50@eno3: <UP> mtu 1500 state UP\    link/ether 52:54:00:10:00:05 \    vlan protocol 802.1Q id 50' >> "$D/links"
+refused "an id with a VLAN device on the NIC" kvm-net-vlan-add "VLAN 50 has the VLAN device vlan50 on eno3" br-trunk eno3 50
+echo 'junk' > "$PD/$M2"
+refused "a malformed record" kvm-net-vlan-add "is not a valid record" br-trunk $M2 30
+reset_trunk
+run kvm-net-nic-attach --tagged 10 --untagged 20 router-01 br-trunk $M1
+before="$(snapshot)"
+echo 'vlan add dev (vnet9|eno3) vid 40' > "$D/bridge.fail"
+run kvm-net-vlan-add br-trunk $M1 40
+expect_eq "the guest port cannot be set: exit 1" 1 "$RC"
+expect_has "  says both were put back" "$OUT" "the record and the port were put back"
+unchanged "  nothing changed" "$before"
+run kvm-net-vlan-add br-trunk eno3 40
+expect_eq "the trunk NIC cannot be set: exit 1" 1 "$RC"
+expect_has "  says the file was put back" "$OUT" "interfaces.d/br-trunk was put back"
+unchanged "  nothing changed" "$before"
+drop_flag bridge.fail
+if [ "$(id -u)" != 0 ]; then
+    chmod 555 "$PD" "$R/etc/network/interfaces.d"
+    run kvm-net-vlan-add br-trunk $M1 40;  expect_eq "the record cannot be written: exit 1" 1 "$RC"
+    run kvm-net-vlan-add br-trunk eno3 40; expect_eq "the file cannot be written: exit 1" 1 "$RC"
+    chmod 755 "$PD" "$R/etc/network/interfaces.d"
+    unchanged "  nothing changed" "$before"
+fi
+# a NIC defined on the bridge without the plugin can be given its VLANs
+echo " -           bridge   br-trunk      virtio   $M2" >> "$D/virsh/cfg.app-01"
+run kvm-net-vlan-add --untagged br-trunk $M2 10
+expect_eq "a NIC without a record gets one" 0 "$RC"
+expect_has "  for its guest" "$(cat "$PD/$M2")" "guest=app-01"
+
+heading "kvm-net-vlan-remove"
+reset_trunk
+run kvm-net-nic-attach --tagged 10 --untagged 20 router-01 br-trunk $M1
+run kvm-net-nic-attach --tagged 10 app-01 br-trunk $M2
+before="$(snapshot)"
+run kvm-net-vlan-remove --preview br-trunk eno3 30
+expect_has "trunk NIC, preview prints the command" "$OUT" "bridge vlan del dev eno3 vid 30"
+run kvm-net-vlan-remove --preview br-trunk $M1 10
+expect_has "guest NIC, preview prints the record" "$OUT" "router-01, br-trunk, untagged 20"
+unchanged "previews changed nothing" "$before"
+refused "an id guest ports still use" kvm-net-vlan-remove "VLAN 10 is still used on br-trunk: guest router-01, MAC $M1; guest app-01, MAC $M2" br-trunk eno3 10
+refused "an id used untagged" kvm-net-vlan-remove "guest router-01, MAC $M1" br-trunk eno3 20
+echo 'vnet9 30' >> "$D/vlans"
+refused "an id only the running port uses" kvm-net-vlan-remove "VLAN 30 is still used on br-trunk: guest router-01, MAC $M1" br-trunk eno3 30
+sed -i '/^vnet9 30$/d' "$D/vlans"
+echo '60: host30@br-trunk: <UP> mtu 1500 state UP\    link/ether 52:54:00:10:00:06 \    vlan protocol 802.1Q id 30' >> "$D/links"
+echo '60: host30    inet 192.0.2.70/24 scope global host30' >> "$D/addr"
+refused "the VLAN the host has an address on" kvm-net-vlan-remove "the host has an address on VLAN 30 (192.0.2.70/24 on host30)" br-trunk eno3 30
+sed -i '/host30/d' "$D/links" "$D/addr"
+run kvm-net-vlan-remove br-trunk eno3 30
+expect_eq "trunk NIC: exit 0" 0 "$RC"
+expect_eq "  the running port" "10 20" "$(vl eno3)"
+expect_lacks "  the file" "$(cat "$R/etc/network/interfaces.d/br-trunk")" "vid 30"
+notfound "an id the trunk NIC does not carry" kvm-net-vlan-remove "eno3 does not carry VLAN 30" br-trunk eno3 30
+notfound "an untagged id asked for as tagged" kvm-net-vlan-remove "does not carry VLAN 20 tagged (it has tagged 10, untagged 20)" br-trunk $M1 20
+notfound "a tagged id asked for as untagged" kvm-net-vlan-remove "does not carry VLAN 10 untagged" --untagged br-trunk $M1 10
+notfound "a MAC without a record" kvm-net-vlan-remove "has no VLANs set on br-trunk" br-trunk 52:54:00:00:01:01 10
+before="$(snapshot)"
+echo 'vlan del dev (vnet9|eno3)' > "$D/bridge.fail"
+run kvm-net-vlan-remove br-trunk $M1 10
+expect_eq "the guest port cannot be changed: exit 1" 1 "$RC"
+unchanged "  nothing changed" "$before"
+drop_flag bridge.fail
+run kvm-net-vlan-remove br-trunk $M1 10
+expect_eq "guest NIC, tagged: exit 0" 0 "$RC"
+expect_eq "  the running port" "20:PU" "$(vl vnet9)"
+run kvm-net-vlan-remove --untagged br-trunk $M1 20
+expect_eq "guest NIC, its last: exit 0" 0 "$RC"
+expect_has "  says it has none" "$OUT" "now no VLAN"
+expect_eq "  the port is closed" "" "$(vl vnet9)"
+no_rec "  the record is gone" $M1
+run kvm-net-vlan-remove br-trunk $M2 10
+run kvm-net-vlan-remove br-trunk eno3 10
+refused "the last id of the trunk NIC" kvm-net-vlan-remove "VLAN 20 is the last one on eno3" br-trunk eno3 20
+run kvm-net-vlan-add br-trunk eno3 10
+before="$(snapshot)"
+echo 'vlan del dev eno3' > "$D/bridge.fail"
+run kvm-net-vlan-remove br-trunk eno3 10
+expect_eq "the trunk NIC cannot be changed: exit 1" 1 "$RC"
+unchanged "  nothing changed" "$before"
+
+heading "kvm-net-nic-detach on a trunk bridge"
+reset_trunk
+run kvm-net-nic-attach --tagged 10 router-01 br-trunk $M1
+run kvm-net-nic-detach --preview router-01 $M1
+expect_has "preview names the record" "$OUT" "would delete its VLAN record /etc/kvm-host-network/ports.d/$M1 (tagged 10)"
+[ -f "$PD/$M1" ] && pass "preview kept it" || fail "preview kept it"
+touch "$D/virsh.fail"
+run kvm-net-nic-detach router-01 $M1
+expect_eq "virsh fails: exit 1" 1 "$RC"
+[ -f "$PD/$M1" ] && pass "  the record stays" || fail "  the record stays"
+drop_flag virsh.fail
+run kvm-net-nic-detach router-01 $M1
+expect_eq "detach exits 0" 0 "$RC"
+expect_has "  says the record went" "$OUT" "its VLAN record was deleted"
+no_rec "  the record is gone" $M1
+run kvm-net-nic-attach --tagged 10 router-01 br-trunk $M1
+touch "$D/virsh.pending"
+run kvm-net-nic-detach router-01 $M1
+expect_eq "unplug pending: exit 5" 5 "$RC"
+expect_has "  says the port is closed" "$OUT" "its VLAN record was deleted and its port vnet9 closed"
+expect_eq "  it is" "" "$(vl vnet9)"
+no_rec "  the record is gone" $M1
+
+heading "kvm-net-trunk-remove"
+reset_trunk
+run kvm-net-nic-attach --tagged 10 router-01 br-trunk $M1
+refused "a guest NIC on the bridge" kvm-net-trunk-remove "br-trunk still has a guest NIC: guest router-01, MAC $M1 (config and live, bridge br-trunk)" br-trunk
+run kvm-net-nic-detach router-01 $M1
+run kvm-net-nic-attach --tagged 10 app-01 br-trunk $M2
+refused "a guest NIC in a saved definition only" kvm-net-trunk-remove "guest app-01, MAC $M2 (config" br-trunk
+grep -v "$M2" "$D/virsh/cfg.app-01" > "$T/cfg"; cp "$T/cfg" "$D/virsh/cfg.app-01"
+refused "a record whose guest NIC is gone" kvm-net-trunk-remove "VLAN records of guest NICs: guest app-01, MAC $M2 (tagged 10)" br-trunk
+run kvm-net-vlan-remove br-trunk $M2 10
+expect_eq "  kvm-net-vlan-remove clears it" 0 "$RC"
+lk 70 tapy fe:54:00:99:99:98 '\    tun type tap' br-trunk >> "$D/links"
+refused "another port" kvm-net-trunk-remove "br-trunk has a port other than eno3: tapy" br-trunk
+sed -i '/ tapy:/d' "$D/links"
+echo '60: host30@br-trunk: <UP> mtu 1500 state UP\    link/ether 52:54:00:10:00:06 \    vlan protocol 802.1Q id 30' >> "$D/links"
+refused "a VLAN device on the bridge" kvm-net-trunk-remove "the VLAN device host30 is on br-trunk" br-trunk
+sed -i '/ host30@/d' "$D/links"
+echo '61: br-trunk    inet 192.0.2.71/24 scope global br-trunk' >> "$D/addr"
+refused "an address on the bridge" kvm-net-trunk-remove "br-trunk carries an address (192.0.2.71/24)" br-trunk
+sed -i '/br-trunk/d' "$D/addr"
+cp "$R/etc/network/interfaces.d/br-trunk" "$T/tf"
+echo '        post-up true' >> "$R/etc/network/interfaces.d/br-trunk"
+refused "a file with another line" kvm-net-trunk-remove "is not in this plugin's pattern" br-trunk
+sed 's/ vlan_default_pvid 0//' "$T/tf" > "$R/etc/network/interfaces.d/br-trunk"
+refused "a file with a changed line" kvm-net-trunk-remove "is not in this plugin's pattern" br-trunk
+cp "$T/tf" "$R/etc/network/interfaces.d/br-trunk"
+refused "a VLAN bridge of kvm-net-bridge-add" kvm-net-trunk-remove "is not in this plugin's pattern" 120
+notfound "no file" kvm-net-trunk-remove "does not exist: br0 was not made by" br0
+before="$(snapshot)"
+run kvm-net-trunk-remove --preview br-trunk
+expect_eq "preview exits 0" 0 "$RC"
+unchanged "preview changed nothing" "$before"
+touch "$D/ifdown.fail"
+run kvm-net-trunk-remove br-trunk
+expect_eq "ifdown fails: exit 1" 1 "$RC"
+unchanged "  the file was kept" "$before"
+drop_flag ifdown.fail
+run kvm-net-trunk-remove br-trunk
+expect_eq "remove exits 0" 0 "$RC"
+[ ! -e "$R/etc/network/interfaces.d/br-trunk" ] && pass "the file is deleted" || fail "the file is deleted"
+expect_lacks "the bridge is gone and the NIC free" "$(cat "$D/links")" "br-trunk"
+
+heading "The libvirt hook"
+HK="$DIR/hooks/kvm-host-network"
+# nic_xml MAC BRIDGE DEV, guest_xml NICS: as libvirt formats a running guest
+nic_xml() { printf "    <interface type='bridge'>\n      <mac address='%s'/>\n      <source bridge='%s'/>\n      <target dev='%s'/>\n      <model type='virtio'/>\n      <alias name='net1'/>\n    </interface>\n" "$1" "$2" "$3"; }
+guest_xml() { printf "<domain type='kvm' id='3'>\n  <name>router-01</name>\n  <devices>\n    <disk type='file' device='disk'>\n      <target dev='vda' bus='virtio'/>\n    </disk>\n%s\n  </devices>\n</domain>\n" "$1"; }
+hook() { # XML GUEST OP
+    : > "$STUB_LOG"
+    OUT="$(printf '%s\n' "$1" | KVM_NET_PORTS_LIB="$DIR/kvm-net-lib/kvm-net-ports.sh" bash "$HK" "$2" "$3" begin - 2>&1)"; RC=$?
+    grep -q '^virsh' "$STUB_LOG" && fail "the hook called virsh ($2 $3)"
+    [ "$RC" = 0 ] && [ -z "$OUT" ] || fail "the hook exits 0 and prints nothing ($2 $3)" "rc $RC: $OUT"
+}
+reset_trunk
+mkdir -p "$PD"
+lk 81 vnet5 fe:54:00:00:02:01 '\    tun type tap' br-trunk >> "$D/links"
+lk 82 vnet6 fe:54:00:00:02:02 '\    tun type tap' br-trunk >> "$D/links"
+X1="$(guest_xml "$(nic_xml $M1 br-trunk vnet5)")"
+rec $M1 router-01 br-trunk 10,20 30
+hook "$X1" router-01 started
+expect_eq "started: the port gets its VLANs" "10 20 30:PU" "$(vl vnet5)"
+expect_lacks "  nothing is logged" "$(cat "$STUB_LOG")" "logger"
+hook "$X1" router-01 reconnect
+expect_eq "reconnect: still right" "10 20 30:PU" "$(vl vnet5)"
+grep -q '^bridge vlan \(add\|del\)' "$STUB_LOG" && fail "  and not touched when already right" || pass "  and not touched when already right"
+printf 'vnet5 1:PU\nvnet5 77\n' > "$D/vlans"
+hook "$X1" router-01 reconnect
+expect_eq "what should not be there goes" "10 20 30:PU" "$(vl vnet5)"
+for op in prepare start stopped release migrate restore attach; do
+    printf 'vnet5 77\n' > "$D/vlans"
+    hook "$X1" router-01 $op
+    expect_eq "operation $op: nothing done" 77 "$(vl vnet5)"
+done
+# quiet LABEL XML GUEST: no VLAN is set on either port
+quiet() { : > "$D/vlans"; hook "$2" "$3" started; expect_eq "$1" "/" "$(vl vnet5)/$(vl vnet6)"; }
+quiet "another guest's record is ignored" "$X1" app-01
+expect_has "  and logged" "$(cat "$STUB_LOG")" "the record of NIC $M1 is for guest router-01"
+quiet "a NIC with another MAC gets nothing" "$(guest_xml "$(nic_xml $M2 br-trunk vnet6)")" router-01
+rec $M1 router-01 br-other 10 ''
+quiet "a record for another bridge is ignored" "$X1" router-01
+rec $M1 router-01 br-trunk 10 ''
+quiet "a device that is not a port of the bridge is left alone" "$(guest_xml "$(nic_xml $M1 br-trunk vnet0)")" router-01
+expect_has "  and logged" "$(cat "$STUB_LOG")" "vnet0 is not a port of br-trunk"
+quiet "an interface outside <devices> is not a NIC" "${X1/  <devices>/  <metadata>}" router-01
+quiet "a NIC without a target device" "$(grep -v vnet5 <<< "$X1")" router-01
+quiet "no XML at all" "" router-01
+for badrec in '$(touch '"$T"'/pwned)' 'guest=router-01' $'guest=router-01\nbridge=br-trunk\ntagged=10;20\npvid=' \
+    $'guest=router-01\nbridge=br-trunk\ntagged=10\ntagged=20\npvid=' $'guest=router-01\nbridge=br-trunk\ntagged=4095\npvid=' \
+    $'guest=router-01\nbridge=br-trunk\ntagged=10\npvid=10' $'guest=router-01\nbridge=br-trunk\ntagged=10\npvid=\nextra=1' ''; do
+    printf '%s\n' "$badrec" > "$PD/$M1"
+    n=$((${n:-0} + 1))
+    quiet "malformed record $n is ignored" "$X1" router-01
+    expect_has "  and logged" "$(cat "$STUB_LOG")" "is ignored"
+done
+[ ! -e "$T/pwned" ] && pass "a record is never run" || fail "a record is never run"
+rec $M2 router-01 br-trunk 20 ''
+drop_rec $M1; ln -s "$PD/$M2" "$PD/$M1"
+quiet "a record that is a symlink is ignored" "$X1" router-01
+drop_rec $M1
+printf 'guest=router-01\nbridge=br-trunk\ntagged=oops\npvid=\n' > "$PD/$M1"
+: > "$D/vlans"
+hook "$(guest_xml "$(nic_xml $M1 br-trunk vnet5; nic_xml ${M2^^} br-trunk vnet6)")" router-01 started
+expect_eq "one bad record does not stop the next NIC" "/20" "$(vl vnet5)/$(vl vnet6)"
+rec $M1 router-01 br-trunk 10,20 ''
+: > "$D/vlans"
+echo 'vlan add dev vnet5 vid 20' > "$D/bridge.fail"
+hook "$X1" router-01 started
+expect_eq "a VLAN cannot be set: the port is closed" "" "$(vl vnet5)"
+expect_has "  and it is logged" "$(cat "$STUB_LOG")" "its VLANs could not be set: bridge vlan add dev vnet5 vid 20"
+expect_has "  as closed" "$(cat "$STUB_LOG")" "the port is closed"
+echo . > "$D/bridge.fail"
+hook "$X1" router-01 started
+expect_has "bridge fails altogether: logged, exit 0" "$(cat "$STUB_LOG")" "could not be closed"
+drop_flag bridge.fail
+: > "$STUB_LOG"
+printf '%s\n' "$X1" | KVM_NET_PORTS_LIB="$T/nolib" bash "$HK" router-01 started begin - > /dev/null 2>&1
+expect_eq "no library: exit 0" 0 $?
+expect_has "  and logged" "$(cat "$STUB_LOG")" "cannot be read"
+expect_lacks "the hook has no call to virsh" "$(cat "$HK" "$DIR/kvm-net-lib/kvm-net-ports.sh" | grep -v '^#')" "virsh"
+
+heading "kvm-net-show on a trunk bridge"
+reset_trunk
+run kvm-net-nic-attach --tagged 10 --untagged 20 router-01 br-trunk $M1
+run kvm-net-nic-attach --tagged 10 app-01 br-trunk $M2
+echo junk > "$PD/52:54:00:00:02:09"
+run kvm-net-show show
+expect_eq "show exits 0" 0 "$RC"
+expect_has "filtering is shown" "$OUT" "br-trunk  members=eno3 vnet9  vlan-filtering=on  new-port-vlan=none"
+expect_has "the trunk NIC's VLANs" "$OUT" "    eno3  tagged=10,20,30  untagged=-"
+expect_has "the guest port's VLANs" "$OUT" "    vnet9  tagged=10  untagged=20  guest=router-01 mac=$M1"
+expect_lacks "nothing differs" "$OUT" "DIFFERS"
+expect_has "the record of a shut-off guest" "$OUT" "$M2  guest=app-01  bridge=br-trunk  tagged 10"
+expect_has "a malformed record is named" "$OUT" "ports.d/52:54:00:00:02:09  IGNORED: "
+sed -i 's/^vnet9 10$/vnet9 11/; s/^eno3 30$/eno3 31/' "$D/vlans"
+run kvm-net-show show
+expect_has "a guest port that differs is marked" "$OUT" "mac=$M1  DIFFERS: recorded tagged 10, untagged 20"
+expect_has "a trunk NIC that differs is marked" "$OUT" "untagged=-  DIFFERS: recorded tagged 10,20,30"
+if command -v python3 > /dev/null 2>&1; then
+    run kvm-net-show show --json
+    printf '%s' "$OUT" > "$T/show.json"
+    expect_eq "JSON: filtering on and off" "True False" "$(py 'b={x["name"]:x for x in d["bridges"]}; print(b["br-trunk"]["vlan_filtering"], b["br0"]["vlan_filtering"])')"
+    expect_eq "JSON: the port" "[11] 20 router-01 [10] True" "$(py 'p=[p for b in d["bridges"] if b["name"]=="br-trunk" for p in b["ports"] if p["name"]=="vnet9"][0]; print(p["tagged"], p["pvid"], p["guest"], p["recorded"]["tagged"], p["differs"])')"
+    expect_eq "JSON: the records" "$M1 $M2 error" "$(py 'print(" ".join(r.get("mac","error") for r in d["vlan_records"]))')"
+fi
+drop_rec $M1
+run kvm-net-show show
+expect_has "a guest port with VLANs and no record is marked" "$OUT" "DIFFERS: nothing is recorded"
+
+heading "Trunk bridge, end to end"
+reset_host
+run kvm-net-trunk-add br-trunk eno3 10,20;                           expect_eq "e2e: trunk-add" 0 "$RC"
+run kvm-net-nic-attach --tagged 10 router-01 br-trunk $M1;           expect_eq "e2e: attach" 0 "$RC"
+run kvm-net-vlan-add br-trunk $M1 20;                                expect_eq "e2e: add a VLAN" 0 "$RC"
+sed -i '/^vnet9 /d' "$D/vlans"
+hook "$(guest_xml "$(nic_xml $M1 br-trunk vnet9)")" router-01 started
+expect_eq "e2e: the hook reads what the scripts wrote" "10 20" "$(vl vnet9)"
+run kvm-net-nic-detach router-01 $M1;                                expect_eq "e2e: detach" 0 "$RC"
+run kvm-net-trunk-remove br-trunk;                                   expect_eq "e2e: trunk-remove" 0 "$RC"
+
 # --- plain-token arguments -------------------------------------------------
 heading "Plain-token arguments"
 reset_host
@@ -696,6 +1237,19 @@ PY
     expect_eq "argv order of nic-detach (preview, guest, mac) is accepted" 0 "$RC"
     run kvm-net-bridge-remove --preview 120
     expect_eq "argv order of bridge-remove (preview, vlan_id) is accepted" 0 "$RC"
+    reset_trunk
+    run kvm-net-trunk-add --preview br-tr2 eno1 10,20
+    expect_eq "argv order of trunk-add (preview, bridge, nic, vlan_ids) is accepted" 0 "$RC"
+    run kvm-net-nic-attach --preview --tagged 10 --untagged 20 router-01 br-trunk 52:54:00:00:12:01
+    expect_eq "argv order of nic-attach with tagged and untagged is accepted" 0 "$RC"
+    run kvm-net-nic-attach --tagged 10 --untagged 20 router-01 br-trunk 52:54:00:00:12:01
+    run kvm-net-vlan-add --preview br-trunk 52:54:00:00:12:01 30
+    expect_eq "argv order of vlan-add (preview, bridge, port, vlan_id) is accepted" 0 "$RC"
+    run kvm-net-vlan-remove --preview --untagged br-trunk 52:54:00:00:12:01 20
+    expect_eq "argv order of vlan-remove (preview, untagged, bridge, port, vlan_id) is accepted" 0 "$RC"
+    run kvm-net-nic-detach router-01 52:54:00:00:12:01
+    run kvm-net-trunk-remove --preview br-trunk
+    expect_eq "argv order of trunk-remove (preview, bridge) is accepted" 0 "$RC"
     run kvm-net-show show --text
     expect_eq "argv order of show (show, text) is accepted" 0 "$RC"
     run kvm-net-show show --json
@@ -733,6 +1287,25 @@ if [ -f "$DIR/install.sh" ]; then
     expect_has "the snippet has caps = CAP_NET_ADMIN" "$OUT" "  caps = CAP_NET_ADMIN"
     expect_has "the snippet keeps no_new_privileges" "$OUT" "  no_new_privileges = yes"
     expect_eq "agent.conf is never edited" "$(cat "$T/agent.conf.orig")" "$(cat "$I/etc/ctrl-exec-agent/agent.conf")"
+    cmp -s "$DIR/kvm-net-lib/kvm-net-ports.sh" "$I/opt/ctrl-exec-scripts/kvm-net-lib/kvm-net-ports.sh" && pass "installed the ports library" || fail "installed the ports library"
+    # the libvirt hook: only where libvirt is, beside what is there
+    expect_has "no libvirt: the hook is not installed, and that is said" "$OUT" "warn no /etc/libvirt"
+    [ ! -e "$I/etc/libvirt" ] && pass "  nothing was made" || fail "  nothing was made"
+    mkdir -p "$I/etc/libvirt/hooks"; echo '# the host own hook' > "$I/etc/libvirt/hooks/qemu"
+    inst --dry-run
+    [ ! -e "$I/etc/libvirt/hooks/qemu.d" ] && pass "the hook: dry-run installs nothing" || fail "the hook: dry-run installs nothing"
+    inst
+    H="$I/etc/libvirt/hooks/qemu.d/kvm-host-network"
+    expect_eq "the hook is installed, 755" 755 "$(stat -c %a "$H" 2> /dev/null)"
+    cmp -s "$DIR/hooks/kvm-host-network" "$H" && pass "  as shipped for the default folder" || fail "  as shipped for the default folder"
+    expect_has "  a new hook: says libvirtd must be restarted" "$OUT" "restart it before using a trunk bridge"
+    expect_eq "  an existing hooks/qemu is untouched" "# the host own hook" "$(cat "$I/etc/libvirt/hooks/qemu")"
+    expect_lacks "  nothing restarts libvirtd" "$(grep -v '^ *warn ' "$DIR/install.sh")" "systemctl"
+    expect_lacks "  no scripts.conf entry for it" "$(cat "$I/etc/ctrl-exec-agent/scripts.conf")" "qemu.d"
+    echo '# old' >> "$H"
+    inst
+    expect_has "a changed hook is replaced" "$OUT" "replaced /etc/libvirt/hooks/qemu.d/kvm-host-network"
+    expect_lacks "  no restart needed then" "$OUT" "restart it before"
     # an installed copy runs (library found next to it)
     OUT2="$(KVM_NET_ROOT="$R" bash "$I/opt/ctrl-exec-scripts/kvm-net-show.sh" show 2>&1)"
     expect_has "an installed script finds its library" "$OUT2" 'host: host-01'
@@ -761,7 +1334,7 @@ if [ -f "$DIR/install.sh" ]; then
     expect_lacks "a profile with caps is not warned about" "$OUT" "has no caps"
     # bridge-utils: without brctl ifup exits 0 and creates no bridge
     TP="$T/toolpath"; mkdir -p "$TP"
-    for t in ip ifup ifdown virsh; do printf '#!/bin/sh\nexit 0\n' > "$TP/$t"; chmod +x "$TP/$t"; done
+    for t in ip bridge ifup ifdown virsh; do printf '#!/bin/sh\nexit 0\n' > "$TP/$t"; chmod +x "$TP/$t"; done
     OUT="$(KVMNET_TOOL_PATH="$TP" KVMNET_INSTALL_ROOT="$I" KVMNET_ALLOW_NONROOT=1 sh "$DIR/install.sh" --dry-run 2>&1)"; RC=$?
     expect_has "missing brctl is warned about" "$OUT" "brctl not found: install the Debian package bridge-utils (REQUIRED"
     printf '#!/bin/sh\nexit 0\n' > "$TP/brctl"; chmod +x "$TP/brctl"
@@ -776,9 +1349,11 @@ if [ -f "$DIR/install.sh" ]; then
     expect_eq "script_dirs mismatch exits 1" 1 "$RC"
     [ ! -e "$I2/opt" ] && pass "script_dirs mismatch installs nothing" || fail "script_dirs mismatch installs nothing"
     inst2() { OUT="$(KVMNET_INSTALL_ROOT="$I2" KVMNET_ALLOW_NONROOT=1 sh "$DIR/install.sh" "$@" 2>&1)"; RC=$?; }
+    mkdir -p "$I2/etc/libvirt"
     inst2 --script-dir /srv/scripts
     expect_eq "--script-dir under script_dirs installs" 0 "$RC"
     [ -x "$I2/srv/scripts/kvm-net-show.sh" ] && pass "installed under the chosen folder" || fail "installed under the chosen folder"
+    expect_has "the hook looks for its library there" "$(cat "$I2/etc/libvirt/hooks/qemu.d/kvm-host-network")" "KP_LIB=/srv/scripts/kvm-net-lib/kvm-net-ports.sh"
     # not a Debian ifupdown/libvirt host: warned
     expect_has "tool check is reported" "$OUT" "ifupdown"
     OUT="$(KVMNET_INSTALL_ROOT="$T/none" KVMNET_ALLOW_NONROOT=1 sh "$DIR/install.sh" 2>&1)"; RC=$?

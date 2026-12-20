@@ -9,7 +9,14 @@
 # 0.3.15). Reports:
 #   interfaces  name, state, MAC, kind (bridge, vlan or plain), master bridge,
 #               VLAN id and parent, addresses          (ip -o -d link, addr)
-#   bridges     name and members                       (derived from master)
+#   bridges     name and members (derived from master), and whether VLAN
+#               filtering is on; for each port of a filtering bridge its
+#               tagged ids and untagged id (PVID) as they are now, the guest
+#               NIC it is, and whether that differs from what is recorded:
+#               the bridge's file for the trunk NIC, the plugin's record for
+#               a guest NIC
+#   vlan records  the recorded VLANs of each guest NIC, running or not, and
+#               any file there that is not a valid record
 #   vlans       name, id and parent device
 #   routes      dst, via, dev, src, metric, proto      (ip route, v4 and v6)
 #   ifupdown    /etc/network/interfaces and each file of interfaces.d with
@@ -58,6 +65,8 @@ else
     GUESTS=(); NICS=()
 fi
 
+kn_load_records
+
 host="$(hostname 2> /dev/null || uname -n)"
 
 # host path of an ifupdown file (the test root prefix is not part of it)
@@ -80,6 +89,36 @@ nic_fields() {
             [[ ${f[2]} == - ]] || N_DEV="${f[2]}"
         fi
     done
+}
+
+# port_fields PORT BRIDGE: the VLANs of a port of a filtering bridge. Sets
+# P_TAGGED, P_PVID and P_OTHER (ids that are only PVID or only untagged), P_GUEST
+# and P_MAC for a guest NIC, P_REC (1 when a setting is recorded for it) with
+# P_RTAGGED and P_RPVID, and P_DIFF (true when the port has something else; a
+# guest NIC without a record should have nothing).
+port_fields() {
+    local t
+    kp_live "$1" || kn_fail "$KP_ERR"
+    P_TAGGED=''; P_PVID=''; P_OTHER=''; P_REC=0; P_RTAGGED=''; P_RPVID=''; P_DIFF=false
+    for t in $KP_LIVE; do
+        case "$t" in
+            *:PU) P_PVID="${t%%:*}" ;;
+            *:P) P_PVID="${t%%:*}"; P_OTHER+="${P_OTHER:+ }$t" ;;
+            *:*) P_OTHER+="${P_OTHER:+ }$t" ;;
+            *) P_TAGGED+="${P_TAGGED:+ }$t" ;;
+        esac
+    done
+    kn_dev_nic "$1"
+    P_GUEST="$DN_GUEST"; P_MAC="$DN_MAC"
+    if [[ -n $P_MAC && ${RC_BRIDGE[$P_MAC]:-} == "$2" && ${RC_GUEST[$P_MAC]:-} == "$P_GUEST" ]]; then
+        P_REC=1; P_RTAGGED="${RC_TAGGED[$P_MAC]}"; P_RPVID="${RC_PVID[$P_MAC]}"
+    elif kn_read_trunk "$2" && [[ $TR_NIC == "$1" ]]; then
+        P_REC=1; P_RTAGGED="$TR_IDS"
+    fi
+    if (( P_REC )) || [[ -n $P_MAC ]]; then
+        kp_tokens "$P_RTAGGED" "$P_RPVID"
+        [[ $KP_LIST == "$KP_LIVE" ]] || P_DIFF=true
+    fi
 }
 
 # guest_macs GUEST: its MACs, once each, in order.
@@ -115,8 +154,30 @@ if (( text )); then
         for m in "${L_NAMES[@]}"; do
             [[ ${L_MASTER[$m]} == "$n" ]] && mem+="${mem:+ }$m"
         done
-        echo "  $n  members=${mem:--}"
+        line="  $n  members=${mem:--}"
+        (( ${L_FILTER[$n]} )) || { echo "$line"; continue; }
+        echo "$line  vlan-filtering=on  new-port-vlan=${L_DPVID[$n]/#0/none}"
+        for m in "${L_NAMES[@]}"; do
+            [[ ${L_MASTER[$m]} == "$n" ]] || continue
+            port_fields "$m" "$n"
+            line="    $m  tagged=${P_TAGGED// /,}  untagged=${P_PVID:--}"
+            [[ -n $P_TAGGED ]] || line="    $m  tagged=-  untagged=${P_PVID:--}"
+            [[ -z $P_OTHER ]] || line+="  odd=${P_OTHER// /,}"
+            [[ -z $P_MAC ]] || line+="  guest=$P_GUEST mac=$P_MAC"
+            if [[ $P_DIFF == true ]]; then
+                if (( P_REC )); then line+="  DIFFERS: recorded $(kn_describe "$P_RTAGGED" "$P_RPVID")"; else line+="  DIFFERS: nothing is recorded"; fi
+            fi
+            echo "$line"
+        done
     done
+    if (( ${#REC_MACS[@]} + ${#REC_BAD[@]} )); then
+        echo
+        echo "vlan records (guest NICs):"
+        for m in "${REC_MACS[@]}"; do
+            echo "  $m  guest=${RC_GUEST[$m]}  bridge=${RC_BRIDGE[$m]}  $(kn_describe "${RC_TAGGED[$m]}" "${RC_PVID[$m]}")"
+        done
+        for m in "${REC_BAD[@]}"; do echo "  ${m%%$'\t'*}  IGNORED: ${m#*$'\t'}"; done
+    fi
     echo
     echo "vlans:"
     for n in "${L_NAMES[@]}"; do
@@ -184,13 +245,37 @@ for n in "${L_NAMES[@]}"; do
     for m in "${L_NAMES[@]}"; do
         [[ ${L_MASTER[$m]} == "$n" ]] && items+=("$(kn_json "$m")")
     done
-    brs+=("{\"name\":$(kn_json "$n"),\"members\":$(kn_arr "${items[@]:-}")}")
+    o="{\"name\":$(kn_json "$n"),\"members\":$(kn_arr "${items[@]:-}")"
+    if (( ${L_FILTER[$n]} )); then
+        items=()
+        for m in "${L_NAMES[@]}"; do
+            [[ ${L_MASTER[$m]} == "$n" ]] || continue
+            port_fields "$m" "$n"
+            p="{\"name\":$(kn_json "$m"),\"tagged\":[${P_TAGGED// /,}],\"pvid\":${P_PVID:-null}"
+            [[ -z $P_OTHER ]] || p+=",\"odd\":$(kn_json "$P_OTHER")"
+            [[ -z $P_MAC ]] || p+=",\"guest\":$(kn_json "$P_GUEST"),\"mac\":$(kn_json "$P_MAC")"
+            if (( P_REC )); then p+=",\"recorded\":{\"tagged\":[${P_RTAGGED// /,}],\"pvid\":${P_RPVID:-null}}"; else p+=",\"recorded\":null"; fi
+            items+=("$p,\"differs\":$P_DIFF}")
+        done
+        o+=",\"vlan_filtering\":true,\"default_pvid\":${L_DPVID[$n]},\"ports\":$(kn_arr "${items[@]:-}")"
+    else
+        o+=",\"vlan_filtering\":false"
+    fi
+    brs+=("$o}")
 done
 
 vls=()
 for n in "${L_NAMES[@]}"; do
     [[ ${L_KIND[$n]} == vlan ]] || continue
     vls+=("{\"name\":$(kn_json "$n"),\"vlan_id\":${L_VID[$n]},\"parent\":$(kn_json "${L_PARENT[$n]}")}")
+done
+
+recs=()
+for m in "${REC_MACS[@]}"; do
+    recs+=("{\"mac\":$(kn_json "$m"),\"guest\":$(kn_json "${RC_GUEST[$m]}"),\"bridge\":$(kn_json "${RC_BRIDGE[$m]}"),\"tagged\":[${RC_TAGGED[$m]// /,}],\"pvid\":${RC_PVID[$m]:-null}}")
+done
+for m in "${REC_BAD[@]}"; do
+    recs+=("{\"file\":$(kn_json "${m%%$'\t'*}"),\"error\":$(kn_json "${m#*$'\t'}")}")
 done
 
 rts=()
@@ -230,6 +315,7 @@ for g in "${GUESTS[@]:-}"; do
     gs+=("{\"name\":$(kn_json "$g"),\"state\":$(kn_json "${G_STATE[$g]}"),\"nics\":$(kn_arr "${nics[@]:-}")}")
 done
 
-printf '{"host":%s,"interfaces":%s,"bridges":%s,"vlans":%s,"routes":%s,"ifupdown":%s,"libvirt":%s,"guests":%s}\n' \
+printf '{"host":%s,"interfaces":%s,"bridges":%s,"vlans":%s,"routes":%s,"ifupdown":%s,"libvirt":%s,"guests":%s,"vlan_records":%s}\n' \
     "$(kn_json "$host")" "$(kn_arr "${ifs[@]:-}")" "$(kn_arr "${brs[@]:-}")" "$(kn_arr "${vls[@]:-}")" \
-    "$(kn_arr "${rts[@]:-}")" "$(kn_arr "${fls[@]:-}")" "$(kn_json "$libvirt")" "$(kn_arr "${gs[@]:-}")"
+    "$(kn_arr "${rts[@]:-}")" "$(kn_arr "${fls[@]:-}")" "$(kn_json "$libvirt")" "$(kn_arr "${gs[@]:-}")" \
+    "$(kn_arr "${recs[@]:-}")"

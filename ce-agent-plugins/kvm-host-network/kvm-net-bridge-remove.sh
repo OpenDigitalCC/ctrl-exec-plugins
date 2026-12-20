@@ -83,28 +83,9 @@ fi
 kn_load_guests
 users="$(kn_bridge_users "$br")"
 if [[ -n $users ]]; then
-    # one entry per NIC (dom + MAC); a NIC in the saved definition and the
-    # running guest is one NIC "config and live"
-    keys=()
-    declare -A u_where u_via
-    while IFS=$'\t' read -r dom where mac via; do
-        k="$dom"$'\t'"$mac"
-        if [[ -v "u_where[$k]" ]]; then
-            u_where[$k]+=" and $where"
-        else
-            keys+=("$k")
-            u_where[$k]="$where"
-            u_via[$k]="$via"
-        fi
-    done <<< "$users"
-    list=''
-    for k in "${keys[@]}"; do
-        list+="${list:+; }guest ${k%%$'\t'*}, MAC ${k#*$'\t'} (${u_where[$k]}, ${u_via[$k]})"
-    done
-    if (( ${#keys[@]} == 1 )); then
-        kn_refuse "$br still has a guest NIC: $list"
-    fi
-    kn_refuse "$br still has ${#keys[@]} guest NICs: $list"
+    kn_guest_list <<< "$users"
+    (( KN_NUSERS == 1 )) && kn_refuse "$br still has a guest NIC: $KN_USERS"
+    kn_refuse "$br still has $KN_NUSERS guest NICs: $KN_USERS"
 fi
 
 # members: only vlan<id> may be left (a tap of a guest would be listed above)

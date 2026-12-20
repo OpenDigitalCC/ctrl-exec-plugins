@@ -1,0 +1,36 @@
+{
+  "version": "1",
+  "description": "Add a VLAN-aware trunk bridge on a NIC: one bridge for many VLANs, with the VLANs of each guest port set one by one. Writes /etc/network/interfaces.d/<bridge> and runs ifup. VLAN filtering is on and a new port carries nothing until its VLANs are set (kvm-net-nic-attach with tagged or untagged, or kvm-net-vlan-add). Not found (exit 4, nothing changed): a NIC that does not exist. Refused (exit 3, nothing changed): a bad id, or one twice in the list; a NIC that is lo, a bridge, a VLAN device, already in a bridge, or that has an address or the default route (bridging it would cut the host off); an id that has a VLAN device on that NIC (named); a bridge name already in use; a host without this plugin's libvirt hook. If ifup fails everything is removed again. With preview, runs every check, prints the file and changes nothing. Exit 0 done, 1 failed, 2 usage, 3 refused, 4 NIC not found. Needs root.",
+  "read_only": false,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "preview": {
+        "type": "boolean",
+        "description": "Check and print what would be done; change nothing."
+      },
+      "bridge": {
+        "type": "string",
+        "description": "The name of the new bridge, such as br-trunk (no dot).",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      },
+      "nic": {
+        "type": "string",
+        "description": "The NIC that carries the VLANs, such as eno1. Must exist, with no address.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      },
+      "vlan_ids": {
+        "type": "string",
+        "description": "The VLAN ids the NIC carries tagged, comma-separated, such as 10,20,201.",
+        "pattern": "^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$"
+      }
+    },
+    "required": [
+      "bridge",
+      "nic",
+      "vlan_ids"
+    ]
+  },
+  "argv": [ { "arg": "preview", "flag": "--preview" }, { "arg": "bridge" }, { "arg": "nic" }, { "arg": "vlan_ids" } ]
+}

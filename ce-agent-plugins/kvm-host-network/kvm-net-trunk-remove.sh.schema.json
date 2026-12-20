@@ -1,0 +1,24 @@
+{
+  "version": "1",
+  "description": "Remove a trunk bridge made by kvm-net-trunk-add: ifdown <bridge>, which releases the NIC, and delete /etc/network/interfaces.d/<bridge>. Not found (exit 4, nothing changed): no file for the bridge. Refused (exit 3, nothing changed): a file that is not exactly what kvm-net-trunk-add writes; a guest NIC on the bridge in a saved definition or a running guest (named); a VLAN record of a guest NIC for the bridge (named); a port other than the trunk NIC; an address or a VLAN device on the bridge. With preview, runs every check and changes nothing. Exit 0 done, 1 failed (ifdown failed), 2 usage, 3 refused, 4 no file for the bridge. Needs root.",
+  "read_only": false,
+  "idempotent": false,
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "preview": {
+        "type": "boolean",
+        "description": "Check and print what would be done; change nothing."
+      },
+      "bridge": {
+        "type": "string",
+        "description": "The trunk bridge to remove, such as br-trunk.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      }
+    },
+    "required": [
+      "bridge"
+    ]
+  },
+  "argv": [ { "arg": "preview", "flag": "--preview" }, { "arg": "bridge" } ]
+}

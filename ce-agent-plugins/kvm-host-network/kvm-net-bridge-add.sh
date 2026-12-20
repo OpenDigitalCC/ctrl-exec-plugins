@@ -20,7 +20,8 @@
 #
 # Not found (nothing changed, exit 4): a trunk that is not an existing device.
 # Refused (nothing changed, exit 3): an id outside 1-4094; a trunk that is
-# a bridge, a VLAN device or lo; an id that
+# a bridge, a VLAN device or lo; an id that a trunk bridge carries on the same
+# NIC (vlan<id> would take its frames); an id that
 # already has a file in interfaces.d, an `iface br-<id>` or `iface vlan<id>`
 # in any ifupdown file, a device br-<id> or vlan<id>. Only the new names
 # br-<id> and vlan<id> are created: the LAN bridge, the physical NICs'
@@ -64,6 +65,19 @@ kn_link_exists "$br" && kn_refuse "device $br already exists"
 kn_link_exists "$vl" && kn_refuse "device $vl already exists"
 kn_defines "$br" && kn_refuse "an ifupdown file already defines $br"
 kn_defines "$vl" && kn_refuse "an ifupdown file already defines $vl"
+
+# a trunk bridge on the same NIC, in its file or as it runs now
+while IFS= read -r f; do
+    kn_read_trunk "${f##*/}" && [[ $TR_NIC == "$trunk" && " $TR_IDS " == *" $id "* ]] \
+        && kn_refuse "trunk bridge ${f##*/} carries VLAN $id on $trunk: $vl would take its frames"
+done < <(kn_ifiles)
+master="${L_MASTER[$trunk]}"
+if [[ -n $master && ${L_FILTER[$master]:-0} == 1 ]]; then
+    kp_live "$trunk" || kn_fail "$KP_ERR"
+    for t in $KP_LIVE; do
+        [[ ${t%%:*} == "$id" ]] && kn_refuse "trunk bridge $master carries VLAN $id on $trunk: $vl would take its frames"
+    done
+fi
 
 content="iface $br inet manual
         pre-up ip link set $trunk up

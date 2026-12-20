@@ -1,0 +1,102 @@
+#!/bin/bash
+# kvm-host-network - libvirt qemu hook: the VLANs of guest NICs on a
+# VLAN-filtering bridge, set again at every guest start.
+#
+# install.sh puts it at /etc/libvirt/hooks/qemu.d/kvm-host-network (root, 755),
+# where libvirt 6.5 or later runs it beside an existing hooks/qemu. libvirtd
+# calls it as
+#   kvm-host-network <guest> <operation> <sub-operation> <extra>
+# with the guest's XML on stdin. It acts on two operations:
+#   started    the guest has been started, its NICs are on their bridges
+#   reconnect  libvirtd was restarted and found the guest running
+# For every NIC whose MAC has a record (see kvm-net-lib/kvm-net-ports.sh) that
+# names this guest and this bridge, and whose host device is a port of that
+# bridge, the port gets exactly the recorded VLANs. Everything else is left
+# alone. A port with no record keeps what a new port has: nothing.
+#
+# It never calls virsh: libvirtd waits for the hook, so a call back would
+# block both. It always exits 0: another exit code would stop the guest. A
+# failure is written to the system log, and the port is closed.
+#
+# The line below is set by install.sh to the script directory in use.
+KP_LIB=/opt/ctrl-exec-scripts/kvm-net-lib/kvm-net-ports.sh
+
+# Test-only environment (leave unset): KVM_NET_ROOT=DIR, a prefix for /etc;
+# KVM_NET_PORTS_LIB=FILE, the library to use.
+trap 'exit 0' EXIT
+PATH="${PATH:-/usr/bin:/bin}:/usr/sbin:/sbin"
+export PATH
+export LC_ALL=C
+
+log() { logger -t kvm-host-network -p "daemon.$1" -- "$2" > /dev/null 2>&1; }
+
+guest="${1:-}"
+case "${2:-}" in
+    started|reconnect) ;;
+    *) exit 0 ;;
+esac
+dir="${KVM_NET_ROOT:-}/etc/kvm-host-network/ports.d"
+[[ -d $dir ]] || exit 0
+
+lib="${KVM_NET_PORTS_LIB:-$KP_LIB}"
+# shellcheck source=kvm-net-lib/kvm-net-ports.sh
+if ! { [[ -f $lib ]] && . "$lib"; }; then
+    log err "guest $guest: $lib cannot be read; the VLANs of its NICs are not set"
+    exit 0
+fi
+
+# one_nic MAC BRIDGE DEV: applies the record of one NIC, if it has one
+one_nic() {
+    local file="$dir/$1" link
+    [[ -e $file || -L $file ]] || return 0
+    if ! kp_read_record "$file"; then
+        log err "guest $guest: the record of NIC $1 is ignored: $KP_ERR"
+        return 0
+    fi
+    if [[ $R_GUEST != "$guest" || $R_BRIDGE != "$2" ]]; then
+        log warning "guest $guest: the record of NIC $1 is for guest $R_GUEST on $R_BRIDGE, not $2; ignored"
+        return 0
+    fi
+    link="$(ip -o link show dev "$3" 2> /dev/null)" || link=''
+    if [[ ! "$link " =~ [[:space:]]master[[:space:]]+"$2"[[:space:]] ]]; then
+        log err "guest $guest: NIC $1: $3 is not a port of $2; its VLANs are not set"
+        return 0
+    fi
+    if ! kp_set "$3" "$R_TAGGED" "$R_PVID"; then
+        local why="$KP_ERR" left="the port is closed"
+        kp_close "$3" || left="and the port could not be closed ($KP_ERR)"
+        log err "guest $guest: NIC $1 ($3 on $2): its VLANs could not be set: $why; $left"
+    fi
+    return 0
+}
+
+# The XML is libvirt's own formatting, two spaces a level: <devices> at level
+# one, <interface> at level two, its elements at level three. Only those
+# places count, so text elsewhere (a title, metadata) is never taken for a NIC.
+in_devices=0
+in_nic=0
+mac=''
+bridge=''
+dev=''
+re_mac="^      <mac address='([0-9A-Fa-f:]{17})'/>"
+re_src="^      <source .*bridge='([A-Za-z0-9._-]+)'"
+re_dev="^      <target dev='([A-Za-z0-9._-]+)'/>"
+while IFS= read -r line || [[ -n $line ]]; do
+    case "$line" in
+        '  <devices>') in_devices=1 ;;
+        '  </devices>') in_devices=0 ;;
+        '    <interface '*) (( in_devices )) && { in_nic=1; mac=''; bridge=''; dev=''; } ;;
+        '    </interface>')
+            if (( in_nic )) && [[ -n $mac && -n $bridge && -n $dev ]]; then
+                one_nic "${mac,,}" "$bridge" "$dev" < /dev/null
+            fi
+            in_nic=0 ;;
+        *)
+            (( in_nic )) || continue
+            if [[ $line =~ $re_mac ]]; then mac="${BASH_REMATCH[1]}"
+            elif [[ $line =~ $re_src ]]; then bridge="${BASH_REMATCH[1]}"
+            elif [[ $line =~ $re_dev ]]; then dev="${BASH_REMATCH[1]}"
+            fi ;;
+    esac
+done
+exit 0

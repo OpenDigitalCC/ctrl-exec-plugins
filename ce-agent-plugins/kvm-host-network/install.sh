@@ -14,13 +14,16 @@
 # edited: a missing [profile kvm-host-network] is reported with the snippet
 # to add. The scripts share a library, installed next to them in
 # <script-dir>/kvm-net-lib/; each script's schema sidecar
-# (<script>.sh.schema.json, 644) goes beside it.
+# (<script>.sh.schema.json, 644) goes beside it. The libvirt hook goes to
+# /etc/libvirt/hooks/qemu.d/kvm-host-network; it does nothing until a guest NIC
+# has a VLAN record. libvirtd only sees a new hook when it starts: this script
+# says so and never restarts it.
 #
 # POSIX sh. Test-only environment (the test suite uses these; leave them
 # unset):
 #   KVMNET_INSTALL_ROOT=DIR  prefix for /etc and the default script dir
 #   KVMNET_ALLOW_NONROOT=1   skip the root check and do not chown to root
-#   KVMNET_TOOL_PATH=DIR     look for ip, ifup, ifdown, virsh and brctl here
+#   KVMNET_TOOL_PATH=DIR     look for ip, bridge, ifup, ifdown, virsh and brctl here
 #                            only (and run that check under KVMNET_INSTALL_ROOT)
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -40,9 +43,11 @@ while [ $# -gt 0 ]; do
 done
 SCRIPT_DIR="$ROOT$SCRIPT_DIR_HOST"
 AGENT_DIR="$ROOT/etc/ctrl-exec-agent"
-SCRIPTS="kvm-net-show kvm-net-bridge-add kvm-net-bridge-remove kvm-net-nic-attach kvm-net-nic-detach"
+SCRIPTS="kvm-net-show kvm-net-bridge-add kvm-net-bridge-remove kvm-net-nic-attach kvm-net-nic-detach kvm-net-trunk-add kvm-net-trunk-remove kvm-net-vlan-add kvm-net-vlan-remove"
 LIBDIR=kvm-net-lib
-LIB=kvm-net-lib.sh
+LIBS="kvm-net-lib.sh kvm-net-ports.sh"
+HOOK=kvm-host-network
+HOOK_DIR_HOST=/etc/libvirt/hooks/qemu.d
 PROFILE=kvm-host-network
 
 CHANGED=0 WARNED=0 FAILED=0
@@ -63,7 +68,8 @@ profile_snippet() {
   # qemu:///system need it)
   # caps: the executor drops every capability of a profile that has none, and
   # ifup and ip link add then fail with "Operation not permitted";
-  # CAP_NET_ADMIN is what ifup, ifdown, ip link and virsh attach/detach need
+  # CAP_NET_ADMIN is what ifup, ifdown, ip link, bridge vlan and virsh
+  # attach/detach need
   caps = CAP_NET_ADMIN
   no_new_privileges = yes
 EOT
@@ -107,12 +113,12 @@ else
     warn "no /etc/debian_version: the scripts are written for Debian (ifupdown, libvirt)"
 fi
 if [ -z "$ROOT" ] || [ -n "${KVMNET_TOOL_PATH:-}" ]; then
-    for t in ip ifup ifdown virsh brctl; do
+    for t in ip bridge ifup ifdown virsh brctl; do
         if PATH="${KVMNET_TOOL_PATH:-$PATH:/usr/sbin:/sbin}" command -v "$t" > /dev/null 2>&1; then
             ok "$t found"
         else
             case "$t" in
-                ip) pkg=iproute2 ;;
+                ip|bridge) pkg=iproute2 ;;
                 ifup|ifdown) pkg=ifupdown ;;
                 virsh) pkg=libvirt-clients ;;
                 brctl) pkg="bridge-utils (REQUIRED: without it ifup exits 0 and creates no bridge, so kvm-net-bridge-add fails)" ;;
@@ -156,7 +162,7 @@ if [ -n "$SD" ]; then
     fi
 fi
 
-# 4. our scripts and the library (root:root 755); folders are made only if missing
+# 4. our scripts and the libraries (root:root 755); folders are made only if missing
 for d in "$SCRIPT_DIR" "$SCRIPT_DIR/$LIBDIR"; do
     if [ ! -d "$d" ]; then
         if [ "$DRY" = 0 ]; then
@@ -165,7 +171,9 @@ for d in "$SCRIPT_DIR" "$SCRIPT_DIR/$LIBDIR"; do
         changed "created ${d#"$ROOT"}"
     fi
 done
-install_file "$HERE/$LIBDIR/$LIB" "$SCRIPT_DIR/$LIBDIR/$LIB" "$SCRIPT_DIR_HOST/$LIBDIR/$LIB"
+for l in $LIBS; do
+    install_file "$HERE/$LIBDIR/$l" "$SCRIPT_DIR/$LIBDIR/$l" "$SCRIPT_DIR_HOST/$LIBDIR/$l"
+done
 for s in $SCRIPTS; do
     install_file "$HERE/$s.sh" "$SCRIPT_DIR/$s.sh" "$SCRIPT_DIR_HOST/$s.sh"
 done
@@ -174,6 +182,30 @@ done
 for s in $SCRIPTS; do
     install_file "$HERE/$s.sh.schema.json" "$SCRIPT_DIR/$s.sh.schema.json" "$SCRIPT_DIR_HOST/$s.sh.schema.json" 644
 done
+
+# the libvirt hook, with the script directory in use written into it
+if [ -d "$ROOT/etc/libvirt" ]; then
+    hookdir="$ROOT$HOOK_DIR_HOST"
+    hooknew=0
+    [ -e "$hookdir/$HOOK" ] || hooknew=1
+    for d in "$ROOT/etc/libvirt/hooks" "$hookdir"; do
+        if [ ! -d "$d" ]; then
+            if [ "$DRY" = 0 ]; then
+                mkdir "$d" && chmod 755 "$d" && own_root "$d"
+            fi
+            changed "created ${d#"$ROOT"}"
+        fi
+    done
+    tmphook="$(mktemp)" || { fail "mktemp failed"; exit 1; }
+    sed "s|^KP_LIB=.*|KP_LIB=$SCRIPT_DIR_HOST/$LIBDIR/kvm-net-ports.sh|" "$HERE/hooks/$HOOK" > "$tmphook"
+    install_file "$tmphook" "$hookdir/$HOOK" "$HOOK_DIR_HOST/$HOOK (libvirt hook)"
+    rm -f "$tmphook"
+    if [ "$hooknew" = 1 ]; then
+        warn "the libvirt hook is new: libvirtd looks for hooks when it starts, so restart it before using a trunk bridge (systemctl restart libvirtd; running guests keep running). Not done here"
+    fi
+else
+    warn "no /etc/libvirt: the libvirt hook is not installed, and kvm-net-trunk-add and NICs with VLANs are refused; run install.sh again once libvirt is there"
+fi
 
 # 5. scripts.conf: append our entries only where there is none
 SC="$AGENT_DIR/scripts.conf"
@@ -222,7 +254,7 @@ else
 fi
 
 # 7. syntax check of what is installed
-for f in "$LIBDIR/$LIB" $(for s in $SCRIPTS; do echo "$s.sh"; done); do
+for f in $(for l in $LIBS; do echo "$LIBDIR/$l"; done) $(for s in $SCRIPTS; do echo "$s.sh"; done); do
     p="$SCRIPT_DIR/$f"
     [ -f "$p" ] || continue
     if bash -n "$p" 2> /dev/null; then ok "bash -n $SCRIPT_DIR_HOST/$f"; else fail "bash -n $SCRIPT_DIR_HOST/$f: syntax error"; fi

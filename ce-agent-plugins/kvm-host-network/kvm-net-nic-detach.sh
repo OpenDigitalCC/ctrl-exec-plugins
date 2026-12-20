@@ -24,6 +24,11 @@
 # override). Running the same detach again finds the NIC in the running guest
 # and asks the guest again.
 #
+# A NIC on a trunk bridge also loses its VLAN record
+# (/etc/kvm-host-network/ports.d/<mac>), once it is out of the saved
+# definition. If the running guest has not released it by then, its port is
+# closed: it carries no VLAN any more.
+#
 # Needs root. Exit: 0 done (or previewed), 1 failed, 2 usage, 3 refused,
 # 4 the guest or the NIC is not found,
 # 5 (this script only) the NIC is gone from the saved definition but the running guest has not
@@ -78,11 +83,17 @@ where=''
 (( in_config )) && { flags+=(--config); where+="${where:+ and }saved definition"; }
 cmd=(virsh -c "$KN_URI" detach-interface --domain "$guest" --type "$type" --mac "$mac" "${flags[@]}")
 
+# a VLAN record of this NIC (an unreadable one is left for kvm-net-show to name)
+record=0
+if kp_read_record "$KN_PORTDIR/$mac" && [[ $R_GUEST == "$guest" ]]; then record=1; fi
+
 if (( preview )); then
     echo "preview: nothing changed. Would run: ${cmd[*]}"
     echo "preview: NIC $mac ($type $source_) of guest $guest: $where"
+    (( ! record )) || echo "preview: would delete its VLAN record $KN_HOST_PORTDIR/$mac ($(kn_describe "$R_TAGGED" "$R_PVID"))"
     exit 0
 fi
+(( ! record )) || kn_lock
 
 err="$("${cmd[@]}" 2>&1)" || kn_fail "virsh detach-interface: ${err:-no output}"
 
@@ -105,9 +116,22 @@ done
 if (( was_config && in_config )); then
     kn_fail "virsh detach-interface returned 0 but NIC $mac is still in the saved definition of guest $guest"
 fi
+said=''
+if (( record )); then
+    said="; its VLAN record was deleted"
+    kn_del_record "$mac" || said="; its VLAN record could not be deleted"
+fi
 if (( was_live && in_live )); then
+    if (( record )); then
+        kn_live_dev "$guest" "$mac"
+        if [[ -n $KN_DEV ]] && kp_close "$KN_DEV"; then
+            said+=" and its port $KN_DEV closed"
+        else
+            said+=", but its port could not be closed (${KP_ERR:-no host device})"
+        fi
+    fi
     saved=''
     (( was_config )) && saved="; the saved definition no longer has it"
-    kn_pending "guest $guest: NIC $mac is still in the running guest: the unplug is pending, the guest did not acknowledge it${saved}. Nothing more is done; the NIC goes when the guest releases it or at the guest's next restart."
+    kn_pending "guest $guest: NIC $mac is still in the running guest: the unplug is pending, the guest did not acknowledge it${saved}${said}. Nothing more is done; the NIC goes when the guest releases it or at the guest's next restart."
 fi
-echo "guest $guest: NIC $mac removed ($was_type $was_source), $where"
+echo "guest $guest: NIC $mac removed ($was_type $was_source), $where$said"
